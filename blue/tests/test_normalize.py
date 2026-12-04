@@ -266,7 +266,7 @@ def test_wazuh_host_alert_and_ad_event():
     assert e.sensor == "ad" and e.category == "auth_failure" and e.mitre_technique == "T1110.003"
     assert e.destination.host == "DC-01" and e.destination.ip == "10.10.30.10"
     assert e.destination.user == "svc-sql" and e.details["event_code"] == 4771
-    assert e.source.ip == "::ffff:a0a:1415"  # odd Windows forms are kept when they parse
+    assert e.source.ip == "10.10.20.21"  # Windows' IPv4-mapped IPv6 form becomes plain IPv4
 
 
 def test_wazuh_firewall_log_keeps_traffic_endpoints():
