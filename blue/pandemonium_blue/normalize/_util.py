@@ -112,13 +112,19 @@ def to_bool(value: Any) -> bool | None:
 
 
 def clean_ip(value: Any) -> str | None:
-    """Canonical IP text, or None. Raises MappingError for a non-IP value."""
+    """Canonical IP text, or None. Raises MappingError for a non-IP value.
+
+    IPv4-mapped IPv6 (``::ffff:10.10.20.21``, as Windows logs it) becomes the
+    plain IPv4 address, so it matches the asset inventory and the other sensors.
+    """
     if value is None or value in ("", "-"):
         return None
     try:
-        return str(ipaddress.ip_address(str(value).strip()))
+        addr = ipaddress.ip_address(str(value).strip())
     except ValueError as exc:
         raise MappingError(f"not an IP address: {value!r}") from exc
+    mapped = getattr(addr, "ipv4_mapped", None)
+    return str(mapped or addr)
 
 
 def clean_port(value: Any) -> int | None:
