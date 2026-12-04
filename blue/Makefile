@@ -1,6 +1,6 @@
 # Shortcuts for Linux, macOS and CI. On Windows PowerShell run the
 # `pandemonium-blue` commands directly (same names, see docs/telemetry.md).
-.PHONY: install test test-fast up down status rules check replay replay-live smoke-pcaps
+.PHONY: install test test-fast up down status rules check replay replay-live smoke-pcaps normalize label
 
 PCAP ?= var/pcaps/smoke.pcap
 
@@ -42,5 +42,17 @@ replay:
 # make replay-live PCAP=path/to/file.pcap
 replay-live:
 	pandemonium-blue replay live $(PCAP)
+
+# Phase 2: make normalize RUN=var/offline/smoke ; make label RUN=var/offline/smoke STEPLOG=red-steps.jsonl
+RUN ?= var/offline/smoke
+OUT ?= var/normalized/$(notdir $(RUN))
+STEPLOG ?=
+
+normalize:
+	pandemonium-blue normalize $(RUN) --out $(OUT) --strict
+
+label:
+	pandemonium-blue label $(OUT)/events.jsonl $(if $(STEPLOG),--steplog $(STEPLOG),--cic-schedule)
+	pandemonium-blue correlate $(OUT)/labeled.jsonl
 
 # Added in later phases: results, report-figures

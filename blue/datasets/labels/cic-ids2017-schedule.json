@@ -1,0 +1,30 @@
+{
+  "$comment": "CIC-IDS2017 attack schedule from the dataset page (https://www.unb.ca/cic/datasets/ids-2017.html), converted to UTC. The page gives local times in New Brunswick (ADT, UTC-3) and no time zone; the CNS 2022 relabelling notebook confirms the offset (FTP-Patator starts 2017-07-04 12:17:52 UTC against 09:20 local). Inside the capture the external attackers appear behind the firewall NAT as 172.16.0.1, so both the public and the NAT address are listed. This table is the coarse fallback: windows are the published ones, so with the default 300 s slack it also catches set-up and tear-down traffic. When the corrected CNS 2022 flow CSVs are present the labeler uses them instead, flow by flow.",
+  "dataset": "cic-ids2017",
+  "source": "https://www.unb.ca/cic/datasets/ids-2017.html",
+  "utc_offset_hours": -3,
+  "attackers": {
+    "kali": ["205.174.165.73", "172.16.0.1"],
+    "win_ddos": ["205.174.165.69", "205.174.165.70", "205.174.165.71", "172.16.0.1"]
+  },
+  "attacks": [
+    {"day": "tuesday", "label": "FTP-Patator", "technique": "T1110", "start": "2017-07-04T12:20:00Z", "end": "2017-07-04T13:20:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [21]},
+    {"day": "tuesday", "label": "SSH-Patator", "technique": "T1110", "start": "2017-07-04T17:00:00Z", "end": "2017-07-04T18:00:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [22]},
+    {"day": "wednesday", "label": "DoS Slowloris", "technique": "T1499", "start": "2017-07-05T12:47:00Z", "end": "2017-07-05T13:10:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "wednesday", "label": "DoS Slowhttptest", "technique": "T1499", "start": "2017-07-05T13:14:00Z", "end": "2017-07-05T13:35:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "wednesday", "label": "DoS Hulk", "technique": "T1499", "start": "2017-07-05T13:43:00Z", "end": "2017-07-05T14:00:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "wednesday", "label": "DoS GoldenEye", "technique": "T1499", "start": "2017-07-05T14:10:00Z", "end": "2017-07-05T14:23:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "wednesday", "label": "Heartbleed", "technique": "T1190", "start": "2017-07-05T18:12:00Z", "end": "2017-07-05T18:32:00Z", "attackers": "kali", "victims": ["192.168.10.51"], "ports": [444]},
+    {"day": "thursday", "label": "Web Attack - Brute Force", "technique": "T1110", "start": "2017-07-06T12:20:00Z", "end": "2017-07-06T13:00:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "thursday", "label": "Web Attack - XSS", "technique": "T1189", "start": "2017-07-06T13:15:00Z", "end": "2017-07-06T13:35:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "thursday", "label": "Web Attack - SQL Injection", "technique": "T1190", "start": "2017-07-06T13:40:00Z", "end": "2017-07-06T13:42:00Z", "attackers": "kali", "victims": ["192.168.10.50"], "ports": [80]},
+    {"day": "thursday", "label": "Infiltration", "technique": "T1204", "start": "2017-07-06T17:19:00Z", "end": "2017-07-06T17:21:00Z", "attackers": "kali", "victims": ["192.168.10.8"]},
+    {"day": "thursday", "label": "Infiltration", "technique": "T1204", "start": "2017-07-06T17:33:00Z", "end": "2017-07-06T17:35:00Z", "attackers": "kali", "victims": ["192.168.10.8"]},
+    {"day": "thursday", "label": "Infiltration", "technique": "T1204", "start": "2017-07-06T17:53:00Z", "end": "2017-07-06T18:00:00Z", "attackers": "kali", "victims": ["192.168.10.25"]},
+    {"day": "thursday", "label": "Infiltration", "technique": "T1204", "start": "2017-07-06T18:04:00Z", "end": "2017-07-06T18:45:00Z", "attackers": "kali", "victims": ["192.168.10.8"]},
+    {"day": "thursday", "label": "Infiltration - Portscan", "technique": "T1046", "start": "2017-07-06T18:04:00Z", "end": "2017-07-06T18:45:00Z", "attackers": ["192.168.10.8"], "victims": ["192.168.10.0/24"]},
+    {"day": "friday", "label": "Botnet", "technique": "T1071", "start": "2017-07-07T13:02:00Z", "end": "2017-07-07T14:02:00Z", "attackers": "kali", "victims": ["192.168.10.15", "192.168.10.9", "192.168.10.14", "192.168.10.5", "192.168.10.8"]},
+    {"day": "friday", "label": "Portscan", "technique": "T1046", "start": "2017-07-07T16:55:00Z", "end": "2017-07-07T18:29:00Z", "attackers": "kali", "victims": ["192.168.10.50"]},
+    {"day": "friday", "label": "DDoS", "technique": "T1498", "start": "2017-07-07T18:56:00Z", "end": "2017-07-07T19:16:00Z", "attackers": "win_ddos", "victims": ["192.168.10.50"], "ports": [80]}
+  ]
+}

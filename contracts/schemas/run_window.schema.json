@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/run_window.schema.json",
+  "title": "Pandemonium run window",
+  "description": "When a round was open, as the orchestrator announces it on run.control (DRAFT proposed by Blue). Blue uses it as the last-resort run-id join and to decide which events a run's labels cover.",
+  "type": "object",
+  "required": ["exercise_run_id", "t_open"],
+  "properties": {
+    "exercise_run_id": { "$ref": "common.schema.json#/definitions/exercise_run_id" },
+    "t_open": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_close": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "scenario": { "type": "string", "pattern": "^S[1-7]$" }
+  }
+}
