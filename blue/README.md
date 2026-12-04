@@ -8,7 +8,7 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 
 > Lab-only. Containment adapters refuse any target outside the lab subnets, and no AI output can trigger an action on its own.
 
-## What's here so far (Phase 0 foundation, Phase 1 telemetry)
+## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label)
 
 | Path | What it is | Status |
 |------|------------|--------|
@@ -21,9 +21,14 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 | `docs/telemetry.md`, `docs/eve-ng-telemetry.md` | how to run it, and how to deploy agents and sensors in EVE-NG | done; lab part waits on the EVE-NG host |
 | `pandemonium_blue/events.py` | `BlueEvent`, the one normalized shape every detector reads, with a stable `event_id` hash for dedup | done |
 | `pandemonium_blue/metrics/` | confusion matrix (precision, recall, F1, accuracy, FPR) and MTTD / MTTC / MTTR | done |
-| `schemas/blue_event.schema.json` | JSON Schema for a normalized event | done |
-| `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment) | draft, needs Red and GRC sign-off |
-| `normalize/`, `detect/`, `correlate/`, `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `schemas/blue_event.schema.json` | JSON Schema for a normalized event (strict: unknown fields are rejected) | done |
+| `pandemonium_blue/normalize/` | Wazuh, Suricata and Zeek mappers; validation, dedup, late events, run-id join (header, flow, Red step log, round window) and asset enrichment | done |
+| `pandemonium_blue/metrics/labeler.py` | labels from Red's step log (lab runs), CIC-IDS2017 corrected flows or schedule, UNSW-NB15 ground truth | done; dataset labels need the downloads |
+| `pandemonium_blue/correlate/` | events grouped by run and asset | first half; incidents in Phase 3 |
+| `configs/assets/lab-assets.json` | asset inventory in GRC's format | placeholder until GRC publishes theirs |
+| `docs/normalize-label.md` | field mapping, normalizer rules, labeling rules | done |
+| `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment, Red step log, run window) | draft, needs Red and GRC sign-off |
+| `detect/`, `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
 
 ## Run the telemetry stack
 
@@ -40,6 +45,20 @@ Dashboard: https://127.0.0.1:8443. Replay any capture with
 datasets with `pandemonium-blue datasets replay <id>`. Full guide:
 [docs/telemetry.md](docs/telemetry.md). Lab deployment:
 [docs/eve-ng-telemetry.md](docs/eve-ng-telemetry.md).
+
+## Normalize and label
+
+```powershell
+pandemonium-blue normalize var/offline/smoke --out var/normalized/smoke --strict
+pandemonium-blue label var/normalized/smoke/events.jsonl --steplog red-steps.jsonl
+pandemonium-blue correlate var/normalized/smoke/labeled.jsonl
+```
+
+Inputs can also be the live sensor files (`--eve`, `--zeek`), Wazuh
+(`--wazuh-indexer`, `--wazuh-file`) or a whole replayed dataset folder.
+Every record read is emitted, a duplicate, skipped or rejected, and
+`normalize.json` says how many of each. Full guide:
+[docs/normalize-label.md](docs/normalize-label.md).
 
 ## Run the tests
 

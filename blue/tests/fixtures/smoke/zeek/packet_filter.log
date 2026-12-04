@@ -1,0 +1,1 @@
+{"_path":"packet_filter","_sensor":"ids-01","ts":"2026-12-04T14:48:45.163146Z","node":"zeek","filter":"ip or not ip","init":true,"success":true}
