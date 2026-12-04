@@ -39,8 +39,11 @@ class Stack:
         return run(self.compose.base(profiles) + args, env=self.compose.full_env(), capture=capture)
 
     def prepare_dirs(self) -> None:
-        for sub in ("suricata", "zeek", "replay", "offline", "pcaps", "datasets"):
+        for sub in ("suricata", "zeek", "ingest", "offline", "pcaps", "datasets"):
             (self.data_dir / sub).mkdir(parents=True, exist_ok=True)
+        # Wazuh tails these from startup; they must exist before it starts.
+        for name in ("suricata-eve.json", "zeek-notice.json"):
+            (self.data_dir / "ingest" / name).touch()
 
     def certs(self, force: bool = False) -> bool:
         """Generate Wazuh TLS certs once. Returns True if it generated them."""
@@ -119,18 +122,25 @@ def smoke_check(stack: Stack, run_id: str | None = None, timeout: float = 180.0,
         hops[0].detail = str(exc)
         return hops
 
+    def _start(path: Path, start: int) -> int:
+        # A sensor that restarted truncates its log; then read from the top.
+        # Matching on the fresh run id keeps old records from counting.
+        return start if _line_count(path) >= start - 1 else 1
+
     def eve_probe() -> str | None:
         if not eve.is_file():
             return None
-        for _, rec in read_eve(eve, {"alert"}, start_line=eve_start):
-            if rec.get("alert", {}).get("signature_id") in SMOKE_SIDS:
-                return f"sid {rec['alert']['signature_id']} at {rec.get('timestamp')}"
+        for _, rec in read_eve(eve, {"alert"}, start_line=_start(eve, eve_start)):
+            alert = rec.get("alert", {})
+            agent = rec.get("http", {}).get("http_user_agent", "")
+            if alert.get("signature_id") in SMOKE_SIDS and run_id in agent:
+                return f"sid {alert['signature_id']} at {rec.get('timestamp')}"
         return None
 
     def zeek_probe() -> str | None:
         if not http_log.is_file():
             return None
-        for _, rec in read_zeek_log(http_log, start_line=http_start):
+        for _, rec in read_zeek_log(http_log, start_line=_start(http_log, http_start)):
             if rec.get("exercise_run_id") == run_id:
                 return f"{rec.get('id.orig_h')} -> {rec.get('id.resp_h')} {rec.get('uri')}"
         return None
@@ -140,8 +150,8 @@ def smoke_check(stack: Stack, run_id: str | None = None, timeout: float = 180.0,
     def wazuh_probe() -> str | None:
         try:
             for ref, alert in indexer.alerts(since=since, rule_ids=[SMOKE_WAZUH_RULE]):
-                data = alert.get("data", {})
-                if data.get("src_ip") == "198.51.100.10":
+                agent = alert.get("data", {}).get("http", {}).get("http_user_agent", "")
+                if run_id in agent:
                     return f"rule {alert['rule']['id']} level {alert['rule']['level']} ({ref})"
         except IndexerError:
             return None

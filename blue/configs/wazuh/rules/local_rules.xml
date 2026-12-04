@@ -22,10 +22,12 @@
     <group>pandemonium_local,</group>
   </rule>
 
-  <!-- ET Open severity 1 is the highest; raise it above the stock level 3. -->
+  <!-- ET Open severity 1 is the highest; raise it above the stock level 3.
+       Blue's own sids are left to 100100 so they keep one rule id. -->
   <rule id="100101" level="10">
     <if_sid>86601</if_sid>
     <field name="alert.severity">^1$</field>
+    <field name="alert.signature_id" negate="yes">^90\d\d\d\d\d$</field>
     <description>Suricata high severity: $(alert.signature)</description>
     <options>no_full_log</options>
   </rule>
@@ -33,6 +35,7 @@
   <rule id="100102" level="6">
     <if_sid>86601</if_sid>
     <field name="alert.severity">^2$</field>
+    <field name="alert.signature_id" negate="yes">^90\d\d\d\d\d$</field>
     <description>Suricata medium severity: $(alert.signature)</description>
     <options>no_full_log</options>
   </rule>

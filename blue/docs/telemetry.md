@@ -8,8 +8,8 @@ the EVE-NG lab (`docs/eve-ng-telemetry.md`), so what works here works there.
                        live: tcpreplay                                  offline: read from disk
  pcap ──────────────▶ rply0 ═══veth═══ rply1 ◀── Suricata ──▶ var/suricata/eve.json ─┐
                                               ◀── Zeek     ──▶ var/zeek/*.log ───────┤ read-only mount
- pcap ──▶ suricata-offline / zeek-offline ──▶ var/replay/<name>/ (with --ingest) ────┤
-                                         └──▶ var/offline/<name>/  (ML features)     │
+ pcap ──▶ suricata-offline / zeek-offline ──▶ var/offline/<name>/  (ML features)     │
+                                         └──▶ alerts + notices ──▶ var/ingest/ ──────┤ (with --ingest)
                                                                                      ▼
  lab agents ── 1514/1515 ──▶ Wazuh manager ◀── 514/udp ── firewalls        logcollector (json)
                                   │
@@ -89,8 +89,11 @@ pandemonium-blue replay offline y.pcap --expect-no-alerts              # rule te
 Suricata and Zeek read the file in throwaway containers with the live
 configs. Packet timestamps are kept, Suricata runs single-threaded so the
 output order is the same every time, and nothing else has to be running.
-Output goes to `var/offline/<name>/` (or `var/replay/<name>/` with
-`--ingest`, where the Wazuh manager picks up alerts and Zeek notices):
+Output goes to `var/offline/<name>/`. With `--ingest`, the run's Suricata
+alerts and Zeek notices are also appended to `var/ingest/`, which the Wazuh
+manager tails, each tagged with `pandemonium_replay: <name>`. (Fixed files,
+because Wazuh opens a file it finds later through a wildcard at its end and
+would skip a replay that is already complete.)
 
 ```
 var/offline/<name>/
@@ -130,12 +133,14 @@ pandemonium-blue datasets replay cic-ids2017 --day tuesday
 
 | Source | Wazuh input | Rules |
 |--------|-------------|-------|
-| Suricata `eve.json` (live and `replay/*/`) | manager `localfile`, `json` | stock 86600 to 86604; Blue 100100 (own sids 9000000+), 100101 / 100102 (ET severity 1 / 2) |
-| Zeek `notice.log`, `weird.log` | manager `localfile`, `json` | Blue 100200 to 100204 (no stock Zeek rules exist) |
+| Suricata `eve.json` (live) and `ingest/suricata-eve.json` (replays) | manager `localfile`, `json` | stock 86600 to 86604; Blue 100100 (own sids 9000000+), 100101 / 100102 (ET severity 1 / 2) |
+| Zeek `notice.log`, `weird.log` (live) and `ingest/zeek-notice.json` | manager `localfile`, `json` | Blue 100200 to 100205 (no stock Zeek rules exist) |
 | Lab hosts | agents in groups `configs/wazuh/shared/<group>/agent.conf` | stock Windows, Sysmon, auditd, FIM, web rules |
 | Firewalls, switch | syslog 514/udp | stock FortiGate and filterlog decoders |
 
-Wazuh reads the full eve.json but only alerts become Wazuh alerts. Flow, DNS,
+Wazuh reads the full live eve.json but only alerts become Wazuh alerts.
+Suricata's `stats` records are kept out of eve.json (they go to `stats.log`)
+because they have more fields than the Wazuh JSON decoder accepts. Flow, DNS,
 HTTP and TLS records, and every Zeek log, stay on disk for the ML feature
 extractor; indexing every flow would cost more than it tells an analyst.
 
@@ -166,8 +171,11 @@ configs/
 ```
 
 The Wazuh image copies `/wazuh-config-mount` over its config on every start,
-so the repo always wins over changes made in the UI. Change a file, then
-`docker compose restart wazuh.manager` (or `suricata`, `zeek`).
+so the repo always wins over changes made in the UI. After changing a file,
+recreate the service: `docker compose up -d --force-recreate wazuh.manager`
+(or `suricata`, `zeek`). A plain `restart` is not enough on Docker Desktop:
+most editors save by replacing the file, and a container keeps seeing the
+old copy of a single-file mount until it is recreated.
 
 ## Changing the Wazuh passwords
 
@@ -197,5 +205,6 @@ in `.env` and in the lab copy of `internal_users.yml`.
 | `stack check` fails only at the Suricata hop | `docker compose logs suricata`; check `rply1` exists: `docker compose exec sensor-tap ip link` |
 | Suricata warns `No rule files match ... suricata.rules` | ET Open not fetched yet: `pandemonium-blue stack rules`. Blue's local rules still load |
 | `stack check` fails only at the Wazuh hop | `docker compose exec wazuh.manager tail /var/ossec/logs/ossec.log`; the manager must see `/var/log/pandemonium/suricata/eve.json` |
+| a config change has no effect | recreate the service (`docker compose up -d --force-recreate <service>`), see "Config as code" |
 | port 514, 1514 or 8443 already in use | change `WAZUH_DASHBOARD_PORT` or `BLUE_BIND_ADDR` in `.env` |
 | `replay offline` says the output folder is not empty | pick another `--name`, or delete that folder under `var/` |

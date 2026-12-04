@@ -1,11 +1,10 @@
 # suricata-update settings for the rules-update service.
-# ET Open only: free, and what the master plan names.
-sources:
-  - et/open
+#
+# No `sources:` here on purpose: that key takes URLs, and with no source
+# enabled suricata-update fetches ET Open, the free set the master plan names.
+# To add another source, enable it in the rules volume instead:
+#   docker compose --profile tools run --rm --entrypoint suricata-update rules-update enable-source <name>
 
-# Keep Blue's local rules out of suricata.rules; they are loaded on their own.
-local: []
-
-# Rules that are noisy in the lab are disabled here, one sid per line,
-# with a reason, as we find them.
+# Rules that are noisy in the lab are disabled in disable.conf, one sid per
+# line with a reason, as we find them.
 disable-conf: /etc/pandemonium/suricata/disable.conf

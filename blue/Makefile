@@ -35,7 +35,7 @@ smoke-pcaps:
 	pandemonium-blue pcap synth smoke var/pcaps/smoke.pcap
 	pandemonium-blue pcap synth benign var/pcaps/benign.pcap
 
-# make replay PCAP=path/to/file.pcap   (offline, into var/replay/ for Wazuh)
+# make replay PCAP=path/to/file.pcap   (offline, alerts also into Wazuh)
 replay:
 	pandemonium-blue replay offline $(PCAP) --ingest
 

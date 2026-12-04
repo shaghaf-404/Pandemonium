@@ -108,7 +108,7 @@ def replay(ds: Dataset, replayer: Replayer, day: str | None = None, ingest: bool
     for f in files[:limit] if limit else files:
         rel = f.path.relative_to(ds.local_dir).with_suffix("")
         name = f"{ds.id}/{f.day}/{safe_name(rel.as_posix())}"
-        out = replayer.output_dir(ds.id, ingest) / f.day / safe_name(rel.as_posix())
+        out = replayer.output_dir(ds.id) / f.day / safe_name(rel.as_posix())
         if (out / "replay.json").is_file():
             replayer._log(f"skip {name}: already replayed")
             continue

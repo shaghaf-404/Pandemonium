@@ -6,8 +6,9 @@ Two modes:
     Suricata (``-r``) and Zeek (``-r``) read the pcap straight from disk in
     throwaway containers. Packet timestamps are kept, the result is
     deterministic, and nothing else needs to be running. This is the mode for
-    public datasets and for CI. With ``ingest`` the output lands where the
-    Wazuh manager reads replays, so alerts also show up in the dashboard.
+    public datasets and for CI. With ``ingest`` the run's alerts and Zeek
+    notices are also appended to var/ingest/, which the Wazuh manager tails,
+    so they show up in the dashboard.
 
 ``live``
     tcpreplay writes the pcap onto the replay tap that the running sensors
@@ -179,9 +180,50 @@ class Replayer:
         if self.verbose:
             print(msg, flush=True)
 
-    def output_dir(self, name: str, ingest: bool) -> Path:
-        # Wazuh watches var/replay/*/; anything not meant for it goes to var/offline/.
-        return self.data_dir / ("replay" if ingest else "offline") / safe_name(name)
+    def output_dir(self, name: str, ingest: bool = False) -> Path:
+        # ``ingest`` is kept for callers; every run writes to var/offline/ and
+        # ingest copies alerts into var/ingest/ (see ingest_into_wazuh).
+        return self.data_dir / "offline" / safe_name(name)
+
+    @property
+    def ingest_dir(self) -> Path:
+        return self.data_dir / "ingest"
+
+    def ingest_into_wazuh(self, out: Path, name: str) -> dict[str, int]:
+        """Append a run's Suricata alerts and Zeek notices to the files Wazuh tails.
+
+        Wazuh only reads lines added to a file it already watches: a new file
+        found through a wildcard is opened at its end, so a finished replay
+        folder would be skipped. The manager therefore watches two fixed files
+        in var/ingest/, and each run appends to them. Each copied record gets
+        ``pandemonium_replay`` with the run name; the raw output in
+        var/offline/<name>/ stays untouched.
+        """
+        self.ingest_dir.mkdir(parents=True, exist_ok=True)
+        counts = {"suricata": 0, "zeek": 0}
+        sources = (
+            ("suricata", out / "suricata" / "eve.json", self.ingest_dir / "suricata-eve.json",
+             lambda rec: rec.get("event_type") == "alert"),
+            ("zeek", out / "zeek" / "notice.log", self.ingest_dir / "zeek-notice.json", lambda rec: True),
+        )
+        for key, src, dst, keep in sources:
+            if not src.is_file():
+                continue
+            lines = []
+            with src.open(encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if keep(rec):
+                        rec["pandemonium_replay"] = name
+                        lines.append(json.dumps(rec, separators=(",", ":")) + "\n")
+            if lines:
+                with dst.open("a", encoding="utf-8", newline="\n") as fh:
+                    fh.write("".join(lines))
+            counts[key] = len(lines)
+        return counts
 
     def offline(self, pcap: Path, name: str | None = None, ingest: bool = False,
                 home_net: Sequence[str] | None = None, out_dir: Path | None = None,
@@ -230,6 +272,8 @@ class Replayer:
             "suricata": summarize_eve(out / "suricata" / "eve.json"),
             "zeek": summarize_zeek(out / "zeek"),
         }
+        if ingest:
+            record["ingested"] = self.ingest_into_wazuh(out, name)
         if extra:
             record.update(extra)
         (out / "replay.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

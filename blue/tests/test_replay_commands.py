@@ -61,10 +61,24 @@ def test_safe_name(raw, clean):
     assert runner.safe_name(raw) == clean
 
 
-def test_output_dir_ingest_goes_where_wazuh_reads(tmp_path):
+def test_output_dir(tmp_path):
     r = runner.Replayer(data_dir=tmp_path, verbose=False)
-    assert r.output_dir("s1", ingest=True) == tmp_path / "replay" / "s1"
-    assert r.output_dir("s1", ingest=False) == tmp_path / "offline" / "s1"
+    assert r.output_dir("s1") == tmp_path / "offline" / "s1"
+
+
+def test_ingest_appends_only_alerts_and_notices(tmp_path):
+    out = tmp_path / "offline" / "run"
+    (out / "suricata").mkdir(parents=True)
+    (out / "zeek").mkdir(parents=True)
+    (out / "suricata" / "eve.json").write_text(
+        json.dumps({"event_type": "flow"}) + "\n" + json.dumps({"event_type": "alert", "alert": {}}) + "\n")
+    (out / "zeek" / "notice.log").write_text(json.dumps({"_path": "notice", "note": "X"}) + "\n")
+    r = runner.Replayer(data_dir=tmp_path, verbose=False)
+    assert r.ingest_into_wazuh(out, "run") == {"suricata": 1, "zeek": 1}
+    assert r.ingest_into_wazuh(out, "run2") == {"suricata": 1, "zeek": 1}
+    lines = (tmp_path / "ingest" / "suricata-eve.json").read_text().splitlines()
+    assert [json.loads(x)["pandemonium_replay"] for x in lines] == ["run", "run2"]
+    assert "pandemonium_replay" not in (out / "suricata" / "eve.json").read_text()
 
 
 def test_summarize_eve_counts(tmp_path):

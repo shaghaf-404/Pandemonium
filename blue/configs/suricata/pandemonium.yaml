@@ -113,10 +113,9 @@ outputs:
         - mqtt
         - http2
         - flow
-        - stats:
-            totals: yes
-            threads: no
-            deltas: no
+        # No `stats` in eve: a stats record has several hundred fields, more
+        # than the Wazuh JSON decoder accepts ("Too many fields for JSON
+        # decoder"). Engine stats go to stats.log below instead.
   - stats:
       enabled: yes
       filename: stats.log

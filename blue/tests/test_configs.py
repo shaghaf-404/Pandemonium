@@ -81,7 +81,8 @@ def test_manager_reads_sensor_output():
     locations = {lf.findtext("location") for lf in root.iter("localfile")}
     assert "/var/log/pandemonium/suricata/eve.json" in locations
     assert "/var/log/pandemonium/zeek/notice.log" in locations
-    assert "/var/log/pandemonium/replay/*/suricata/eve.json" in locations
+    assert "/var/log/pandemonium/ingest/suricata-eve.json" in locations
+    assert "/var/log/pandemonium/ingest/zeek-notice.json" in locations
 
 
 def test_suricata_local_rules_sids():

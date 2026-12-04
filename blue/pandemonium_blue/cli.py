@@ -138,7 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     off.add_argument("pcap")
     off.add_argument("--name", help="output folder name (default: pcap file name)")
     off.add_argument("--out", help="explicit output folder")
-    off.add_argument("--ingest", action="store_true", help="write where Wazuh reads replays (var/replay/)")
+    off.add_argument("--ingest", action="store_true", help="also send alerts and Zeek notices to Wazuh (var/ingest/)")
     off.add_argument("--home-net", nargs="+", metavar="CIDR", help="HOME_NET for Suricata and Zeek local_nets")
     off.add_argument("--expect-sid", type=int, nargs="+", metavar="SID", help="fail unless these sids alert")
     off.add_argument("--expect-no-alerts", action="store_true", help="fail if anything alerts")
