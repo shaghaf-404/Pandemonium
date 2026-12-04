@@ -8,15 +8,38 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 
 > Lab-only. Containment adapters refuse any target outside the lab subnets, and no AI output can trigger an action on its own.
 
-## What's here so far (Phase 0: foundation)
+## What's here so far (Phase 0 foundation, Phase 1 telemetry)
 
 | Path | What it is | Status |
 |------|------------|--------|
+| `docker-compose.yml` | Wazuh 4.14.11 (manager, indexer, dashboard), Suricata 8.0.8, Zeek 8.0.12, replay tap and tools | done |
+| `configs/` | Wazuh manager, local rules and per-host agent groups; Suricata overrides and local rules; Zeek site policy; auditd; Sysmon notes | done |
+| `pandemonium_blue/replay/` | pcap replay: offline (sensors read the pcap) and live (tcpreplay onto the tap), dataset runner, pcap generator | done |
+| `pandemonium_blue/collect/` | readers for Suricata eve.json, Zeek logs (JSON and TSV) and Wazuh indexer alerts | done |
+| `pandemonium_blue/stack.py` | `stack up / check`: start the stack and follow a test attack into Wazuh | done |
+| `datasets/` | manifest for CIC-IDS2017 (corrected labels) and UNSW-NB15 pcaps | done; pcaps are downloaded by hand |
+| `docs/telemetry.md`, `docs/eve-ng-telemetry.md` | how to run it, and how to deploy agents and sensors in EVE-NG | done; lab part waits on the EVE-NG host |
 | `pandemonium_blue/events.py` | `BlueEvent`, the one normalized shape every detector reads, with a stable `event_id` hash for dedup | done |
 | `pandemonium_blue/metrics/` | confusion matrix (precision, recall, F1, accuracy, FPR) and MTTD / MTTC / MTTR | done |
 | `schemas/blue_event.schema.json` | JSON Schema for a normalized event | done |
 | `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment) | draft, needs Red and GRC sign-off |
-| `collect/`, `normalize/`, `detect/`, `correlate/`, `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `normalize/`, `detect/`, `correlate/`, `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+
+## Run the telemetry stack
+
+```powershell
+cd blue
+python -m pip install -e ".[dev]"
+pandemonium-blue stack up       # Wazuh, Suricata, Zeek; first run makes TLS certs
+pandemonium-blue stack rules    # once: ET Open rules
+pandemonium-blue stack check    # replays a test attack and follows it into Wazuh
+```
+
+Dashboard: https://127.0.0.1:8443. Replay any capture with
+`pandemonium-blue replay offline <pcap>` or `replay live <pcap>`; public
+datasets with `pandemonium-blue datasets replay <id>`. Full guide:
+[docs/telemetry.md](docs/telemetry.md). Lab deployment:
+[docs/eve-ng-telemetry.md](docs/eve-ng-telemetry.md).
 
 ## Run the tests
 
@@ -26,7 +49,9 @@ python -m pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-CI (`.github/workflows/blue.yml`) runs the same tests on every pull request that touches `blue/` or `contracts/`.
+`python -m pytest -q -m "not docker"` skips the tests that replay pcaps through the real sensor images.
+
+CI (`.github/workflows/blue.yml`) runs the unit, contract and config tests on every pull request that touches `blue/` or `contracts/`, and a `replay` job that pushes an attack pcap and a benign pcap through Suricata and Zeek: the attack must alert, the benign one must not.
 
 ## Roadmap
 

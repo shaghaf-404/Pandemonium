@@ -1,0 +1,34 @@
+## Pandemonium Blue: auditd rules for Linux lab hosts (APP-01, JUMP-01).
+## Install: copy to /etc/audit/rules.d/pandemonium.rules, then `augenrules --load`.
+##
+## Keys use the stock Wazuh names (etc/lists/audit-keys), so the stock
+## auditd rules (80700 range) label each event without custom decoders:
+##   audit-wazuh-w write, audit-wazuh-r read, audit-wazuh-a attribute change,
+##   audit-wazuh-x execute, audit-wazuh-c command run as another user.
+
+-D
+-b 8192
+-f 1
+
+## Synthetic PII folder (S5): every read, write and permission change.
+-w /srv/pii -p r -k audit-wazuh-r
+-w /srv/pii -p w -k audit-wazuh-w
+-w /srv/pii -p a -k audit-wazuh-a
+
+## Identity and privilege files (S5 privilege escalation).
+-w /etc/passwd -p wa -k audit-wazuh-w
+-w /etc/shadow -p rwa -k audit-wazuh-w
+-w /etc/group -p wa -k audit-wazuh-w
+-w /etc/sudoers -p wa -k audit-wazuh-w
+-w /etc/sudoers.d -p wa -k audit-wazuh-w
+
+## Commands run with elevated rights: uid differs from the login uid.
+-a always,exit -F arch=b64 -S execve -C uid!=auid -F auid>=1000 -F auid!=unset -k audit-wazuh-c
+-a always,exit -F arch=b32 -S execve -C uid!=auid -F auid>=1000 -F auid!=unset -k audit-wazuh-c
+
+## Tools often used for exfiltration (S5).
+-w /usr/bin/curl -p x -k audit-wazuh-x
+-w /usr/bin/wget -p x -k audit-wazuh-x
+-w /usr/bin/scp -p x -k audit-wazuh-x
+-w /usr/bin/nc -p x -k audit-wazuh-x
+-w /usr/bin/base64 -p x -k audit-wazuh-x

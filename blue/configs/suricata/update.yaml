@@ -1,0 +1,11 @@
+# suricata-update settings for the rules-update service.
+# ET Open only: free, and what the master plan names.
+sources:
+  - et/open
+
+# Keep Blue's local rules out of suricata.rules; they are loaded on their own.
+local: []
+
+# Rules that are noisy in the lab are disabled here, one sid per line,
+# with a reason, as we find them.
+disable-conf: /etc/pandemonium/suricata/disable.conf

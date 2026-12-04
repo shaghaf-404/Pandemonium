@@ -1,0 +1,130 @@
+%YAML 1.1
+---
+# Pandemonium Blue: Suricata overrides, layered on the image's stock
+# suricata.yaml with `--include /etc/pandemonium/suricata/pandemonium.yaml`.
+#
+# The same file is used for live sniffing (SPAN in EVE-NG, the replay tap in
+# the dev stack) and for offline pcap reads of CIC-IDS2017 and UNSW-NB15, so
+# flow records keep the same fields and timeouts everywhere.
+
+# The whole vars block is repeated because an include replaces a top-level
+# node rather than merging into it.
+vars:
+  address-groups:
+    # Lab address plan, lab/eve-ng/README.md. Dataset replays override this
+    # with --set vars.address-groups.HOME_NET=... from datasets/manifest.json.
+    HOME_NET: "[172.16.10.0/24,10.10.20.0/24,10.10.30.0/24,10.10.40.0/24,10.10.99.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+    HTTP_SERVERS: "$HOME_NET"
+    SMTP_SERVERS: "$HOME_NET"
+    SQL_SERVERS: "$HOME_NET"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DC_SERVERS: "$HOME_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "80"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+    FILE_DATA_PORTS: "[$HTTP_PORTS,110,143]"
+    FTP_PORTS: 21
+    GENEVE_PORTS: 6081
+    VXLAN_PORTS: 4789
+    TEREDO_PORTS: 3544
+    SIP_PORTS: "[5060, 5061]"
+
+default-rule-path: /var/lib/suricata/rules
+rule-files:
+  # ET Open, fetched by `suricata-update` (the rules-update service).
+  - suricata.rules
+  # Blue's own rules. Phase 3 adds the ones generated from Sigma.
+  - /etc/pandemonium/suricata/rules/local.rules
+
+# Datasets and SPAN ports both carry checksum-offloaded or mangled packets;
+# checking would silently drop traffic and make lab and dataset differ.
+pcap-file:
+  checksum-checks: no
+
+af-packet:
+  - interface: default
+    cluster-id: 99
+    cluster-type: cluster_flow
+    defrag: yes
+    checksum-checks: no
+
+outputs:
+  - fast:
+      enabled: no
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      # Same hash Zeek writes in conn.log, the join key between sensors.
+      community-id: true
+      community-id-seed: 0
+      types:
+        - alert:
+            payload: yes
+            payload-printable: yes
+            packet: no
+            metadata: yes
+            http-body-printable: yes
+            tagged-packets: yes
+        - anomaly:
+            enabled: yes
+        - http:
+            extended: yes
+            # Red tags requests with an X-Exercise-Run-Id header, the first
+            # choice for the run-id join. `custom:` only knows a fixed list of
+            # standard headers, so all request headers are dumped instead
+            # (http.request_headers, a list of {name, value}).
+            dump-all-headers: request
+        - dns
+        - tls:
+            extended: yes
+        - files:
+            force-magic: no
+        - smtp
+        - ftp
+        - rdp
+        - nfs
+        - smb
+        - tftp
+        - ike
+        - dcerpc
+        - krb5
+        - snmp
+        - sip
+        - quic
+        - ldap
+        - dhcp:
+            enabled: yes
+            extended: no
+        - ssh
+        - mqtt
+        - http2
+        - flow
+        - stats:
+            totals: yes
+            threads: no
+            deltas: no
+  - stats:
+      enabled: yes
+      filename: stats.log
+      append: yes
+      totals: yes
+      threads: no
+
+# One stats record every 30 s is plenty for the health panel.
+stats:
+  enabled: yes
+  interval: 30

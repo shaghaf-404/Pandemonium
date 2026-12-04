@@ -32,5 +32,35 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: python -m pip install -e ".[dev]"
-      - name: Unit and contract tests
-        run: python -m pytest -q
+      - name: Unit, contract and config tests
+        run: python -m pytest -q -m "not docker"
+
+  replay:
+    # Pushes generated attack and benign pcaps through the real Suricata and
+    # Zeek images with the repo's configs: the attack must alert, the benign
+    # capture must not, and both sensors must agree on flows and run ids.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blue
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Compose file is valid
+        run: docker compose --profile certs --profile tools --profile replay config -q
+      - name: Build sensor-tools image
+        run: docker compose build sensor-tap
+      - name: Pull sensor images
+        run: docker compose --profile replay pull suricata-offline zeek-offline
+      - name: Replay tests
+        run: python -m pytest -q -m docker
+      - name: Replay from the CLI, as a teammate would
+        run: |
+          pandemonium-blue pcap synth smoke var/pcaps/smoke.pcap
+          pandemonium-blue pcap synth benign var/pcaps/benign.pcap
+          pandemonium-blue replay offline var/pcaps/smoke.pcap --expect-sid 9000001 9000002
+          pandemonium-blue replay offline var/pcaps/benign.pcap --expect-no-alerts
