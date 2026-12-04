@@ -1,0 +1,58 @@
+{
+  "name": "smoke",
+  "mode": "offline",
+  "ingest": false,
+  "started": "2026-12-04T14:48:41.917245+00:00",
+  "finished": "2026-12-04T14:48:45.922340+00:00",
+  "timings": {
+    "suricata_s": 1.48,
+    "zeek_s": 2.53
+  },
+  "pcap": {
+    "file": "smoke.pcap",
+    "bytes": 1225,
+    "sha256": "0af3497a6c115130139ef6096a62327865f1ffd736c8011a25e1608289eb716f"
+  },
+  "home_net": null,
+  "sensor_name": "ids-01",
+  "images": {
+    "suricata": "8.0.8",
+    "zeek": "8.0.12"
+  },
+  "configs": {
+    "configs/suricata/pandemonium.yaml": "0ea8c270b83c40862e496cce8e65a5ddb8ab488df27a297b5a1f42510542f646",
+    "configs/suricata/rules/local.rules": "326e6ef633f5a325da4ac8c09def0ba15eb68ccc008cf9ee1310ea506e18f763",
+    "configs/zeek/site/pandemonium/json-ext.zeek": "4a4468b7437e252b2b979c8706ca973a21241d785f835f4d982ca0b8e9cefb41",
+    "configs/zeek/site/pandemonium/networks.zeek": "b8b786c2ed90ac8314efd0088761a78180339fde692f5e7c9ab86e321aa7f447",
+    "configs/zeek/site/pandemonium/run-id.zeek": "f67aed7ff71471065f725eee89ea22c4fe4fdb962788b783aeb26947fe2d2d78",
+    "configs/zeek/site/pandemonium.zeek": "e4feb6d9160998459dd0844d0f9e6942896ba7ac2b35cc7c7ef7331d5570ac1f"
+  },
+  "suricata": {
+    "event_types": {
+      "alert": 2,
+      "dns": 2,
+      "fileinfo": 1,
+      "flow": 2,
+      "http": 1,
+      "stats": 1
+    },
+    "alerts": {
+      "9000001:PANDEMONIUM SMOKE SQL injection tautology in URI": 1,
+      "9000002:PANDEMONIUM SMOKE Red tool user agent": 1
+    },
+    "bad_lines": 0
+  },
+  "zeek": {
+    "capture_loss": 1,
+    "conn": 2,
+    "dns": 1,
+    "files": 1,
+    "http": 1,
+    "known_hosts": 2,
+    "known_services": 2,
+    "loaded_scripts": 553,
+    "packet_filter": 1,
+    "software": 2,
+    "stats": 2
+  }
+}

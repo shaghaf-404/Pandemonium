@@ -5,6 +5,9 @@
     pandemonium-blue replay live <pcap> [--multiplier X | --mbps N | --topspeed]
     pandemonium-blue pcap synth smoke|benign <out.pcap>
     pandemonium-blue datasets list | check <id> | replay <id> [--day D]
+    pandemonium-blue normalize [replay-dir ...] [--eve F] [--zeek P] [--wazuh-file F | --wazuh-indexer]
+    pandemonium-blue label <events.jsonl> [--steplog F] [--cic-flows P] [--cic-schedule] [--unsw-gt P]
+    pandemonium-blue correlate <events.jsonl> [--gap S]
 
 Works the same on Windows PowerShell, macOS and Linux; the Makefile targets
 are shortcuts to these commands.
@@ -21,6 +24,7 @@ from .replay.compose import ComposeError, docker_available
 from .replay.pcapgen import SAMPLES
 from .replay.runner import Replayer
 from .stack import Stack, smoke_check
+from . import pipeline_cli
 
 
 def _print_result(result) -> None:
@@ -176,6 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
             x.add_argument("--ingest", action="store_true")
             x.add_argument("--limit", type=int, help="replay at most N pcaps")
             x.add_argument("--sensor-name", default="ids-01")
+    pipeline_cli.add_parsers(sub)
     return p
 
 

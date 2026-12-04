@@ -64,3 +64,5 @@ jobs:
           pandemonium-blue pcap synth benign var/pcaps/benign.pcap
           pandemonium-blue replay offline var/pcaps/smoke.pcap --expect-sid 9000001 9000002
           pandemonium-blue replay offline var/pcaps/benign.pcap --expect-no-alerts
+      - name: Normalize the replays (every record must validate or be counted)
+        run: pandemonium-blue normalize var/offline/smoke var/offline/benign --out var/normalized/ci --strict --include-metrics

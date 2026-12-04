@@ -1,9 +1,8 @@
 """Minimal Wazuh indexer (OpenSearch) client, standard library only.
 
-Enough for Phase 1: check the cluster is up and pull alerts by time window
-and rule id, which is what the telemetry gate and the replay smoke check
-need. The full collector with paging and checkpoints comes with the
-normalizer in Phase 2.
+Checks the cluster is up, pulls alerts by time window and rule id (the
+telemetry gate and the replay smoke check), and pages through every alert in
+a window for the normalizer (``iter_alerts``).
 """
 from __future__ import annotations
 
@@ -90,6 +89,34 @@ class WazuhIndexer:
             "sort": [{"timestamp": {"order": "asc"}}],
             "query": {"bool": {"filter": filters}} if filters else {"match_all": {}},
         }
+
+    def iter_alerts(self, since: str | None = None, until: str | None = None, page_size: int = 500,
+                    limit: int | None = None) -> Iterator[tuple[str, dict[str, Any]]]:
+        """Every alert in ``[since, until]``, oldest first, paged with ``search_after``.
+
+        Sorted on ``timestamp`` then the alert's own ``id`` so pages never
+        skip or repeat an alert that shares a timestamp with its neighbour.
+        """
+        filters: list[dict[str, Any]] = []
+        rng = {k: v for k, v in (("gte", since), ("lte", until)) if v}
+        if rng:
+            filters.append({"range": {"timestamp": rng}})
+        body: dict[str, Any] = {
+            "size": page_size,
+            "sort": [{"timestamp": {"order": "asc"}}, {"id": {"order": "asc"}}],
+            "query": {"bool": {"filter": filters}} if filters else {"match_all": {}},
+        }
+        count = 0
+        while True:
+            hits = self.request("POST", f"/{ALERTS_INDEX}/_search", body).get("hits", {}).get("hits", [])
+            for hit in hits:
+                yield f"{hit['_index']}/_doc/{hit['_id']}", hit.get("_source", {})
+                count += 1
+                if limit is not None and count >= limit:
+                    return
+            if len(hits) < page_size:
+                return
+            body["search_after"] = hits[-1]["sort"]
 
     def alerts(self, since: str | None = None, rule_ids: Sequence[str] = (),
                location_prefix: str | None = None, size: int = 100) -> Iterator[tuple[str, dict[str, Any]]]:
