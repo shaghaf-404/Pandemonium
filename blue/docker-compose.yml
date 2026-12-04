@@ -1,0 +1,264 @@
+# Pandemonium Blue: telemetry dev stack (Phase 1).
+#
+#   make up          Wazuh manager + indexer + dashboard, Suricata, Zeek, replay tap
+#   make replay ...  push a pcap through the sensors (see docs/telemetry.md)
+#
+# Profiles keep one-shot tools out of `up`:
+#   certs    wazuh-certs        generate TLS certs for Wazuh (once)
+#   tools    rules-update       fetch ET Open into the suricata-rules volume
+#   replay   tcpreplay, suricata-offline, zeek-offline
+#
+# Every image is pinned. Every port binds to BLUE_BIND_ADDR (127.0.0.1 by
+# default); set it to the SOC address in the EVE-NG lab so agents can enroll.
+
+name: pandemonium-blue
+
+x-sensor-env: &sensor-env
+  TZ: UTC
+
+services:
+
+  # ---------------------------------------------------------------- Wazuh --
+
+  wazuh-certs:
+    image: wazuh/wazuh-certs-generator:${WAZUH_CERTS_GENERATOR_VERSION:-0.0.5}
+    profiles: [certs]
+    hostname: wazuh-certs-generator
+    environment:
+      CERT_TOOL_VERSION: "4.14"
+      CERT_TOOL_REPOSITORY: prod
+    volumes:
+      - ./configs/wazuh/certs:/certificates/
+      - ./configs/wazuh/certs.yml:/config/certs.yml:ro
+
+  wazuh.manager:
+    image: wazuh/wazuh-manager:${WAZUH_VERSION:-4.14.11}
+    hostname: wazuh.manager
+    restart: unless-stopped
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 655360, hard: 655360 }
+    ports:
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:1514:1514"        # agent events
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:1515:1515"        # agent enrollment
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:514:514/udp"      # firewall syslog
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:55000:55000"      # Wazuh API
+    environment:
+      INDEXER_URL: https://wazuh.indexer:9200
+      INDEXER_USERNAME: ${WAZUH_INDEXER_USER:-admin}
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:-SecretPassword}
+      FILEBEAT_SSL_VERIFICATION_MODE: full
+      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
+      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
+      SSL_KEY: /etc/ssl/filebeat.key
+      API_USERNAME: ${WAZUH_API_USER:-wazuh-wui}
+      API_PASSWORD: ${WAZUH_API_PASSWORD:-MyS3cr37P450r.*-}
+      TZ: UTC
+    volumes:
+      - wazuh_api_configuration:/var/ossec/api/configuration
+      - wazuh_etc:/var/ossec/etc
+      - wazuh_logs:/var/ossec/logs
+      - wazuh_queue:/var/ossec/queue
+      - wazuh_var_multigroups:/var/ossec/var/multigroups
+      - wazuh_integrations:/var/ossec/integrations
+      - wazuh_active_response:/var/ossec/active-response/bin
+      - wazuh_agentless:/var/ossec/agentless
+      - wazuh_wodles:/var/ossec/wodles
+      - filebeat_etc:/etc/filebeat
+      - filebeat_var:/var/lib/filebeat
+      - ./configs/wazuh/certs/root-ca-manager.pem:/etc/ssl/root-ca.pem:ro
+      - ./configs/wazuh/certs/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
+      - ./configs/wazuh/certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
+      # Config as code: the image copies /wazuh-config-mount over /var/ossec
+      # on every start, so the repo always wins over edits made in the UI.
+      - ./configs/wazuh/manager/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+      - ./configs/wazuh/rules/local_rules.xml:/wazuh-config-mount/etc/rules/local_rules.xml:ro
+      - ./configs/wazuh/shared/lab-linux-web/agent.conf:/wazuh-config-mount/etc/shared/lab-linux-web/agent.conf:ro
+      - ./configs/wazuh/shared/lab-linux-ai/agent.conf:/wazuh-config-mount/etc/shared/lab-linux-ai/agent.conf:ro
+      - ./configs/wazuh/shared/lab-linux-app/agent.conf:/wazuh-config-mount/etc/shared/lab-linux-app/agent.conf:ro
+      - ./configs/wazuh/shared/lab-linux-jump/agent.conf:/wazuh-config-mount/etc/shared/lab-linux-jump/agent.conf:ro
+      - ./configs/wazuh/shared/lab-windows-dc/agent.conf:/wazuh-config-mount/etc/shared/lab-windows-dc/agent.conf:ro
+      - ./configs/wazuh/shared/lab-windows-ws/agent.conf:/wazuh-config-mount/etc/shared/lab-windows-ws/agent.conf:ro
+      - ./configs/wazuh/shared/lab-ids/agent.conf:/wazuh-config-mount/etc/shared/lab-ids/agent.conf:ro
+      # Sensor output, read by logcollector (see the PANDEMONIUM localfile blocks).
+      - ${BLUE_DATA_DIR:-./var}/suricata:/var/log/pandemonium/suricata:ro
+      - ${BLUE_DATA_DIR:-./var}/zeek:/var/log/pandemonium/zeek:ro
+      - ${BLUE_DATA_DIR:-./var}/ingest:/var/log/pandemonium/ingest:ro
+    depends_on:
+      - wazuh.indexer
+
+  wazuh.indexer:
+    image: wazuh/wazuh-indexer:${WAZUH_VERSION:-4.14.11}
+    hostname: wazuh.indexer
+    restart: unless-stopped
+    ports:
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:9200:9200"
+    environment:
+      OPENSEARCH_JAVA_OPTS: "-Xms${WAZUH_INDEXER_HEAP:-1g} -Xmx${WAZUH_INDEXER_HEAP:-1g}"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - wazuh-indexer-data:/var/lib/wazuh-indexer
+      - ./configs/wazuh/certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro
+      - ./configs/wazuh/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key:ro
+      - ./configs/wazuh/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem:ro
+      - ./configs/wazuh/certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro
+      - ./configs/wazuh/certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro
+      - ./configs/wazuh/indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml:ro
+      - ./configs/wazuh/indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml:ro
+
+  wazuh.dashboard:
+    image: wazuh/wazuh-dashboard:${WAZUH_VERSION:-4.14.11}
+    hostname: wazuh.dashboard
+    restart: unless-stopped
+    ports:
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:${WAZUH_DASHBOARD_PORT:-8443}:5601"
+    environment:
+      INDEXER_USERNAME: ${WAZUH_INDEXER_USER:-admin}
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:-SecretPassword}
+      WAZUH_API_URL: https://wazuh.manager
+      DASHBOARD_USERNAME: kibanaserver
+      DASHBOARD_PASSWORD: ${WAZUH_DASHBOARD_PASSWORD:-kibanaserver}
+      API_USERNAME: ${WAZUH_API_USER:-wazuh-wui}
+      API_PASSWORD: ${WAZUH_API_PASSWORD:-MyS3cr37P450r.*-}
+    volumes:
+      - ./configs/wazuh/certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
+      - ./configs/wazuh/certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
+      - ./configs/wazuh/certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
+      - ./configs/wazuh/dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml:ro
+      - ./configs/wazuh/dashboard/wazuh.yml:/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+      - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+    depends_on:
+      - wazuh.indexer
+      - wazuh.manager
+
+  # -------------------------------------------------------------- Sensors --
+
+  # Owns the network namespace the live sensors sniff. In the dev stack it
+  # holds the replay tap; in EVE-NG set SENSOR_NETWORK_MODE=host and
+  # SENSOR_IFACE to the SPAN interface instead.
+  sensor-tap:
+    build: ./docker/sensor-tools
+    image: pandemonium-blue/sensor-tools:1
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    environment:
+      TAP_OUT: rply0
+      TAP_IN: rply1
+    healthcheck:
+      test: ["CMD", "ip", "link", "show", "rply0"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  suricata:
+    image: jasonish/suricata:${SURICATA_VERSION:-8.0.8}
+    restart: unless-stopped
+    network_mode: ${SENSOR_NETWORK_MODE:-service:sensor-tap}
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
+    environment:
+      <<: *sensor-env
+    command: >-
+      -i ${SENSOR_IFACE:-rply1}
+      --include /etc/pandemonium/suricata/pandemonium.yaml
+      --set sensor-name=${SENSOR_NAME:-ids-01}
+    volumes:
+      # Mounted outside /etc/suricata: the image entrypoint chowns that folder
+      # and fails on read-only files.
+      - ./configs/suricata:/etc/pandemonium/suricata:ro
+      - suricata-rules:/var/lib/suricata
+      - ${BLUE_DATA_DIR:-./var}/suricata:/var/log/suricata
+    depends_on:
+      sensor-tap:
+        condition: service_healthy
+
+  zeek:
+    image: zeek/zeek:${ZEEK_VERSION:-8.0.12}
+    restart: unless-stopped
+    network_mode: ${SENSOR_NETWORK_MODE:-service:sensor-tap}
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      <<: *sensor-env
+      ZEEK_SENSOR_NAME: ${SENSOR_NAME:-ids-01}
+    working_dir: /var/log/zeek
+    command: >-
+      zeek -C -i ${SENSOR_IFACE:-rply1}
+      /opt/pandemonium/zeek/pandemonium.zeek
+    volumes:
+      - ./configs/zeek/site:/opt/pandemonium/zeek:ro
+      - ${BLUE_DATA_DIR:-./var}/zeek:/var/log/zeek
+    depends_on:
+      sensor-tap:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------- Tools --
+
+  rules-update:
+    image: jasonish/suricata:${SURICATA_VERSION:-8.0.8}
+    profiles: [tools]
+    entrypoint: ["suricata-update"]
+    command: ["-c", "/etc/pandemonium/suricata/update.yaml", "--no-test", "--no-reload"]
+    volumes:
+      - ./configs/suricata:/etc/pandemonium/suricata:ro
+      - suricata-rules:/var/lib/suricata
+
+  # Live replay: writes a pcap onto the tap, so the running sensors, and
+  # Wazuh behind them, see it as if it came off the SPAN port.
+  tcpreplay:
+    image: pandemonium-blue/sensor-tools:1
+    build: ./docker/sensor-tools
+    profiles: [replay]
+    network_mode: service:sensor-tap
+    cap_add: [NET_ADMIN, NET_RAW]
+    entrypoint: ["tcpreplay", "--intf1=rply0"]
+    volumes:
+      - ${PCAP_DIR:-./var/pcaps}:/pcap:ro
+    depends_on:
+      sensor-tap:
+        condition: service_healthy
+
+  # Offline replay: reads a pcap straight from disk, keeps its original
+  # timestamps, and is deterministic. Used for datasets and in CI.
+  suricata-offline:
+    image: jasonish/suricata:${SURICATA_VERSION:-8.0.8}
+    profiles: [replay]
+    network_mode: none
+    environment:
+      <<: *sensor-env
+    volumes:
+      - ./configs/suricata:/etc/pandemonium/suricata:ro
+      - suricata-rules:/var/lib/suricata:ro
+      - ${PCAP_DIR:-./var/pcaps}:/pcap:ro
+      - ${REPLAY_OUT:-./var/offline/adhoc}:/out
+
+  zeek-offline:
+    image: zeek/zeek:${ZEEK_VERSION:-8.0.12}
+    profiles: [replay]
+    network_mode: none
+    environment:
+      <<: *sensor-env
+      ZEEK_SENSOR_NAME: ${SENSOR_NAME:-ids-01}
+    working_dir: /out/zeek
+    volumes:
+      - ./configs/zeek/site:/opt/pandemonium/zeek:ro
+      - ${PCAP_DIR:-./var/pcaps}:/pcap:ro
+      - ${REPLAY_OUT:-./var/offline/adhoc}:/out
+
+volumes:
+  wazuh_api_configuration:
+  wazuh_etc:
+  wazuh_logs:
+  wazuh_queue:
+  wazuh_var_multigroups:
+  wazuh_integrations:
+  wazuh_active_response:
+  wazuh_agentless:
+  wazuh_wodles:
+  filebeat_etc:
+  filebeat_var:
+  wazuh-indexer-data:
+  wazuh-dashboard-config:
+  wazuh-dashboard-custom:
+  suricata-rules:

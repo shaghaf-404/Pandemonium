@@ -1,0 +1,11 @@
+# Files mounted into Linux containers, or hashed into replay.json, must have
+# the same bytes on every machine.
+*.sh       text eol=lf
+*.zeek     text eol=lf
+*.rules    text eol=lf
+*.yaml     text eol=lf
+*.yml      text eol=lf
+*.conf     text eol=lf
+*.xml      text eol=lf
+Dockerfile text eol=lf
+*.pcap     binary

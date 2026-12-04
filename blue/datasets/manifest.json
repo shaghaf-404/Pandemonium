@@ -1,0 +1,34 @@
+{
+  "$comment": "Public datasets Blue replays through its own Suricata and Zeek, so ML features come from the same sensors and configs as lab traffic. Raw pcaps are never committed: download them from the source, put them under the local_dir, and run `pandemonium-blue datasets check <id>`. The sha256 values start empty; fill them in from the first verified download so every teammate can check theirs.",
+  "datasets": {
+    "cic-ids2017": {
+      "title": "CIC-IDS2017, with the corrected labels",
+      "pcap_source": "https://www.unb.ca/cic/datasets/ids-2017.html",
+      "labels_source": "https://intrusion-detection.distrinet-research.be/CNS2022/",
+      "labels_note": "Use the corrected labels of Liu, Engelen et al. (IEEE CNS 2022), not the original CSVs. The pcaps are the original UNB captures; the fix is in the labelling, so our sensors read the original pcaps and the labels join on 5-tuple and time.",
+      "license": "UNB CIC terms: academic use, cite the dataset paper.",
+      "local_dir": "cic-ids2017/pcaps",
+      "home_net": ["192.168.10.0/24"],
+      "files": [
+        {"day": "monday", "pattern": "Monday*.pcap", "traffic": "benign only", "sha256": ""},
+        {"day": "tuesday", "pattern": "Tuesday*.pcap", "traffic": "FTP-Patator, SSH-Patator", "sha256": ""},
+        {"day": "wednesday", "pattern": "Wednesday*.pcap", "traffic": "DoS (slowloris, Slowhttptest, Hulk, GoldenEye), Heartbleed", "sha256": ""},
+        {"day": "thursday", "pattern": "Thursday*.pcap", "traffic": "web attacks (brute force, XSS, SQLi), infiltration", "sha256": ""},
+        {"day": "friday", "pattern": "Friday*.pcap", "traffic": "botnet (Ares), port scan, DDoS LOIC", "sha256": ""}
+      ]
+    },
+    "unsw-nb15": {
+      "title": "UNSW-NB15",
+      "pcap_source": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
+      "labels_source": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
+      "labels_note": "Ground truth is the UNSW-NB15_GT.csv attack list (start and end time, addresses, ports, attack category); join it on 5-tuple and time window.",
+      "license": "Free for academic research; commercial use needs the authors' agreement.",
+      "local_dir": "unsw-nb15/pcaps",
+      "home_net": ["149.171.126.0/24"],
+      "files": [
+        {"day": "2015-01-22", "pattern": "22-1-2015/*.pcap", "traffic": "mixed benign and nine attack families", "sha256": ""},
+        {"day": "2015-02-17", "pattern": "17-2-2015/*.pcap", "traffic": "mixed benign and nine attack families", "sha256": ""}
+      ]
+    }
+  }
+}

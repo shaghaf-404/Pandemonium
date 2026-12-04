@@ -5,3 +5,6 @@ __pycache__/
 .env
 build/
 dist/
+# Phase 1 telemetry stack: sensor output, pcaps, datasets, generated certs
+var/
+configs/wazuh/certs/
