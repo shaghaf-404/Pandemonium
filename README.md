@@ -59,8 +59,8 @@ Everything is stitched together by a shared `exercise_run_id`, and every record 
 | Brain | Course | What it does | Owner |
 |-------|--------|--------------|-------|
 | **Red** | CNC 418 | Plans, executes, and *verifies* multi-step attack chains against lab targets on a hard-coded allowlist | Shaghaf |
-| **Blue** | CNC 411 | Vendor-agnostic SIEM/SOAR: detects, explains (XAI), and contains — with human-in-the-loop guardrails | Karim |
-| **GRC** | CNC 419 | Standard-neutral governance: cross-framework mapping, ISRM scoring, budget optimizer, BIA | Safi |
+| **Blue** | CNC 411 | Vendor-agnostic SIEM/SOAR: detects, explains (XAI), and contains — with human-in-the-loop guardrails | Kareem |
+| **GRC** | CNC 419 | Standard-neutral governance: cross-framework mapping, ISRM scoring, budget optimizer, BIA | Alsafy |
  
 Each brain is a standalone system — its own container, its own README, its own demo. The magic is that they talk.
  
@@ -129,7 +129,7 @@ This is an isolated war-game, and it stays that way:
 | Member | Role |
 |--------|------|
 | **Shaghaf** | Red Team lead (CNC 418) |
-| **Karim** | Blue Team lead (CNC 411) |
+| **Kareem** | Blue Team lead (CNC 411) |
 | **Alsafy** | GRC lead (CNC 419) |
  
 All three own the integration layer together, and any member can defend any part of the codebase.
