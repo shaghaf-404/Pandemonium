@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/incident.schema.json",
+  "title": "Pandemonium incident",
+  "description": "Blue's result for one correlated attack in a round (Blue to GRC, DRAFT).",
+  "type": "object",
+  "required": ["incident_id", "exercise_run_id", "asset_id", "detected", "provenance", "t_detect"],
+  "properties": {
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]+$" },
+    "exercise_run_id": { "$ref": "common.schema.json#/definitions/exercise_run_id" },
+    "asset_id": { "$ref": "common.schema.json#/definitions/asset_id" },
+    "finding_ids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Red findings this incident matched. Empty means Blue saw it but Red reported nothing (a possible false positive)."
+    },
+    "mitre_techniques": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/definitions/mitre_technique_id" }
+    },
+    "severity": { "$ref": "common.schema.json#/definitions/criticality" },
+    "detected": { "type": "boolean" },
+    "detection_layers": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["rule", "ml", "deception", "correlation"] }
+    },
+    "summary": { "type": "string" },
+    "evidence_event_ids": { "type": "array", "items": { "type": "string" } },
+    "provenance": { "$ref": "common.schema.json#/definitions/provenance" },
+    "t_attack_start": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_detect": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_approve": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_contain": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_recover": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "mttd_sec": { "type": ["number", "null"], "minimum": 0 },
+    "mttc_sec": { "type": ["number", "null"], "minimum": 0 },
+    "mttr_sec": { "type": ["number", "null"], "minimum": 0 },
+    "containment_action": {
+      "type": ["string", "null"],
+      "enum": [null, "block_ip_edge", "isolate_host_core", "quarantine_switchport", "disable_ad_account", "kill_process", "rate_limit_llm"]
+    },
+    "approved_by": { "type": "array", "items": { "type": "string" } },
+    "residual_status": {
+      "type": "string",
+      "enum": ["contained", "partially_contained", "not_contained", "false_positive"]
+    },
+    "control_effectiveness": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["control_id", "result"],
+        "properties": {
+          "control_id": { "type": "string" },
+          "result": { "type": "string", "enum": ["detected", "contained", "missed"] }
+        }
+      }
+    }
+  }
+}

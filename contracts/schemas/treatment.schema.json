@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/treatment.schema.json",
+  "title": "Pandemonium treatment",
+  "description": "A risk treatment GRC decides and Blue's SOAR applies as a config change, then confirms (GRC to Blue and back, DRAFT).",
+  "type": "object",
+  "required": ["treatment_id", "exercise_run_id", "asset_id", "action", "status", "provenance"],
+  "properties": {
+    "treatment_id": { "type": "string", "pattern": "^trt-[0-9a-f]+$" },
+    "exercise_run_id": { "$ref": "common.schema.json#/definitions/exercise_run_id" },
+    "asset_id": { "$ref": "common.schema.json#/definitions/asset_id" },
+    "risk_id": { "type": "string" },
+    "decision": { "type": "string", "enum": ["mitigate", "transfer", "avoid", "accept"] },
+    "action": {
+      "type": "string",
+      "enum": ["firewall_rule", "rate_limit", "disable_account", "segment_host", "patch", "none"],
+      "description": "What SOAR should do. accept and transfer decisions use none."
+    },
+    "parameters": {
+      "type": "object",
+      "description": "Action-specific settings, for example {\"src\": \"203.0.113.10\", \"dst\": \"WEB-01\", \"port\": 443, \"verdict\": \"deny\"}."
+    },
+    "rationale": { "type": "string" },
+    "provenance": { "$ref": "common.schema.json#/definitions/provenance" },
+    "status": { "type": "string", "enum": ["proposed", "approved", "applied", "failed", "rolled_back"] },
+    "applied_at": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "verification": { "type": "string", "description": "How Blue confirmed the change took effect." }
+  }
+}

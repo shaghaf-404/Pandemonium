@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/blue_event.schema.json",
+  "title": "Pandemonium Blue event",
+  "description": "One normalized telemetry record. Every sensor (Wazuh, Suricata, Zeek, firewalls, AD) is mapped into this shape before detection runs (CNC 411).",
+  "type": "object",
+  "required": ["event_id", "timestamp", "sensor", "category", "raw_ref"],
+  "properties": {
+    "event_id": { "type": "string", "pattern": "^evt-[0-9a-f]{16}$" },
+    "exercise_run_id": { "type": ["string", "null"], "pattern": "^run-[0-9]{4,}$" },
+    "timestamp": { "type": "string" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "ip": { "type": ["string", "null"] },
+        "host": { "type": ["string", "null"] },
+        "port": { "type": ["integer", "null"] }
+      }
+    },
+    "destination": {
+      "type": "object",
+      "properties": {
+        "ip": { "type": ["string", "null"] },
+        "host": { "type": ["string", "null"] },
+        "port": { "type": ["integer", "null"] },
+        "asset_id": { "type": ["string", "null"] }
+      }
+    },
+    "asset_criticality": { "type": ["string", "null"], "enum": [null, "low", "medium", "high", "critical"] },
+    "sensor": { "type": "string", "enum": ["wazuh", "suricata", "zeek", "fortigate", "opnsense", "ad", "app"] },
+    "category": { "type": "string" },
+    "mitre_technique": { "type": ["string", "null"] },
+    "raw_ref": { "type": "string", "description": "Pointer back to the raw record, for example an indexer doc id or a file and line." },
+    "label": { "type": ["string", "null"], "enum": [null, "malicious", "benign"], "description": "Set only by the labeler, never by detection." },
+    "finding_id": { "type": ["string", "null"] },
+    "late": { "type": "boolean" }
+  }
+}
