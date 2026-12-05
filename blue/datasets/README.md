@@ -8,12 +8,18 @@ them.
 
 | id | source | labels |
 |----|--------|--------|
-| `cic-ids2017` | [UNB CIC](https://www.unb.ca/cic/datasets/ids-2017.html) pcaps | corrected labels from [Liu, Engelen et al., CNS 2022](https://intrusion-detection.distrinet-research.be/CNS2022/) |
+| `cic-ids2017` | [UNB CIC](https://www.unb.ca/cic/datasets/ids-2017.html) pcaps, or the faster [Hugging Face mirror](https://huggingface.co/datasets/bvsam/cic-ids-2017/tree/main/pcap) | corrected labels from [Liu, Engelen et al., CNS 2022](https://intrusion-detection.distrinet-research.be/CNS2022/) |
 | `unsw-nb15` | [UNSW](https://research.unsw.edu.au/projects/unsw-nb15-dataset) pcaps | `UNSW-NB15_GT.csv` ground truth |
 
 `manifest.json` lists the expected files, the `HOME_NET` for each dataset
 (so Suricata rules and Zeek `local_orig` / `local_resp` see the right side as
 internal) and the SHA-256 of each pcap once a teammate has verified one.
+
+The UNB server sends each pcap as one slow stream (about 20 KB/s, no
+resume), so an 8 GB day takes days. The Hugging Face mirror serves the same
+files with resume and split downloads. It is unofficial: `manifest.json`
+records each file's size and SHA-256, and `datasets check --hash` compares
+them.
 
 ## Layout
 
