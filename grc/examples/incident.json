@@ -1,0 +1,15 @@
+{
+  "incident_id": "inc-0042",
+  "exercise_run_id": "run-0042",
+  "asset_id": "WEB-01",
+  "finding_ids": ["find-0042"],
+  "detected": true,
+  "provenance": "verified",
+  "t_attack_start": "2026-12-05T10:00:00Z",
+  "t_detect": "2026-12-05T10:00:30Z",
+  "t_contain": "2026-12-05T10:02:00Z",
+  "t_recover": "2026-12-05T10:06:00Z",
+  "containment_action": "isolate_host_core",
+  "residual_status": "contained",
+  "evidence_event_ids": ["synthetic-blue-event-0042"]
+}
