@@ -1,0 +1,9 @@
+{
+  "finding_id": "find-0042",
+  "exercise_run_id": "run-0042",
+  "target_asset": "WEB-01",
+  "title": "Synthetic access-control finding",
+  "exploit_status": "verified",
+  "cwe_id": "CWE-284",
+  "stride_category": "Elevation of Privilege"
+}

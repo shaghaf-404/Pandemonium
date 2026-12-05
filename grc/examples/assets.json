@@ -1,0 +1,13 @@
+[
+  {
+    "asset_id": "WEB-01",
+    "ip_or_url": "https://web-01.example.test",
+    "criticality_tier": "high",
+    "rto_minutes": 30,
+    "wrt_minutes": 15,
+    "mtd_minutes": 60,
+    "rpo_minutes": 10,
+    "applicable_standards": ["ISO/IEC 27001", "Egypt PDPL"],
+    "owner": "Synthetic Web Service Owner"
+  }
+]
