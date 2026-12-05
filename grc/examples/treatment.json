@@ -1,0 +1,12 @@
+{
+  "treatment_id": "trt-0042",
+  "exercise_run_id": "run-0042",
+  "asset_id": "WEB-01",
+  "risk_id": "find-0042",
+  "decision": "mitigate",
+  "action": "firewall_rule",
+  "parameters": {"src": "203.0.113.10", "dst": "WEB-01", "port": 443, "verdict": "deny"},
+  "rationale": "Synthetic: block the source of the verified chain until the access-control fix ships.",
+  "provenance": "ai_inferred",
+  "status": "proposed"
+}

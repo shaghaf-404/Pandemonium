@@ -5,5 +5,21 @@
   "title": "Synthetic access-control finding",
   "exploit_status": "verified",
   "cwe_id": "CWE-284",
-  "stride_category": "Elevation of Privilege"
+  "stride_category": "Elevation of Privilege",
+  "chain": [
+    {
+      "order": 1,
+      "target": "WEB-01",
+      "technique": "T1190",
+      "description": "Synthetic step: enumerate an object ID exposed by the API",
+      "evidence": "synthetic-red-step-0042-1"
+    },
+    {
+      "order": 2,
+      "target": "WEB-01",
+      "technique": "T1068",
+      "description": "Synthetic step: reuse the ID to read another user's record",
+      "evidence": "synthetic-red-step-0042-2"
+    }
+  ]
 }

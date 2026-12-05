@@ -4,12 +4,17 @@
   "title": "Pandemonium asset profile",
   "description": "What GRC publishes about each lab asset at the start of a round (GRC to Red and Blue, DRAFT).",
   "type": "object",
-  "required": ["asset_id", "criticality_tier", "rto_minutes", "mtd_minutes"],
+  "required": ["asset_id", "criticality_tier", "rto_minutes", "wrt_minutes", "mtd_minutes", "rpo_minutes", "applicable_standards"],
   "properties": {
     "asset_id": { "$ref": "common.schema.json#/definitions/asset_id" },
     "exercise_run_id": { "$ref": "common.schema.json#/definitions/exercise_run_id" },
     "hostname": { "type": "string" },
     "ip": { "type": "string" },
+    "ip_or_url": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Address Red targets, as named in the handout interface table (p. 13). Must be inside Red's allowlist."
+    },
     "zone": { "type": "string", "enum": ["dmz", "users", "servers", "soc", "mgmt", "control", "edge"] },
     "criticality_tier": { "$ref": "common.schema.json#/definitions/criticality" },
     "data_classes": {
