@@ -8,14 +8,48 @@
       "labels_note": "Use the corrected labels of Liu, Engelen et al. (IEEE CNS 2022), not the original CSVs. The pcaps are the original UNB captures; the fix is in the labelling, so our sensors read the original pcaps and the labels join on 5-tuple and time.",
       "license": "UNB CIC terms: academic use, cite the dataset paper.",
       "local_dir": "cic-ids2017/pcaps",
-      "home_net": ["192.168.10.0/24"],
+      "home_net": [
+        "192.168.10.0/24"
+      ],
       "files": [
-        {"day": "monday", "pattern": "Monday*.pcap", "traffic": "benign only", "sha256": ""},
-        {"day": "tuesday", "pattern": "Tuesday*.pcap", "traffic": "FTP-Patator, SSH-Patator", "sha256": ""},
-        {"day": "wednesday", "pattern": "Wednesday*.pcap", "traffic": "DoS (slowloris, Slowhttptest, Hulk, GoldenEye), Heartbleed", "sha256": ""},
-        {"day": "thursday", "pattern": "Thursday*.pcap", "traffic": "web attacks (brute force, XSS, SQLi), infiltration", "sha256": ""},
-        {"day": "friday", "pattern": "Friday*.pcap", "traffic": "botnet (Ares), port scan, DDoS LOIC", "sha256": ""}
-      ]
+        {
+          "day": "monday",
+          "pattern": "Monday-WorkingHours.pcap",
+          "traffic": "benign only",
+          "bytes": 10822507416,
+          "sha256": "f6eac599358f216b074338813a1cf7be3cc4e91d116e13efc0dc71f2cca11972"
+        },
+        {
+          "day": "tuesday",
+          "pattern": "Tuesday-WorkingHours.pcap",
+          "traffic": "FTP-Patator, SSH-Patator",
+          "bytes": 11048283608,
+          "sha256": "080c2250154c5a174c03660ed0f75a3858d41a27511ba716e780d7bcb1ec4c57"
+        },
+        {
+          "day": "wednesday",
+          "pattern": "Wednesday-workingHours.pcap",
+          "traffic": "DoS (slowloris, Slowhttptest, Hulk, GoldenEye), Heartbleed",
+          "bytes": 13420789612,
+          "sha256": "cd2674db7559a53f24bc03be3239b315700174ccaef72d10f5edc4c1a08f6186"
+        },
+        {
+          "day": "thursday",
+          "pattern": "Thursday-WorkingHours.pcap",
+          "traffic": "web attacks (brute force, XSS, SQLi), infiltration",
+          "bytes": 8302500180,
+          "sha256": "38f8b1bb276849bf1721f7c4de22bebfa7f59a74e52286d4c0a37edbb118fe01"
+        },
+        {
+          "day": "friday",
+          "pattern": "Friday-WorkingHours.pcap",
+          "traffic": "botnet (Ares), port scan, DDoS LOIC",
+          "bytes": 8839309056,
+          "sha256": "beff0dcce1eebc9b2454582f4dc8ed0ba0112b2c619a710bf03af93147254cd0"
+        }
+      ],
+      "pcap_mirror": "https://huggingface.co/datasets/bvsam/cic-ids-2017/tree/main/pcap",
+      "pcap_mirror_note": "Unofficial mirror of the original UNB pcaps. The UNB server sends one slow, non-resumable stream (about 20 KB/s); the mirror supports ranges and resume. File sizes match the originals; check each file against the sha256 below."
     },
     "unsw-nb15": {
       "title": "UNSW-NB15",
@@ -24,10 +58,22 @@
       "labels_note": "Ground truth is the UNSW-NB15_GT.csv attack list (start and end time, addresses, ports, attack category); join it on 5-tuple and time window.",
       "license": "Free for academic research; commercial use needs the authors' agreement.",
       "local_dir": "unsw-nb15/pcaps",
-      "home_net": ["149.171.126.0/24"],
+      "home_net": [
+        "149.171.126.0/24"
+      ],
       "files": [
-        {"day": "2015-01-22", "pattern": "22-1-2015/*.pcap", "traffic": "mixed benign and nine attack families", "sha256": ""},
-        {"day": "2015-02-17", "pattern": "17-2-2015/*.pcap", "traffic": "mixed benign and nine attack families", "sha256": ""}
+        {
+          "day": "2015-01-22",
+          "pattern": "22-1-2015/*.pcap",
+          "traffic": "mixed benign and nine attack families",
+          "sha256": ""
+        },
+        {
+          "day": "2015-02-17",
+          "pattern": "17-2-2015/*.pcap",
+          "traffic": "mixed benign and nine attack families",
+          "sha256": ""
+        }
       ]
     }
   }
