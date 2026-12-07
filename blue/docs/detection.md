@@ -18,8 +18,9 @@ incident contract's shape.
 ```powershell
 cd blue
 python -m pip install -e ".[dev,ml]"
-pandemonium-blue rules test          # 186 positive and negative cases
+pandemonium-blue rules test          # 203 positive and negative cases
 pandemonium-blue rules list          # 55 detecting rules with level and ATT&CK ids
+pandemonium-blue rules evtx          # Windows rules on public attack logs (below)
 pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
 pandemonium-blue results             # everything below, end to end (make results)
 pandemonium-blue deception render    # honeytoken scripts for the lab hosts
@@ -70,8 +71,49 @@ event.
 
 Host rules (Windows, Linux, LLM) read fields the Wazuh mapper now copies into
 `details` (`service_name`, `ticket_encryption`, `audit_key`, `command`,
-`file`, `prompt` ...). They are tested but wait on lab telemetry for real
-measurements; the public datasets are network-only.
+`file`, `pipe_name`, `script_block`, `provider`, `prompt` ...).
+
+### Windows rules on real attack logs
+
+The network datasets carry no host logs, so the Windows rules are also run
+over [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES)
+(public, GPL-3.0, commit `4ceed2f`): 278 .evtx files, about 37,000 records,
+each recorded while one attack technique ran. `collect/evtx.py` turns each
+record into the alert Wazuh's `windows_eventchannel` decoder would produce,
+so the records take exactly the lab path (Wazuh mapper, Sigma engine).
+
+```powershell
+git clone --depth 1 https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES var/datasets/evtx-attack-samples/repo
+pandemonium-blue rules evtx          # also part of `results` when the folder exists
+```
+
+For each rule, `detect/winlogs.py` names the sample files whose technique
+it is meant to catch (from the file names, before looking at what fired).
+Result: **22 of 28 target files caught** (DCSync 1/1, log cleared 2/2, LSASS
+dump 11/13, PsExec-style services 6/7, privileged group change 1/2, encoded
+PowerShell 1/2, password spray 0/1). The misses are telemetry the rules do
+not read (Meterpreter hashdump, the SilentProcessExit dump, an admin group
+change seen only in Sysmon registry events, a service created through the
+registry), a spray sample with only two failed logons (below the rule's 10
+accounts) and string-concatenation obfuscation without base64.
+
+The first pass on these logs found real gaps, fixed before the numbers above:
+Sysmon writes access masks zero-padded (`0x001fffff`), so the LSASS rule
+caught 1 of 13; RDP's own event 104 looked like a log clear; PsExec through
+named pipes and the `ADMIN$` share, and PowerShell script block logs (4104),
+were not covered. Each fix has its own test case.
+
+33 detections fired in samples made for other techniques; they are listed in
+`experiments/windows-attack-samples/README.md`, and all are real activity in
+the recording: 24 are a genuine log clear (1102 or 104 from the Eventlog
+provider) that the sample's author made before capturing, 4 are encoded
+PowerShell or a download cradle the attack used, 4 are attacker tools opening
+LSASS with read access, and the shadow-copy rule fired on Atomic Red Team's
+`vssadmin delete shadows`. One false positive found on the way (services.exe
+querying LSASS) is now filtered.
+
+Linux and LLM rules are tested with synthetic events only; no public dataset
+matches our auditd and app log shapes, so they get measured in the lab.
 
 ## ML
 
@@ -126,7 +168,11 @@ What they say:
   the lab will need lab-shaped training data or rules first.
 - Every UNSW false positive of the Sigma rules and of the ML models touches
   the dataset's attacker subnet 175.45.176.0/24: flows the ground-truth table
-  does not list. Labels are kept as published and the table reports this.
+  does not list. The headline keeps the labels as published; E1 adds a
+  sensitivity check that scores every layer again with all traffic of those
+  hosts counted as malicious. Then the Blue rules, RandomForest and XGBoost
+  all have zero false positives on UNSW (precision 1.00), while the stock
+  sensor alerts keep 273.
 
 Files:
 

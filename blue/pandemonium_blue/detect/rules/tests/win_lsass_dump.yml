@@ -3,8 +3,22 @@ positive:
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, image: "C:\\Windows\\System32\\rundll32.exe", command: "rundll32.exe C:\\windows\\System32\\comsvcs.dll, MiniDump 624 C:\\temp\\l.dmp full"}}
   - name: Sysmon process access to lsass
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: "C:\\Users\\bob\\AppData\\Local\\Temp\\x.exe", target_image: "C:\\Windows\\system32\\lsass.exe", access_mask: "0x1010"}}
+  - name: zero-padded mask as Sysmon writes it
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: 'C:\Users\bob\d.exe', target_image: 'C:\Windows\system32\lsass.exe', access_mask: '0x001fffff'}}
+  - name: rdrleakdiag full memory dump
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: 'rdrleakdiag.exe /p 640 /o C:\temp /fullmemdmp /wait 1'}}
+  - name: handle request on lsass with full access (4656)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 4656, image: 'C:\Windows\System32\cscript.exe', object_name: '\Device\HarddiskVolume1\Windows\System32\lsass.exe', access_mask: '0x001f3fff'}}
+  - name: PowerShell MiniDumpWriteDump on lsass (4104)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 4104, script_block: '$p = Get-Process lsass; [Win32]::MiniDumpWriteDump($p.Handle, $p.Id, $fs, 2)'}}
 negative:
+  - name: a handle request on another file
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 4656, object_name: 'C:\Windows\System32\notepad.exe', access_mask: '0x001f3fff'}}
+  - name: a narrow query access mask
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: 'C:\Windows\explorer.exe', target_image: 'C:\Windows\system32\lsass.exe', access_mask: '0x00001000'}}
   - name: Defender scanning lsass
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe", target_image: "C:\\Windows\\system32\\lsass.exe", access_mask: "0x1010"}}
   - name: procdump of another process
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "procdump.exe -ma w3wp.exe"}}
+  - name: services.exe querying lsass
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: 'C:\Windows\system32\services.exe', target_image: 'C:\Windows\system32\lsass.exe', access_mask: '0x00001410'}}

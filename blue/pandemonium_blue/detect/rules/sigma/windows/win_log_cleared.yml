@@ -19,6 +19,7 @@ detection:
     details.event_code:
       - 1102
       - 104
+    details.provider|endswith: Eventlog
   condition: selection
 falsepositives:
   - Rebuilding a lab host
