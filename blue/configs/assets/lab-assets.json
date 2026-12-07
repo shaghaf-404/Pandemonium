@@ -1,0 +1,17 @@
+{
+  "$comment": "PLACEHOLDER asset inventory until GRC publishes the real one on grc.assets. Each entry follows contracts/schemas/asset_profile.schema.json. Host IPs are Blue's guess from the zone plan in lab/eve-ng/README.md and the test pcaps; criticality, RTO and MTD are drafts for GRC (Alsafy) to replace. `hosts` names known non-asset machines (attacker, simulated internet) for display only.",
+  "assets": [
+    {"asset_id": "WEB-01", "hostname": "web-01.dmz.lab", "ip": "172.16.10.10", "zone": "dmz", "criticality_tier": "high", "rto_minutes": 60, "wrt_minutes": 30, "rpo_minutes": 15, "mtd_minutes": 240, "data_classes": ["credentials"], "applicable_standards": ["ISO/IEC 27001", "Egypt PDPL"]},
+    {"asset_id": "AI-01", "hostname": "ai-01.dmz.lab", "ip": "172.16.10.20", "zone": "dmz", "criticality_tier": "high", "rto_minutes": 120, "wrt_minutes": 60, "rpo_minutes": 15, "mtd_minutes": 480, "data_classes": ["model_prompts"], "applicable_standards": ["ISO/IEC 27001"]},
+    {"asset_id": "WS-01", "hostname": "ws-01.users.lab", "ip": "10.10.20.21", "zone": "users", "criticality_tier": "medium", "rto_minutes": 240, "wrt_minutes": 120, "rpo_minutes": 60, "mtd_minutes": 1440, "applicable_standards": ["ISO/IEC 27001"]},
+    {"asset_id": "WS-02", "hostname": "ws-02.users.lab", "ip": "10.10.20.22", "zone": "users", "criticality_tier": "medium", "rto_minutes": 240, "wrt_minutes": 120, "rpo_minutes": 60, "mtd_minutes": 1440, "applicable_standards": ["ISO/IEC 27001"]},
+    {"asset_id": "DC-01", "hostname": "dc-01.servers.lab", "ip": "10.10.30.10", "zone": "servers", "criticality_tier": "critical", "rto_minutes": 30, "wrt_minutes": 15, "rpo_minutes": 15, "mtd_minutes": 120, "data_classes": ["credentials"], "applicable_standards": ["ISO/IEC 27001", "Egypt PDPL"]},
+    {"asset_id": "APP-01", "hostname": "app-01.servers.lab", "ip": "10.10.30.20", "zone": "servers", "criticality_tier": "critical", "rto_minutes": 60, "wrt_minutes": 30, "rpo_minutes": 15, "mtd_minutes": 240, "data_classes": ["pii"], "applicable_standards": ["ISO/IEC 27001", "Egypt PDPL"]},
+    {"asset_id": "JUMP-01", "hostname": "jump-01.mgmt.lab", "ip": "10.10.99.10", "zone": "mgmt", "criticality_tier": "high", "rto_minutes": 60, "wrt_minutes": 30, "rpo_minutes": 15, "mtd_minutes": 240, "applicable_standards": ["ISO/IEC 27001"]}
+  ],
+  "hosts": {
+    "198.51.100.10": "RED-01",
+    "203.0.113.10": "RED-01",
+    "203.0.113.20": "SIM-EXT"
+  }
+}

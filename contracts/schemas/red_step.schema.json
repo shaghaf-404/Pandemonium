@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/red_step.schema.json",
+  "title": "Pandemonium Red step log entry",
+  "description": "One step Red executed in a round, as Red writes it to its per-step action log (Red to Blue, DRAFT proposed by Blue, open question 1). Blue uses it as ground truth: events between source and target inside [t_start, t_end] are labeled malicious with this finding_id, and t_start of the first step starts the MTTD clock. One JSON object per line (JSON Lines), or an object with a `steps` array.",
+  "type": "object",
+  "required": ["exercise_run_id", "t_start"],
+  "properties": {
+    "exercise_run_id": { "$ref": "common.schema.json#/definitions/exercise_run_id" },
+    "finding_id": { "type": ["string", "null"], "description": "Red finding this step belongs to." },
+    "step": { "type": "integer", "minimum": 1, "description": "Order within the finding's chain." },
+    "name": { "type": "string", "description": "Short action name, for example sqlmap union dump." },
+    "technique": { "$ref": "common.schema.json#/definitions/mitre_technique_id" },
+    "source_ip": { "type": "string", "description": "Address the step's traffic left from (RED-01, or a pivot host)." },
+    "source_ips": { "type": "array", "items": { "type": "string" } },
+    "target_ip": { "type": "string" },
+    "target_ips": { "type": "array", "items": { "type": "string" } },
+    "target_asset": { "$ref": "common.schema.json#/definitions/asset_id" },
+    "target_port": { "type": ["integer", "array"], "items": { "type": "integer" } },
+    "t_start": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "t_end": { "$ref": "common.schema.json#/definitions/timestamp" },
+    "status": { "type": "string", "enum": ["success", "failed", "partial"], "description": "A failed step sent traffic but did not work; Blue does not label from it." },
+    "tool": { "type": "string" }
+  }
+}
