@@ -420,8 +420,9 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
         mitre_technique=technique(mitre_ids),
         details=_details(url=url, event_code=event_ids, decoder=decoder or None, location=location or None,
                          action=data.get("action"), status=data.get("status"),
-                         command=get(data, "win.eventdata.commandLine") or get(data, "audit.command"),
-                         file=get(alert, "syscheck.path")),
+                         command=_command(data),
+                         file=get(alert, "syscheck.path") or get(data, "audit.file.name"),
+                         **_host_details(alert, data)),
     )
     run_id = run_id_in(data.get("exercise_run_id")) or run_id_from_header_block(alert.get("full_log"))
     if run_id:
@@ -429,6 +430,57 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     obs = ("wazuh", alert.get("id"), iso(arrival), str(rule.get("id")))
     # Host events carry no separate event time: the alert time is both.
     return Mapped(event, arrival, arrival=arrival, obs_key=obs, header_run_id=run_id)
+
+
+#: Host fields the detection rules match on, as Wazuh decodes them: Windows
+#: Security and Sysmon (eventchannel), auditd, syscheck (FIM) and JSON app
+#: logs (the LLM prompt log on AI01, the web app log on WEB01).
+_HOST_FIELDS = (
+    ("service_name", ("win.eventdata.serviceName",)),
+    ("ticket_encryption", ("win.eventdata.ticketEncryptionType",)),
+    ("pre_auth_type", ("win.eventdata.preAuthType",)),
+    ("logon_type", ("win.eventdata.logonType",)),
+    ("status_code", ("win.eventdata.status", "win.eventdata.failureCode")),
+    ("member", ("win.eventdata.memberName", "win.eventdata.memberSid")),
+    ("properties", ("win.eventdata.properties",)),
+    ("access_mask", ("win.eventdata.accessMask", "win.eventdata.grantedAccess")),
+    ("image", ("win.eventdata.image", "win.eventdata.newProcessName", "audit.exe")),
+    ("parent_image", ("win.eventdata.parentImage", "win.eventdata.parentProcessName")),
+    ("target_image", ("win.eventdata.targetImage",)),
+    ("task_name", ("win.eventdata.taskName",)),
+    ("service_file", ("win.eventdata.imagePath", "win.eventdata.serviceFileName")),
+    ("audit_key", ("audit.key",)),
+    ("syscall", ("audit.syscall",)),
+    ("prompt", ("prompt", "llm.prompt")),
+    ("response", ("response", "llm.response")),
+    ("api_key", ("api_key", "headers.x-api-key", "http.request.headers.x-api-key")),
+)
+
+
+def _host_details(alert: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, keys in _HOST_FIELDS:
+        value = _first(data, keys)
+        if value is not None:
+            out[name] = value
+    fim_event = get(alert, "syscheck.event")
+    if fim_event:
+        out["fim_event"] = fim_event
+    return out
+
+
+def _command(data: dict[str, Any]) -> str | None:
+    """The command line: Windows, auditd's own field, else auditd's execve argv."""
+    cmd = get(data, "win.eventdata.commandLine") or get(data, "audit.command")
+    argv = []
+    for i in range(16):
+        arg = get(data, f"audit.execve.a{i}")
+        if arg is None:
+            break
+        argv.append(str(arg))
+    if argv and (not cmd or len(" ".join(argv)) > len(str(cmd))):
+        return " ".join(argv)
+    return cmd
 
 
 def _apply_wazuh_rule(event: BlueEvent, rule: dict[str, Any]) -> None:

@@ -1,0 +1,21 @@
+title: Volume shadow copies deleted
+id: 72a41125-8216-4799-ac4e-fbf46910aa8d
+status: experimental
+description: vssadmin, wmic or wbadmin used to delete shadow copies or backups, or bcdedit turning off recovery, the steps ransomware takes before encrypting.
+references:
+  - https://attack.mitre.org/techniques/T1490/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.impact
+  - attack.t1490
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.command|re|i: '(vssadmin(\.exe)?\s+delete\s+shadows|wmic(\.exe)?\s+shadowcopy\s+delete|wbadmin(\.exe)?\s+delete\s+(catalog|systemstatebackup)|bcdedit(\.exe)?\s+/set\s+.*recoveryenabled\s+no)'
+  condition: selection
+falsepositives:
+  - Backup software rotating its own shadow copies
+level: critical

@@ -1,0 +1,36 @@
+title: Connection to a well-known backdoor port
+id: 40d43eae-8a10-41b4-b26a-f49a5c23b0ec
+status: experimental
+description: |
+  An answered TCP connection to a port that offensive tooling uses by default
+  (Metasploit 4444, 1337, 31337, NetBus 12345, 54321).
+references:
+  - https://attack.mitre.org/techniques/T1571/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1571
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    protocol: tcp
+    destination.port:
+      - 4444
+      - 4445
+      - 1337
+      - 31337
+      - 12345
+      - 54321
+  filter_unanswered:
+    network.state:
+      - S0
+      - REJ
+      - OTH
+  condition: selection and not filter_unanswered
+falsepositives:
+  - A legitimate service bound to one of these ports
+level: high

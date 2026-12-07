@@ -1,0 +1,14 @@
+positive:
+  - name: base32 chunk of exfiltrated data in a label
+    event:
+      category: dns
+      protocol: udp
+      destination: {port: 53}
+      details: {query: mzxw6ytboi2dqnrzgq3tsmjzgezdgnbvgy3tqojqgezdgnbv.t.attacker-dns.net, qtype: TXT}
+negative:
+  - name: normal lookup
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: www.pandemonium.lab, qtype: A}}
+  - name: long name made of short labels
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: a.very.long.name.made.of.many.short.labels.example.com}}
+  - name: cloud load balancer name with hyphens
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: elb-vpc-pixel-tracker-front-prod-765259041.us-east-1.elb.amazonaws.com}}

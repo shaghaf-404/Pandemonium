@@ -1,0 +1,43 @@
+title: Network base - SSH session
+id: 1a0a1786-e0b1-4e42-9b09-8882aa60c9c0
+name: net_ssh_session
+status: experimental
+description: An SSH session that Zeek did not see succeed.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: ssh
+detection:
+  selection:
+    kind: event
+  filter_success:
+    details.auth_success: true
+  condition: selection and not filter_success
+level: informational
+---
+title: SSH brute force - many SSH sessions from one source to one host
+id: 99765757-b5ee-427f-b784-933d431467f2
+status: experimental
+description: 10 or more SSH sessions in a minute from one source to one server, none of them seen to log in.
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - net_ssh_session
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    gte: 10
+falsepositives:
+  - Configuration management (Ansible) opening many short sessions
+level: high

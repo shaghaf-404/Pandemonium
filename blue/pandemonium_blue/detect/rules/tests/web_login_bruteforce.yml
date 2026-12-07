@@ -1,0 +1,14 @@
+positive:
+  - name: Hydra against the login form, 30 POSTs in 30 seconds
+    repeat: 30
+    every: 1
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: POST, url: /rest/user/login, status: 401}}
+negative:
+  - name: one user logging in twice
+    repeat: 2
+    every: 5
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: POST, url: /rest/user/login, status: 200}}
+  - name: 30 GETs of the login page
+    repeat: 30
+    every: 1
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: GET, url: /login, status: 200}}

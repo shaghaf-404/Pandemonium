@@ -1,0 +1,26 @@
+title: Data staged in an archive or pushed out with a transfer tool
+id: c02fc50e-2ebe-4969-b790-b1bd7713614f
+status: experimental
+description: Archiving into /tmp or /dev/shm, or uploading with curl, scp, rclone or netcat - staging and exfiltration (scenario S5).
+references:
+  - https://attack.mitre.org/techniques/T1560/001/
+  - https://attack.mitre.org/techniques/T1048/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.collection
+  - attack.t1560.001
+  - attack.exfiltration
+  - attack.t1048
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_stage:
+    details.command|re: '\b(tar\s+-?[a-zA-Z]*c[a-zA-Z]*\s+(-[a-zA-Z]+\s+)*\S*/(tmp|dev/shm)/|zip\s+(-[a-zA-Z0-9]+\s+)*\S*/(tmp|dev/shm)/|7za?\s+a\s+\S*/(tmp|dev/shm)/)'
+  sel_upload:
+    details.command|re: '\b(curl\s+.*(-T\s|--upload-file|-F\s*\S*=@|--data-binary\s+@)|scp\s+.*\s\S+@\S+:|rclone\s+(copy|sync|move)\s|n(c|cat)\s+.*<\s*\S+)'
+  condition: 1 of sel_*
+falsepositives:
+  - Backup scripts that archive into /tmp before upload
+level: high

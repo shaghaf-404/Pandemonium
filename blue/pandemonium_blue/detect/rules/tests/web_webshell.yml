@@ -1,0 +1,10 @@
+positive:
+  - name: PHP shell with cmd
+    event: {category: http, details: {url: "/uploads/img.php?cmd=cat+/etc/passwd"}}
+  - name: ASPX shell with exec as the second parameter
+    event: {category: http, details: {url: "/files/a.aspx?x=1&exec=whoami"}}
+negative:
+  - name: PHP page with ordinary parameters
+    event: {category: http, details: {url: "/index.php?category=books&page=2"}}
+  - name: an ASPX page with a short c parameter
+    event: {category: http, details: {url: "/rex/match.aspx?c=28&uid=J4TTL3OZ"}}

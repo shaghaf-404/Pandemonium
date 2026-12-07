@@ -1,0 +1,10 @@
+positive:
+  - name: Zeek identified IRC on port 80
+    event: {protocol: tcp, app_protocol: irc, destination: {port: 80}, network: {state: SF}}
+  - name: established session to 6667
+    event: {protocol: tcp, destination: {port: 6667}, network: {state: SF}}
+negative:
+  - name: unanswered probe of 6667
+    event: {protocol: tcp, destination: {port: 6667}, network: {state: S0}}
+  - name: HTTP
+    event: {protocol: tcp, app_protocol: http, destination: {port: 80}, network: {state: SF}}

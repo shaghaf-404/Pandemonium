@@ -1,0 +1,23 @@
+title: Remote file inclusion attempt
+id: d0c8feeb-4727-48c2-a833-ae98243a2d04
+status: experimental
+description: A script parameter whose value is a URL to a bare IP address or to a .txt file, the remote-file-inclusion pattern (?page=http://198.51.100.7/shell.txt). Ordinary URL parameters (ad trackers, image proxies) point at host names and real file types.
+references:
+  - https://attack.mitre.org/techniques/T1190/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|re|i: '\.(php|inc|asp|aspx|jsp|cgi|pl)\?[^ ]*=(https?|ftps?)(:|%3a)(/|%2f){2}(\d{1,3}(\.|%2e)\d{1,3}(\.|%2e)\d{1,3}(\.|%2e)\d{1,3}|[^&\s]*\.txt\??($|&))'
+  filter_redirect:
+    details.url|re|i: '[?&](redirect|return|returnurl|next|url|continue)='
+  condition: selection and not filter_redirect
+falsepositives:
+  - Scripts that take a URL parameter for proxying or previews
+level: medium

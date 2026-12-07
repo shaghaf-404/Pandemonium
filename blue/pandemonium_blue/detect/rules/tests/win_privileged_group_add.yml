@@ -1,0 +1,6 @@
+positive:
+  - name: user added to Domain Admins
+    event: {sensor: ad, category: account_change, kind: alert, source: {user: mallory}, destination: {user: Domain Admins}, details: {event_code: 4728, member: "CN=mallory,CN=Users,DC=pandemonium,DC=lab"}}
+negative:
+  - name: user added to a normal group
+    event: {sensor: ad, category: account_change, kind: alert, destination: {user: Marketing}, details: {event_code: 4728}}

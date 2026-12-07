@@ -1,0 +1,15 @@
+positive:
+  - name: gobuster, 60 misses in 30 seconds
+    repeat: 60
+    every: 0.5
+    vary: {details.url: "/word{i}"}
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: GET, status: 404}}
+negative:
+  - name: 60 normal page views
+    repeat: 60
+    every: 0.5
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: GET, url: /, status: 200}}
+  - name: 10 broken links
+    repeat: 10
+    every: 0.5
+    event: {category: http, destination: {ip: 10.20.0.80}, details: {method: GET, url: /missing.png, status: 404}}

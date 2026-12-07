@@ -1,0 +1,8 @@
+positive:
+  - name: vssadmin delete shadows
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "vssadmin.exe Delete Shadows /All /Quiet"}}
+  - name: bcdedit disables recovery
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "bcdedit /set {default} recoveryenabled No"}}
+negative:
+  - name: listing shadow copies
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "vssadmin list shadows"}}

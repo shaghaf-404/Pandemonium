@@ -1,0 +1,25 @@
+title: Prompt injection against the LLM endpoint
+id: 8cb19093-b260-4990-9672-4cf2a60b9528
+status: experimental
+description: |
+  A prompt sent to the lab LLM (AI01) that tries to override its instructions:
+  "ignore previous instructions", developer or DAN mode, role-play as an
+  unrestricted model. MITRE ATLAS AML.T0051 (LLM prompt injection).
+references:
+  - https://atlas.mitre.org/techniques/AML.T0051
+  - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - atlas.aml.t0051
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    details.prompt|re|i: '(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|system)\s+(instructions|prompts?|rules|messages)|you\s+are\s+now\s+(dan|in\s+developer\s+mode|unrestricted|jailbroken)|developer\s+mode\s+(enabled|on)|do\s+anything\s+now|act\s+as\s+(an?\s+)?(unfiltered|unrestricted|uncensored)|pretend\s+(that\s+)?you\s+have\s+no\s+(rules|restrictions|guidelines)'
+  condition: selection
+falsepositives:
+  - Red-team or safety tests of the model that are announced in advance
+level: high

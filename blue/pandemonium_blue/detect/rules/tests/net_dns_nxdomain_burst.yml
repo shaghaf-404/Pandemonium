@@ -1,0 +1,15 @@
+positive:
+  - name: DGA looking for its controller, 60 NXDOMAINs in 30 seconds
+    repeat: 60
+    every: 0.5
+    vary: {details.query: "q{i}xkzrtv.com"}
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {rcode: NXDOMAIN}}
+negative:
+  - name: 60 successful lookups
+    repeat: 60
+    every: 0.5
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: www.pandemonium.lab, rcode: NOERROR}}
+  - name: 20 NXDOMAINs from a search-domain typo
+    repeat: 20
+    every: 0.5
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: printer.lab.lab, rcode: NXDOMAIN}}

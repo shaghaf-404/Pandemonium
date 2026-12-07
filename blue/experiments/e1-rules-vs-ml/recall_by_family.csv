@@ -1,0 +1,64 @@
+dataset,attack_family,flows,layer,recall
+cic-friday,DDoS,19272,"Sensor alerts (ET Open, Zeek)",0.0362
+cic-friday,DDoS,19272,Sigma rules (Blue),1.0
+cic-friday,DDoS,19272,All rules,1.0
+cic-friday,DDoS,19272,RandomForest,0.9977
+cic-friday,DDoS,19272,XGBoost,0.9955
+cic-friday,DDoS,19272,Isolation Forest,0.7638
+cic-friday,DDoS,19272,Combined (all rules OR XGBoost),1.0
+cic-friday,Portscan,8118,"Sensor alerts (ET Open, Zeek)",0.0043
+cic-friday,Portscan,8118,Sigma rules (Blue),0.9909
+cic-friday,Portscan,8118,All rules,0.991
+cic-friday,Portscan,8118,RandomForest,0.9977
+cic-friday,Portscan,8118,XGBoost,0.9974
+cic-friday,Portscan,8118,Isolation Forest,0.9424
+cic-friday,Portscan,8118,Combined (all rules OR XGBoost),0.9998
+cic-friday,Botnet,169,"Sensor alerts (ET Open, Zeek)",0.0414
+cic-friday,Botnet,169,Sigma rules (Blue),0.0
+cic-friday,Botnet,169,All rules,0.0414
+cic-friday,Botnet,169,RandomForest,1.0
+cic-friday,Botnet,169,XGBoost,1.0
+cic-friday,Botnet,169,Isolation Forest,0.0296
+cic-friday,Botnet,169,Combined (all rules OR XGBoost),1.0
+unsw-0122,Fuzzers,264,"Sensor alerts (ET Open, Zeek)",0.0947
+unsw-0122,Fuzzers,264,Sigma rules (Blue),0.8523
+unsw-0122,Fuzzers,264,All rules,0.8523
+unsw-0122,Fuzzers,264,RandomForest,0.9583
+unsw-0122,Fuzzers,264,XGBoost,0.7803
+unsw-0122,Fuzzers,264,Isolation Forest,0.0
+unsw-0122,Fuzzers,264,Combined (all rules OR XGBoost),0.9924
+unsw-0122,Exploits,126,"Sensor alerts (ET Open, Zeek)",0.1032
+unsw-0122,Exploits,126,Sigma rules (Blue),0.0952
+unsw-0122,Exploits,126,All rules,0.1746
+unsw-0122,Exploits,126,RandomForest,0.9841
+unsw-0122,Exploits,126,XGBoost,0.9921
+unsw-0122,Exploits,126,Isolation Forest,0.0079
+unsw-0122,Exploits,126,Combined (all rules OR XGBoost),0.9921
+unsw-0122,Reconnaissance,62,"Sensor alerts (ET Open, Zeek)",0.2742
+unsw-0122,Reconnaissance,62,Sigma rules (Blue),0.0323
+unsw-0122,Reconnaissance,62,All rules,0.2903
+unsw-0122,Reconnaissance,62,RandomForest,1.0
+unsw-0122,Reconnaissance,62,XGBoost,1.0
+unsw-0122,Reconnaissance,62,Isolation Forest,0.0
+unsw-0122,Reconnaissance,62,Combined (all rules OR XGBoost),1.0
+unsw-0122,DoS,21,"Sensor alerts (ET Open, Zeek)",0.1905
+unsw-0122,DoS,21,Sigma rules (Blue),0.0952
+unsw-0122,DoS,21,All rules,0.1905
+unsw-0122,DoS,21,RandomForest,1.0
+unsw-0122,DoS,21,XGBoost,1.0
+unsw-0122,DoS,21,Isolation Forest,0.0
+unsw-0122,DoS,21,Combined (all rules OR XGBoost),1.0
+unsw-0122,Generic,12,"Sensor alerts (ET Open, Zeek)",0.0833
+unsw-0122,Generic,12,Sigma rules (Blue),0.0833
+unsw-0122,Generic,12,All rules,0.0833
+unsw-0122,Generic,12,RandomForest,1.0
+unsw-0122,Generic,12,XGBoost,1.0
+unsw-0122,Generic,12,Isolation Forest,0.0
+unsw-0122,Generic,12,Combined (all rules OR XGBoost),1.0
+unsw-0122,Shellcode,8,"Sensor alerts (ET Open, Zeek)",0.0
+unsw-0122,Shellcode,8,Sigma rules (Blue),0.0
+unsw-0122,Shellcode,8,All rules,0.0
+unsw-0122,Shellcode,8,RandomForest,1.0
+unsw-0122,Shellcode,8,XGBoost,1.0
+unsw-0122,Shellcode,8,Isolation Forest,0.0
+unsw-0122,Shellcode,8,Combined (all rules OR XGBoost),1.0

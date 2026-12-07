@@ -1,0 +1,32 @@
+title: Member added to a privileged group
+id: 1deeb6f3-ebea-4115-90a8-d37834d9736d
+status: experimental
+description: A member added to Domain Admins, Enterprise Admins, Schema Admins, Administrators or another built-in privileged group (4728, 4732, 4756). In these events the group name is the target account.
+references:
+  - https://attack.mitre.org/techniques/T1098/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    details.event_code:
+      - 4728
+      - 4732
+      - 4756
+    destination.user|contains:
+      - Domain Admins
+      - Enterprise Admins
+      - Schema Admins
+      - Administrators
+      - Account Operators
+      - Backup Operators
+      - DnsAdmins
+  condition: selection
+falsepositives:
+  - Planned admin changes (check the change ticket)
+level: high

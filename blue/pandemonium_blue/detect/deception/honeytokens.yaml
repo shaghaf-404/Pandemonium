@@ -1,0 +1,69 @@
+# Pandemonium Blue: honeytokens (deception layer, master plan section 04).
+#
+# Each token is something no legitimate user or process ever touches, so any
+# use of it is a near-zero false-positive alert. `pandemonium-blue deception
+# render` turns this file into a deployment kit under var/deception/ (secret
+# values are generated there, never committed). The detection rule named in
+# `rule` must match the identifying value given here; tests/test_deception.py
+# checks that they agree.
+
+version: 1
+tokens:
+  - id: honey-spn
+    kind: ad_service_account
+    host: DC01
+    account: svc_sqlbackup
+    spn: MSSQLSvc/sqlbak01.pandemonium.lab:1433
+    description: >-
+      A service account with an SPN and a weak-looking description. It runs no
+      service, so any Kerberos service ticket for it means someone is
+      Kerberoasting (scenario S4).
+    detects: [T1558.003]
+    rule: deception/honey_spn_ticket.yml
+
+  - id: honey-admin
+    kind: ad_user
+    host: DC01
+    account: adm_helpdesk2
+    description: >-
+      A disabled-looking helpdesk admin whose password sits in an old script
+      share. Any logon or TGT request for it is an attacker trying found
+      credentials.
+    detects: [T1078.002, T1110]
+    rule: deception/honey_account_use.yml
+
+  - id: honey-pii-file
+    kind: canary_file
+    host: APP01
+    path: /srv/pii/payroll_2026_full_export.csv
+    audit_key: pdm_canary
+    description: >-
+      A canary file in the synthetic PII folder with an attractive name. auditd
+      and Wazuh FIM (whodata) watch it; nothing reads it except an intruder
+      collecting data (scenario S5).
+    detects: [T1005]
+    rule: deception/honey_file_access.yml
+
+  - id: honey-api-key
+    kind: api_key
+    host: WEB01
+    path: /var/www/app/.env.backup
+    variable: PAYMENTS_API_KEY
+    prefix: pdm_live_
+    description: >-
+      A fake API key left in a backup copy of the web app's environment file.
+      The real app never uses the pdm_live_ prefix, so the key turning up in a
+      request, a log line or an LLM prompt means someone read the file.
+    detects: [T1552.001]
+    rule: deception/honey_api_key_use.yml
+
+  - id: honey-dns
+    kind: dns_name
+    host: WEB01
+    name: backup-vault.pandemonium.lab
+    planted_in: /var/www/app/.env.backup
+    description: >-
+      A host name that exists only in the same backup file. A DNS lookup for it
+      means someone is following the planted breadcrumb.
+    detects: [T1552.001]
+    rule: deception/honey_dns_lookup.yml

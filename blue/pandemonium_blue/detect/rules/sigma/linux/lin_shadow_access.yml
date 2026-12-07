@@ -1,0 +1,35 @@
+title: /etc/shadow read by an unexpected program
+id: 4e150513-4964-44d4-a0de-c9c593c46059
+status: experimental
+description: The shadow password file was opened (auditd watch on /etc/shadow, see configs/auditd/pandemonium.rules) by a program other than the ones that manage passwords and logins.
+references:
+  - https://attack.mitre.org/techniques/T1003/008/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1003.008
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.file|endswith:
+      - /etc/shadow
+      - /etc/gshadow
+    details.audit_key|exists: true
+  filter_tools:
+    details.image|endswith:
+      - /usr/bin/passwd
+      - /usr/sbin/chpasswd
+      - /usr/sbin/unix_chkpwd
+      - /usr/bin/sudo
+      - /usr/sbin/sshd
+      - /usr/sbin/useradd
+      - /usr/sbin/usermod
+      - /usr/bin/login
+      - /usr/lib/systemd/systemd
+  condition: selection and not filter_tools
+falsepositives:
+  - Configuration management that audits password ageing
+level: high

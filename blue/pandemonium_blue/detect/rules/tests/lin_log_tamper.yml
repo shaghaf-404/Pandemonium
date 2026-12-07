@@ -1,0 +1,8 @@
+positive:
+  - name: auth log truncated
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "truncate -s 0 /var/log/auth.log"}}
+  - name: history wiped
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "history -c && exit"}}
+negative:
+  - name: reading a log
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "tail -n 50 /var/log/syslog"}}

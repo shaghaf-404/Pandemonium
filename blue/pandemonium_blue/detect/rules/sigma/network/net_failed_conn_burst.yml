@@ -1,0 +1,28 @@
+title: Burst of unanswered connections from one source
+id: aa17a9b6-909f-4b2c-a9f3-6396edcf9963
+status: experimental
+description: |
+  100 or more connection attempts from one source in a minute that the other
+  side never completed. Catches fast scans and SYN floods whatever the port mix.
+references:
+  - https://attack.mitre.org/techniques/T1046/
+  - https://attack.mitre.org/techniques/T1498/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.discovery
+  - attack.t1046
+  - attack.impact
+  - attack.t1498.001
+correlation:
+  type: event_count
+  rules:
+    - net_conn_unanswered
+  group-by:
+    - source.ip
+  timespan: 1m
+  condition:
+    gte: 100
+falsepositives:
+  - A client retrying against a service that is down
+level: medium

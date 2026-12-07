@@ -1,0 +1,25 @@
+title: AS-REP roasting - TGT without pre-authentication
+id: 36aa2508-ada6-48ce-99cc-7c1b82a1aaf9
+status: experimental
+description: A TGT request (4768) with no Kerberos pre-authentication (type 0) and RC4 encryption, the signature of AS-REP roasting against accounts that have "Do not require pre-authentication" set.
+references:
+  - https://attack.mitre.org/techniques/T1558/004/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1558.004
+logsource:
+  product: pandemonium
+  service: ad
+detection:
+  selection:
+    details.event_code: 4768
+    details.pre_auth_type: '0'
+    details.ticket_encryption:
+      - '0x17'
+      - '23'
+  condition: selection
+falsepositives:
+  - Old Unix Kerberos clients against accounts without pre-auth (fix the account)
+level: high

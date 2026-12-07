@@ -1,0 +1,50 @@
+title: Network base - Zeek UDP connection
+id: bd4f8bac-ddea-48fc-9e80-fb31d78acf34
+name: net_conn_udp
+status: experimental
+description: A UDP flow seen by Zeek, except chatty infrastructure services (DNS, NTP, NetBIOS, SSDP, mDNS) whose forwarders send hundreds of flows a minute by design.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    protocol: udp
+  filter_infrastructure:
+    destination.port:
+      - 53
+      - 123
+      - 137
+      - 138
+      - 1900
+      - 5353
+  condition: selection and not filter_infrastructure
+level: informational
+---
+title: UDP flood - one source sends hundreds of UDP flows to one host
+id: 510d7afb-2a1d-4243-a647-301cb8dfed48
+status: experimental
+description: 500 or more UDP flows from one source to one host in a minute.
+references:
+  - https://attack.mitre.org/techniques/T1498/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.impact
+  - attack.t1498.001
+correlation:
+  type: event_count
+  rules:
+    - net_conn_udp
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    gte: 500
+falsepositives:
+  - A DNS forwarder talking to its upstream resolver
+  - VoIP and streaming media
+level: high

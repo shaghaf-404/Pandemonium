@@ -1,0 +1,9 @@
+positive:
+  - name: ping 15 hosts in 15 seconds
+    repeat: 15
+    vary: {destination.ip: "10.20.0.{i}"}
+    event: {protocol: icmp, source: {port: 8}, destination: {port: 0}}
+negative:
+  - name: ping one host 30 times
+    repeat: 30
+    event: {protocol: icmp, destination: {ip: 10.20.0.1, port: 0}}

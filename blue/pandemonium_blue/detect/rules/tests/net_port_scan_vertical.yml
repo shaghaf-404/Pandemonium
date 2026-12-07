@@ -1,0 +1,21 @@
+positive:
+  - name: SYN scan of 40 ports on one host in 20 seconds
+    repeat: 40
+    every: 0.5
+    vary: {destination.port: 1}
+    event: {protocol: tcp, source: {ip: 203.0.113.10}, destination: {ip: 10.20.0.10}, network: {state: REJ}}
+negative:
+  - name: 40 connections to the same port
+    repeat: 40
+    every: 0.5
+    event: {protocol: tcp, destination: {ip: 10.20.0.10, port: 443}, network: {state: SF}}
+  - name: 40 ports spread over five minutes
+    repeat: 40
+    every: 8
+    vary: {destination.port: 1}
+    event: {protocol: tcp, destination: {ip: 10.20.0.10}, network: {state: REJ}}
+  - name: passive FTP data channels on many ports
+    repeat: 40
+    every: 0.5
+    vary: {destination.port: 50000}
+    event: {protocol: tcp, app_protocol: ftp-data, destination: {ip: 10.20.0.10}, network: {state: SF}}

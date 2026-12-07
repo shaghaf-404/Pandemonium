@@ -1,0 +1,42 @@
+title: Linux base - read in the PII folder
+id: d77740ff-c515-4339-93ce-e119de9bd17f
+name: lin_pii_read
+status: experimental
+description: auditd saw a file read under the synthetic PII folder /srv/pii on APP01 (read watch, key audit-wazuh-r, see configs/auditd/pandemonium.rules).
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.audit_key: audit-wazuh-r
+    details.file|startswith: /srv/pii/
+  condition: selection
+level: informational
+---
+title: Bulk read of PII files by one user
+id: d7b18ba3-2689-4da3-93fe-3ecfd8815db1
+status: experimental
+description: 50 or more PII file reads by one account within a minute - collection before exfiltration (scenario S5).
+references:
+  - https://attack.mitre.org/techniques/T1005/
+  - https://attack.mitre.org/techniques/T1119/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.collection
+  - attack.t1005
+  - attack.t1119
+correlation:
+  type: event_count
+  rules:
+    - lin_pii_read
+  group-by:
+    - source.user
+  timespan: 1m
+  condition:
+    gte: 50
+falsepositives:
+  - The nightly backup job (run it as its own account and filter it)
+level: high

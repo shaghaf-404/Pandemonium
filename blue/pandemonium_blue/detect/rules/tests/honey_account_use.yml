@@ -1,0 +1,8 @@
+positive:
+  - name: failed logon as the honey admin
+    event: {sensor: wazuh, category: auth_failure, kind: alert, source: {ip: 10.20.10.66}, destination: {user: adm_helpdesk2}, details: {event_code: 4625, logon_type: "3"}}
+  - name: TGT for the honey service account
+    event: {sensor: ad, category: host, kind: alert, destination: {user: svc_sqlbackup}, details: {event_code: 4768}}
+negative:
+  - name: a real admin logging on
+    event: {sensor: wazuh, category: auth_success, kind: alert, destination: {user: adm_kareem}, details: {event_code: 4624}}

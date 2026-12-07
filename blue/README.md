@@ -8,7 +8,7 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 
 > Lab-only. Containment adapters refuse any target outside the lab subnets, and no AI output can trigger an action on its own.
 
-## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label)
+## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label, Phase 3 detection)
 
 | Path | What it is | Status |
 |------|------------|--------|
@@ -24,11 +24,17 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 | `schemas/blue_event.schema.json` | JSON Schema for a normalized event (strict: unknown fields are rejected) | done |
 | `pandemonium_blue/normalize/` | Wazuh, Suricata and Zeek mappers; validation, dedup, late events, run-id join (header, flow, Red step log, round window) and asset enrichment | done |
 | `pandemonium_blue/metrics/labeler.py` | labels from Red's step log (lab runs), CIC-IDS2017 corrected flows or schedule, UNSW-NB15 ground truth | done; dataset labels need the downloads |
-| `pandemonium_blue/correlate/` | events grouped by run and asset | first half; incidents in Phase 3 |
+| `pandemonium_blue/correlate/` | events grouped by run and asset; detections from every layer grouped into incidents | done |
+| `pandemonium_blue/detect/sigma.py`, `detect/rules/` | Sigma engine on Blue events (modifiers, conditions, v2 correlations) and 55 rules for network, web, LLM, Windows, Linux and honeytokens, each with positive and negative tests | done |
+| `pandemonium_blue/detect/ml/` | flow features (119), RandomForest, XGBoost and IsolationForest, SHAP explanations, evaluation and figures | done |
+| `pandemonium_blue/detect/deception/` | honeytokens (decoy accounts, canary file, fake API key, decoy host name) and their lab deployment kit | done; deployment waits on the lab |
+| `experiments/`, `docs/model_cards/` | E1 rules vs. ML vs. combined, E4 cross-dataset, E5 explanations, ATT&CK coverage layer, model cards (`pandemonium-blue results`) | done |
+| `schemas/detection.schema.json` | one detection from any layer | done |
+| `docs/detection.md` | rules, ML, honeytokens, how results are produced | done |
 | `configs/assets/lab-assets.json` | asset inventory in GRC's format | placeholder until GRC publishes theirs |
 | `docs/normalize-label.md` | field mapping, normalizer rules, labeling rules | done |
 | `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment, Red step log, run window) | draft, needs Red and GRC sign-off |
-| `detect/`, `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
 
 ## Run the telemetry stack
 
@@ -59,6 +65,20 @@ Inputs can also be the live sensor files (`--eve`, `--zeek`), Wazuh
 Every record read is emitted, a duplicate, skipped or rejected, and
 `normalize.json` says how many of each. Full guide:
 [docs/normalize-label.md](docs/normalize-label.md).
+
+## Detect and measure
+
+```powershell
+python -m pip install -e ".[dev,ml]"
+pandemonium-blue rules test                                   # every rule's test cases
+pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
+pandemonium-blue results                                      # rules, features, training, evaluation, SHAP, tables
+pandemonium-blue deception render                             # honeytoken scripts for the lab hosts
+```
+
+`results` needs the labeled CIC-IDS2017 Friday and UNSW-NB15 22-1-2015
+replays from Phase 2 and writes everything under `experiments/`. Full guide:
+[docs/detection.md](docs/detection.md).
 
 ## Run the tests
 

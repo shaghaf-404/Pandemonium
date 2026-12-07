@@ -1,0 +1,37 @@
+title: SMB or RDP reached from outside the lab
+id: 903bd9c2-8fb5-47bf-b311-c0c06893eca2
+status: experimental
+description: |
+  A connection from an address outside the lab networks to SMB (139/445) or
+  RDP (3389) on an inside host that the responder answered. Neither service
+  should be reachable from outside.
+references:
+  - https://attack.mitre.org/techniques/T1021/002/
+  - https://attack.mitre.org/techniques/T1133/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+  - attack.initial_access
+  - attack.t1133
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    network.local_source: false
+    network.local_destination: true
+    destination.port:
+      - 139
+      - 445
+      - 3389
+  filter_unanswered:
+    network.state:
+      - S0
+      - REJ
+  condition: selection and not filter_unanswered
+falsepositives:
+  - A VPN pool that is not listed in the Zeek local networks
+level: high

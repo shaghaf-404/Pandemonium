@@ -1,0 +1,34 @@
+title: IRC traffic
+id: 3cdc4d37-8315-46a9-bb32-a3092e03c4ef
+status: experimental
+description: IRC on any port, or a connection to an IRC port. Old botnets still use IRC for command and control; nothing in the lab should.
+references:
+  - https://attack.mitre.org/techniques/T1071/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1071
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  sel_proto:
+    app_protocol|contains: irc
+  sel_port:
+    protocol: tcp
+    destination.port:
+      - 6667
+      - 6697
+    network.state:
+      - SF
+      - S1
+      - S2
+      - S3
+      - RSTO
+      - RSTR
+  condition: 1 of sel_*
+falsepositives:
+  - Developers on public IRC networks
+level: medium

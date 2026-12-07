@@ -1,0 +1,21 @@
+positive:
+  - name: 600 UDP flows to one host in 30 seconds
+    repeat: 600
+    every: 0.05
+    vary: {source.port: 20000}
+    event: {protocol: udp, destination: {ip: 10.20.0.53, port: 9999}, network: {state: S0}}
+negative:
+  - name: normal DNS, 100 queries a minute
+    repeat: 100
+    every: 0.6
+    vary: {source.port: 20000}
+    event: {protocol: udp, destination: {ip: 10.20.0.53, port: 53}, network: {state: SF}}
+  - name: a DNS forwarder sending 600 queries upstream
+    repeat: 600
+    every: 0.05
+    vary: {source.port: 20000}
+    event: {protocol: udp, destination: {ip: 8.8.8.8, port: 53}, network: {state: SF}}
+  - name: 600 TCP connections are not a UDP flood
+    repeat: 600
+    every: 0.05
+    event: {protocol: tcp, destination: {ip: 10.20.0.53, port: 53}}

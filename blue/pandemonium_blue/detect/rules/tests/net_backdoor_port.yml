@@ -1,0 +1,8 @@
+positive:
+  - name: Meterpreter session on 4444
+    event: {protocol: tcp, destination: {port: 4444}, network: {state: SF, bytes_out: 5000, bytes_in: 90000}}
+negative:
+  - name: rejected probe of 4444 (a scan, not a session)
+    event: {protocol: tcp, destination: {port: 4444}, network: {state: REJ}}
+  - name: ordinary HTTPS
+    event: {protocol: tcp, destination: {port: 443}, network: {state: SF}}

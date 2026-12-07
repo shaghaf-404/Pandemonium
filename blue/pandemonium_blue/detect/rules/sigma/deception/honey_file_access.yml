@@ -1,0 +1,23 @@
+title: Honeytoken - canary PII file touched
+id: a36dc209-4f00-4171-8e18-9b0549c6183c
+status: experimental
+description: The canary file /srv/pii/payroll_2026_full_export.csv on APP01 was read, changed or deleted (auditd key pdm_canary or Wazuh FIM).
+references:
+  - https://attack.mitre.org/techniques/T1005/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.collection
+  - attack.t1005
+  - pandemonium.deception
+logsource:
+  product: pandemonium
+detection:
+  sel_key:
+    details.audit_key: pdm_canary
+  sel_path:
+    details.file|endswith: /payroll_2026_full_export.csv
+  condition: 1 of sel_*
+falsepositives:
+  - A backup agent reading the whole folder (exclude the file from backups)
+level: critical

@@ -1,0 +1,8 @@
+positive:
+  - name: SSH on 443
+    event: {protocol: tcp, app_protocol: ssh, destination: {port: 443}, network: {state: SF}}
+negative:
+  - name: SSH on 22
+    event: {protocol: tcp, app_protocol: ssh, destination: {port: 22}, network: {state: SF}}
+  - name: TLS on 443
+    event: {protocol: tcp, app_protocol: ssl, destination: {port: 443}, network: {state: SF}}

@@ -1,0 +1,8 @@
+positive:
+  - name: replication rights used by a user account
+    event: {sensor: ad, category: host, kind: alert, source: {user: mallory}, details: {event_code: 4662, properties: "%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2} {19195a5b-6da0-11d0-afd3-00c04fd930c9}"}}
+negative:
+  - name: domain controller replicating
+    event: {sensor: ad, category: host, kind: alert, source: {user: "DC02$"}, details: {event_code: 4662, properties: "%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2}"}}
+  - name: other directory access
+    event: {sensor: ad, category: host, kind: alert, source: {user: alice}, details: {event_code: 4662, properties: "%%7685 {bf967aba-0de6-11d0-a285-00aa003049e2}"}}

@@ -1,0 +1,29 @@
+title: Kerberoasting - RC4 service ticket request
+id: 75877f1b-4ea8-45b4-81f7-4aaabc6aacbb
+status: experimental
+description: A Kerberos service ticket (4769) requested with RC4-HMAC (0x17) for a user service account. Kerberoasting tools ask for RC4 because it cracks offline far faster than AES.
+references:
+  - https://attack.mitre.org/techniques/T1558/003/
+  - https://adsecurity.org/?p=3458
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1558.003
+logsource:
+  product: pandemonium
+  service: ad
+detection:
+  selection:
+    details.event_code: 4769
+    details.ticket_encryption:
+      - '0x17'
+      - '23'
+  filter_machine:
+    details.service_name|endswith: '$'
+  filter_krbtgt:
+    details.service_name|startswith: krbtgt
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - Legacy applications that only support RC4 (list their service accounts)
+level: high

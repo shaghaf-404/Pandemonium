@@ -1,0 +1,24 @@
+title: Honeytoken - fake API key used
+id: 648d68ee-99bd-4745-beb2-2dfe2d787223
+status: experimental
+description: The fake pdm_live_ API key planted in WEB01's .env.backup appeared in a request URI, an API key header, an LLM prompt or a command line. Only someone who read the file has it.
+references:
+  - https://attack.mitre.org/techniques/T1552/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1552.001
+  - pandemonium.deception
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    - details.url|contains: pdm_live_
+    - details.api_key|contains: pdm_live_
+    - details.prompt|contains: pdm_live_
+    - details.command|contains: pdm_live_
+  condition: selection
+falsepositives:
+  - None; the real application never issues keys with this prefix
+level: critical

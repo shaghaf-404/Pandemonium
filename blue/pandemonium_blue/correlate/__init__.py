@@ -112,3 +112,89 @@ def group_events(events: Iterable[BlueEvent], gap: float = 900.0, alerts_only: b
     done.extend(open_groups.values())
     done.sort(key=lambda g: (g.first, g.exercise_run_id or "", g.asset_id or ""))
     return done
+
+
+# --------------------------------------------------------------------------- incidents (Phase 3)
+
+_LAYER_TO_CONTRACT = {"rule": "rule", "ml": "ml", "deception": "deception", "sensor": "rule"}
+
+
+def _parse_ts(value: str) -> datetime:
+    return parse_time(value)
+
+
+def incidents_from_detections(detections: Iterable[dict[str, Any]], gap: float = 900.0,
+                              max_evidence: int = 100) -> list[dict[str, Any]]:
+    """Turn detections into incidents: one per (run, asset), else per (dataset, source host).
+
+    A new incident starts when the same key has been quiet for longer than
+    ``gap`` seconds. In the lab every detection carries a run id and an asset,
+    so the S6 chain is one incident per run and asset; on a public dataset
+    (no runs, no assets) the attacker's address is the best key there is.
+    """
+    rows = []
+    for d in detections:
+        run, asset = d.get("exercise_run_id"), d.get("asset_id")
+        key = ("run", run, asset) if run or asset else ("host", d.get("dataset"), (d.get("source") or {}).get("ip"))
+        rows.append((_parse_ts(d["t_detect"]), key, d))
+    rows.sort(key=lambda r: (r[0], r[2]["detection_id"]))
+    open_: dict[tuple, dict[str, Any]] = {}
+    last: dict[tuple, datetime] = {}
+    done: list[dict[str, Any]] = []
+    span = timedelta(seconds=gap)
+    for when, key, d in rows:
+        inc = open_.get(key)
+        if inc is not None and when - last[key] > span:
+            done.append(inc)
+            inc = None
+        if inc is None:
+            seed = f"{key}|{d['detection_id']}"
+            inc = {"incident_id": "inc-" + hashlib.sha256(seed.encode()).hexdigest()[:12],
+                   "exercise_run_id": key[1] if key[0] == "run" else None,
+                   "asset_id": key[2] if key[0] == "run" else None,
+                   "dataset": d.get("dataset"), "source_ip": (d.get("source") or {}).get("ip"),
+                   "t_first": d["timestamp"], "t_detect": d["t_detect"], "t_last": d["t_detect"],
+                   "severity": None, "detection_layers": [], "mitre_techniques": [], "detectors": Counter(),
+                   "detection_ids": [], "evidence_event_ids": [], "provenance": "verified"}
+            open_[key] = inc
+        last[key] = when
+        inc["t_last"] = d["t_detect"]
+        inc["t_first"] = min(inc["t_first"], d["timestamp"])
+        if _RANK.get(d.get("severity"), 0) > _RANK.get(inc["severity"], 0):
+            inc["severity"] = d["severity"]
+        layer = _LAYER_TO_CONTRACT.get(d.get("layer"), "rule")
+        if layer not in inc["detection_layers"]:
+            inc["detection_layers"].append(layer)
+        for t in d.get("mitre_techniques") or []:
+            if t not in inc["mitre_techniques"]:
+                inc["mitre_techniques"].append(t)
+        inc["detectors"][d.get("rule_title") or d.get("detector")] += 1
+        inc["detection_ids"].append(d["detection_id"])
+        room = max_evidence - len(inc["evidence_event_ids"])
+        if room > 0:
+            inc["evidence_event_ids"].extend(d.get("event_ids", [])[:room])
+    done.extend(open_.values())
+    out = []
+    for inc in sorted(done, key=lambda i: (i["t_detect"], i["incident_id"])):
+        if len(inc["detection_layers"]) > 1:
+            inc["detection_layers"].append("correlation")
+        top = ", ".join(f"{name} ({n})" for name, n in inc["detectors"].most_common(3))
+        who = inc["asset_id"] or inc["source_ip"] or "unknown host"
+        inc["summary"] = f"{len(inc['detection_ids'])} detections on {who}: {top}."
+        inc["detectors"] = dict(inc["detectors"])
+        out.append(inc)
+    return out
+
+
+def to_contract_incident(inc: dict[str, Any]) -> dict[str, Any] | None:
+    """The incident as contracts/schemas/incident.schema.json wants it, or None
+    when it has no run and asset (public-dataset incidents stay internal)."""
+    if not inc.get("exercise_run_id") or not inc.get("asset_id"):
+        return None
+    return {
+        "incident_id": inc["incident_id"], "exercise_run_id": inc["exercise_run_id"], "asset_id": inc["asset_id"],
+        "finding_ids": [], "mitre_techniques": inc["mitre_techniques"], "severity": inc["severity"] or "low",
+        "detected": True, "detection_layers": inc["detection_layers"], "summary": inc["summary"],
+        "evidence_event_ids": inc["evidence_event_ids"], "provenance": inc["provenance"],
+        "t_detect": inc["t_detect"],
+    }

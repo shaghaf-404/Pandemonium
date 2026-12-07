@@ -1,0 +1,6 @@
+positive:
+  - name: lookup of the planted host
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: backup-vault.pandemonium.lab, qtype: A, rcode: NXDOMAIN}}
+negative:
+  - name: lookup of a real host
+    event: {category: dns, protocol: udp, destination: {port: 53}, details: {query: web01.pandemonium.lab, qtype: A}}

@@ -1,0 +1,27 @@
+title: SSH authorized_keys created or changed
+id: 51d0ea6d-9875-4f04-8b0e-cbaa8ad6084c
+status: experimental
+description: File integrity monitoring saw an authorized_keys file added or modified, the simplest SSH persistence.
+references:
+  - https://attack.mitre.org/techniques/T1098/004/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.persistence
+  - attack.t1098.004
+logsource:
+  product: pandemonium
+  service: wazuh
+  category: fim
+detection:
+  selection:
+    details.file|endswith:
+      - /.ssh/authorized_keys
+      - /.ssh/authorized_keys2
+    details.fim_event:
+      - added
+      - modified
+  condition: selection
+falsepositives:
+  - An admin adding a key (check the change log)
+level: high

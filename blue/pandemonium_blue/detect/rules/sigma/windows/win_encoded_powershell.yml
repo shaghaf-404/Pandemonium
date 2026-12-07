@@ -1,0 +1,25 @@
+title: PowerShell with an encoded or downloaded command
+id: 03c5d2e6-dd4f-45aa-a45c-83931c6a4899
+status: experimental
+description: PowerShell started with -EncodedCommand (any abbreviation), FromBase64String, or a download cradle (IEX with Net.WebClient or Invoke-WebRequest).
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_encoded:
+    details.command|re|i: '(powershell|pwsh)(\.exe)?.*\s[-/]e(c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+[A-Za-z0-9+/=]{20,}'
+  sel_b64:
+    details.command|contains: FromBase64String
+  sel_cradle:
+    details.command|re|i: '(iex|invoke-expression).*(net\.webclient|downloadstring|invoke-webrequest|iwr\s)'
+  condition: 1 of sel_*
+falsepositives:
+  - Management agents (SCCM, Intune) that wrap scripts in -EncodedCommand
+level: high

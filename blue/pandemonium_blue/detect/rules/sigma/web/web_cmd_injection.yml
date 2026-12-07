@@ -1,0 +1,24 @@
+title: OS command injection in a request URI
+id: c0a3521c-2e0e-4f40-9eb1-6f615f776a7f
+status: experimental
+description: A shell separator followed by a typical recon or download command, or a direct call to a shell, inside the URI.
+references:
+  - https://owasp.org/www-community/attacks/Command_Injection
+  - https://attack.mitre.org/techniques/T1059/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.execution
+  - attack.t1059
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|re|i: '(;|\||%3b|%7c|&&|%26%26|\$\(|%24%28|`|%60)(\s|\+|%20)*(id|whoami|uname|cat|wget|curl|nc|ncat|bash|sh|ping|nslookup|powershell)(\s|\+|%20|;|%3b|\||%7c|`|%60|\)|%29|$)|/bin/(ba)?sh|cmd\.exe|cmd(%2e|\.)exe'
+  condition: selection
+falsepositives:
+  - Diagnostic web tools that run ping or nslookup by design
+level: high

@@ -1,0 +1,15 @@
+positive:
+  - name: 15 SSH sessions in 30 seconds without a login
+    repeat: 15
+    every: 2
+    vary: {source.port: 40000}
+    event: {category: ssh, app_protocol: ssh, destination: {ip: 10.20.0.22, port: 22}, details: {auth_attempts: 3}}
+negative:
+  - name: an admin logging in five times
+    repeat: 5
+    every: 2
+    event: {category: ssh, app_protocol: ssh, destination: {ip: 10.20.0.22, port: 22}, details: {auth_success: true}}
+  - name: 15 successful sessions (Ansible run)
+    repeat: 15
+    every: 2
+    event: {category: ssh, app_protocol: ssh, destination: {ip: 10.20.0.22, port: 22}, details: {auth_success: true}}

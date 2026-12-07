@@ -1,0 +1,24 @@
+positive:
+  - name: RDP session from the internet to an inside host
+    event:
+      protocol: tcp
+      source: {ip: 198.51.100.7}
+      destination: {ip: 10.20.0.30, port: 3389}
+      network: {state: SF, local_source: false, local_destination: true}
+  - name: SMB from outside, reset by the client
+    event:
+      protocol: tcp
+      destination: {ip: 10.20.0.31, port: 445}
+      network: {state: RSTO, local_source: false, local_destination: true}
+negative:
+  - name: internal SMB between two lab hosts
+    event:
+      protocol: tcp
+      source: {ip: 10.20.0.40}
+      destination: {ip: 10.20.0.31, port: 445}
+      network: {state: SF, local_source: true, local_destination: true}
+  - name: blocked RDP attempt from outside (no answer)
+    event:
+      protocol: tcp
+      destination: {ip: 10.20.0.30, port: 3389}
+      network: {state: S0, local_source: false, local_destination: true}

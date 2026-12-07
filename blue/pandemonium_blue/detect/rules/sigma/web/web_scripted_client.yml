@@ -1,0 +1,34 @@
+title: Scripted HTTP client user agent
+id: 6d63f415-a370-46ec-96a3-09a32932ff25
+status: experimental
+description: |
+  A request from a scripting library rather than a browser (python-requests,
+  urllib, Go, curl, wget, libwww-perl). Low severity on its own: bots such as
+  ARES poll their controller this way, but so do many admin scripts.
+references:
+  - https://attack.mitre.org/techniques/T1071/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1071.001
+logsource:
+  product: pandemonium
+  service: zeek
+  category: http
+detection:
+  selection:
+    details.user_agent|startswith:
+      - python-requests/
+      - Python-urllib/
+      - python-httpx/
+      - aiohttp/
+      - Go-http-client/
+      - curl/
+      - Wget/
+      - libwww-perl/
+      - PycURL/
+  condition: selection
+falsepositives:
+  - Package managers, update agents and admin scripts
+level: low

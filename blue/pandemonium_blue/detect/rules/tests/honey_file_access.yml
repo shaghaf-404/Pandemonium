@@ -1,0 +1,8 @@
+positive:
+  - name: auditd read with the canary key
+    event: {sensor: wazuh, category: audit, kind: alert, observer: APP-01, details: {audit_key: pdm_canary, file: /srv/pii/payroll_2026_full_export.csv, command: "cat payroll_2026_full_export.csv"}}
+  - name: FIM sees the canary copied over
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /srv/pii/payroll_2026_full_export.csv, fim_event: modified}}
+negative:
+  - name: another PII file
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-r, file: /srv/pii/customers/1.json}}

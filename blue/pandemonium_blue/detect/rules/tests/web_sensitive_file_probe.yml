@@ -1,0 +1,8 @@
+positive:
+  - name: git config
+    event: {category: http, details: {url: "/.git/config"}}
+  - name: environment file
+    event: {category: http, details: {url: "/app/.env"}}
+negative:
+  - name: an ordinary config page
+    event: {category: http, details: {url: "/settings/environment"}}
