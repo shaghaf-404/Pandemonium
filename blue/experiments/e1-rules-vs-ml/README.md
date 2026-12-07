@@ -37,17 +37,17 @@ Every layer is scored on the same rows: the Zeek connections in the held-out **t
 
 ## Label noise in UNSW-NB15
 
-UNSW-NB15's attack traffic comes from 175.45.176.0/24 (IXIA hosts). Its ground-truth table does not list every attack flow, so some flows to or from those hosts are labeled benign. The column below counts how many of each layer's false positives touch that subnet; they are probably unlisted attack flows, not real false alarms. Labels are left as the dataset publishes them.
+UNSW-NB15's attack traffic comes from 175.45.176.0/24 (IXIA hosts). Its ground-truth table does not list every attack flow, so some flows to or from those hosts are labeled benign. The table below counts how many of each layer's false positives touch that subnet; they are probably unlisted attack flows, not real false alarms. The headline table keeps the labels as the dataset publishes them. As a sensitivity check, the last four columns score the same alerts with every flow to or from those hosts counted as malicious.
 
-| Layer | FP | FP touching 175.45.176.0/24 |
-|---|---:|---:|
-| Sensor alerts (ET Open, Zeek) | 276 | 3 |
-| Sigma rules (Blue) | 117 | 117 |
-| All rules | 391 | 118 |
-| RandomForest | 174 | 174 |
-| XGBoost | 120 | 120 |
-| Isolation Forest | 5 | 5 |
-| Combined (all rules OR XGBoost) | 486 | 213 |
+| Layer | FP | FP touching 175.45.176.0/24 | Precision (relabeled) | Recall (relabeled) | F1 (relabeled) | FP (relabeled) |
+|---|---:|---:|---:|---:|---:|---:|
+| Sensor alerts (ET Open, Zeek) | 276 | 3 | 0.188 | 0.069 | 0.101 | 273 |
+| Sigma rules (Blue) | 117 | 117 | 1.000 | 0.395 | 0.566 | 0 |
+| All rules | 391 | 118 | 0.587 | 0.427 | 0.494 | 273 |
+| RandomForest | 174 | 174 | 1.000 | 0.720 | 0.837 | 0 |
+| XGBoost | 120 | 120 | 1.000 | 0.610 | 0.757 | 0 |
+| Isolation Forest | 5 | 5 | 1.000 | 0.007 | 0.013 | 0 |
+| Combined (all rules OR XGBoost) | 486 | 213 | 0.720 | 0.773 | 0.746 | 273 |
 
 ## Per rule, whole capture
 

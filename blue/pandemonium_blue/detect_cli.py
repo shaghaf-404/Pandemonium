@@ -3,6 +3,7 @@
     pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
     pandemonium-blue rules test
     pandemonium-blue rules list
+    pandemonium-blue rules evtx
     pandemonium-blue ml features var/normalized/unsw-0122/labeled.jsonl --dataset unsw-0122
     pandemonium-blue ml train var/ml/features/unsw-0122.npz var/ml/features/cic-friday.npz
     pandemonium-blue results
@@ -58,6 +59,17 @@ def cmd_rules_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rules_evtx(args: argparse.Namespace) -> int:
+    from .detect import winlogs
+
+    summary = winlogs.run(args.samples or winlogs.SAMPLES_DIR, args.out or winlogs.OUT_DIR)
+    for r in summary["per_rule"]:
+        print(f"  {r['rule']:<28} {r['caught']}/{r['target_files']} target files")
+    print(f"{summary['targets_caught']}/{summary['targets']} target files caught, "
+          f"{summary['other_detections']} detections outside the targets -> {args.out or winlogs.OUT_DIR}")
+    return 0
+
+
 def cmd_ml_features(args: argparse.Namespace) -> int:
     from .detect.ml.features import describe, features_from_file
 
@@ -110,6 +122,10 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     rsub = r.add_subparsers(dest="rules_cmd", required=True)
     rsub.add_parser("test", help="run every rule's positive and negative test cases").set_defaults(func=cmd_rules_test)
     rsub.add_parser("list", help="list the rules with level and ATT&CK ids").set_defaults(func=cmd_rules_list)
+    ev = rsub.add_parser("evtx", help="run the Windows rules over public attack logs (EVTX-ATTACK-SAMPLES)")
+    ev.add_argument("--samples", help="folder of .evtx files (default var/datasets/evtx-attack-samples/repo)")
+    ev.add_argument("--out", help="output folder (default experiments/windows-attack-samples)")
+    ev.set_defaults(func=cmd_rules_evtx)
 
     m = sub.add_parser("ml", help="flow features and models (needs the [ml] extra)")
     msub = m.add_subparsers(dest="ml_cmd", required=True)

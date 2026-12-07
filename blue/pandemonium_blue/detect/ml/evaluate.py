@@ -153,6 +153,9 @@ def evaluate_dataset(key: str, fs: FeatureSet, models_dir: Path, detect_dir: Pat
         m.update(incident_metrics(fs, test, alert))
         if nets:
             m["fp_touching_attacker_net"] = int((alert[test] & (y == 0) & attacker[test]).sum())
+            # Sensitivity check: every flow to or from the attacker hosts counted as malicious.
+            alt = metrics(y | attacker[test], alert[test], hours)
+            m.update({f"{k}_attacker_relabel": alt[k] for k in ("precision", "recall", "f1", "fp")})
         rows.append({"dataset": key, "layer": name, **m})
 
     fam = np.array([family(a) for a in fs.attack[test]])

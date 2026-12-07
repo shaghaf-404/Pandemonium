@@ -19,6 +19,9 @@ detection:
     details.command|contains: FromBase64String
   sel_cradle:
     details.command|re|i: '(iex|invoke-expression).*(net\.webclient|downloadstring|invoke-webrequest|iwr\s)'
+  sel_script:
+    details.event_code: 4104
+    details.script_block|re|i: '(FromBase64String|(iex|invoke-expression).*(net\.webclient|downloadstring|invoke-webrequest|iwr\s)|downloadstring\(.*\)\s*\|\s*iex)'
   condition: 1 of sel_*
 falsepositives:
   - Management agents (SCCM, Intune) that wrap scripts in -EncodedCommand

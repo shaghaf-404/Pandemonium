@@ -3,6 +3,18 @@ positive:
     event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: PSEXESVC, service_file: "%SystemRoot%\\PSEXESVC.exe"}}
   - name: Impacket smbexec
     event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: BTOBTO, service_file: "%COMSPEC% /Q /c echo cd ^> \\\\127.0.0.1\\C$\\__output 2^>^&1"}}
+  - name: service binary without a path
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: remotesvc, service_file: calc.exe}}
+  - name: renamed PsExec stdin pipe (Sysmon 17)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 17, pipe_name: '\svchost-WS01-8116-stdin'}}
+  - name: PsExec service pipe (Sysmon 18)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 18, pipe_name: '\PSEXESVC'}}
+  - name: RemCom binary copied over ADMIN$ (5145)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 5145, share_name: '\\*\ADMIN$', share_target: 'System32\RemComSvc.exe'}}
 negative:
   - name: a real service install
     event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: Wazuh, service_file: "\"C:\\Program Files (x86)\\ossec-agent\\wazuh-agent.exe\""}}
+  - name: a normal named pipe
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 18, pipe_name: '\wkssvc'}}
+  - name: a normal IPC$ access
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 5145, share_name: '\\*\IPC$', share_target: srvsvc}}
