@@ -1,0 +1,13 @@
+# Analyst overrides for the E6 reference triage.
+#
+# By default the reference verdict, technique and playbook for each incident
+# come from the public dataset labels (see pandemonium_blue/triage/evaluate.py).
+# Where your own triage of an incident differs, record it here and rerun
+# `pandemonium-blue triage eval`; the override wins and is counted in
+# experiments/e6-llm-triage/summary.json.
+#
+# inc-0123456789ab:
+#   verdict: malicious            # malicious | suspicious | benign
+#   technique: T1046
+#   playbook: block_ip_edge       # see PLAYBOOKS in pandemonium_blue/triage/prompt.py
+{}
