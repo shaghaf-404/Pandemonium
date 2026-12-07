@@ -11,6 +11,7 @@ from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor
 from .findings import ChainStep, Finding, new_id
 from .gateway import AssetProfile, Gateway, GatewayError
 from .orchestrator import Campaign, RoundResult
+from .planner import AttackAction, LLMPlanner, Planner, RulePlanner
 from .verify import OpenServiceVerifier, Verifier, VerifierRegistry, default_registry
 
 __all__ = [
@@ -30,6 +31,10 @@ __all__ = [
     "GatewayError",
     "Campaign",
     "RoundResult",
+    "Planner",
+    "RulePlanner",
+    "LLMPlanner",
+    "AttackAction",
     "Verifier",
     "VerifierRegistry",
     "OpenServiceVerifier",
