@@ -2,22 +2,20 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://pandemonium.lab/schemas/finding.schema.json",
   "title": "Pandemonium Red Finding",
-  "description": "The verified-finding contract Red shares with Blue and GRC (CNC 418).",
+  "description": "Verified finding Red publishes to Blue and GRC (CNC 418). Owned by Red. Patterns mirror contracts/schemas/common.schema.json.",
   "type": "object",
   "required": ["finding_id", "exercise_run_id", "target_asset", "title", "exploit_status"],
   "properties": {
-    "finding_id": { "type": "string" },
-    "exercise_run_id": { "type": "string" },
-    "target_asset": { "type": "string" },
-    "title": { "type": "string" },
+    "finding_id": { "type": "string", "minLength": 1 },
+    "exercise_run_id": { "type": "string", "pattern": "^run-[0-9]{4,}$" },
+    "target_asset": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9-]*$", "description": "Lab asset_id (e.g. WEB-01), matching the GRC asset profile." },
+    "title": { "type": "string", "minLength": 1 },
+    "provenance": { "type": "string", "enum": ["ai_inferred", "verified", "human_approved"], "description": "verified once Red verifier confirmed it (M04-03)." },
     "cwe_id": { "type": ["string", "null"] },
     "stride_category": { "type": ["string", "null"] },
-    "mitre_technique_id": { "type": ["string", "null"] },
+    "mitre_technique_id": { "type": ["string", "null"], "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$" },
     "cvss_vector": { "type": ["string", "null"] },
-    "exploit_status": {
-      "type": "string",
-      "enum": ["unverified", "verified", "failed", "rejected"]
-    },
+    "exploit_status": { "type": "string", "enum": ["unverified", "verified", "failed", "rejected"] },
     "verified_poc": { "type": "string" },
     "created_at": { "type": "string" },
     "chain": {
@@ -26,11 +24,13 @@
         "type": "object",
         "required": ["order", "target", "technique"],
         "properties": {
-          "order": { "type": "integer" },
+          "order": { "type": "integer", "minimum": 1 },
           "target": { "type": "string" },
           "technique": { "type": "string" },
           "description": { "type": "string" },
-          "evidence": { "type": "string" }
+          "evidence": { "type": "string" },
+          "t_start": { "type": "string", "description": "UTC ISO 8601; start of this step (Blue uses it for MTTD ground truth)." },
+          "t_end": { "type": "string", "description": "UTC ISO 8601; end of this step." }
         }
       }
     }

@@ -9,6 +9,7 @@ from .allowlist import Allowlist
 from .exceptions import PandemoniumRedError, TargetNotAllowedError
 from .executor import DryRunExecutor, Executor, ToolResult
 from .findings import ChainStep, Finding, new_id
+from .gateway import AssetProfile, Gateway, GatewayError
 from .verify import Verifier, VerifierRegistry
 
 __all__ = [
@@ -21,6 +22,9 @@ __all__ = [
     "Finding",
     "ChainStep",
     "new_id",
+    "Gateway",
+    "AssetProfile",
+    "GatewayError",
     "Verifier",
     "VerifierRegistry",
 ]
