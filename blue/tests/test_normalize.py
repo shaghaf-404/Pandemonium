@@ -365,3 +365,13 @@ def test_lookalike_records_on_one_path_are_both_kept():
     b = {**a, "_sensor": "ids-02"}
     assert norm.process("zeek", "r1", a) and norm.process("zeek", "r2", b)
     assert norm.stats.cross_path_duplicates == 0
+
+
+def test_grc_inventory_with_ip_or_url(tmp_path):
+    """GRC's published format names the target as ip_or_url (handout field)."""
+    grc = Path(__file__).resolve().parents[2] / "grc" / "examples" / "assets.json"
+    inv = AssetInventory.load(grc)
+    assert inv.lookup(host="web-01.example.test").asset_id == "WEB-01"
+    p = tmp_path / "a.json"
+    p.write_text(json.dumps([{"asset_id": "APP-01", "ip_or_url": "10.10.30.20", "criticality_tier": "critical"}]))
+    assert AssetInventory.load(p).lookup("10.10.30.20").asset_id == "APP-01"

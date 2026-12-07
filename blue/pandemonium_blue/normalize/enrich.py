@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable, Iterator
+from urllib.parse import urlsplit
 
 from ..events import BlueEvent, Endpoint
 from ._util import asset_id_like, clean_ip, parse_time
@@ -87,8 +88,13 @@ class AssetInventory:
         raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         profiles = raw if isinstance(raw, list) else raw.get("assets", [])
         for p in profiles:
-            inv.add(Asset(asset_id=p["asset_id"], criticality=p.get("criticality_tier"), ip=p.get("ip"),
-                          hostname=p.get("hostname"), zone=p.get("zone")))
+            ip, hostname = p.get("ip"), p.get("hostname")
+            target = _ip_or_host(p.get("ip_or_url"))  # GRC's handout field: an IP or a URL
+            if target:
+                ip = ip or target[0]
+                hostname = hostname or target[1]
+            inv.add(Asset(asset_id=p["asset_id"], criticality=p.get("criticality_tier"), ip=ip,
+                          hostname=hostname, zone=p.get("zone")))
             for extra_ip in p.get("ips", []) or []:
                 inv.by_ip[str(ipaddress.ip_address(extra_ip))] = p["asset_id"]
         if isinstance(raw, dict):
@@ -134,6 +140,20 @@ class AssetInventory:
         # target of an attack, or the source of an exfiltration.
         if best and _RANK[best] > _RANK.get(event.asset_criticality, 0):
             event.asset_criticality = best
+
+
+def _ip_or_host(value: Any) -> tuple[str | None, str | None] | None:
+    """``https://web-01.lab:8443/x`` -> (None, "web-01.lab"); ``172.16.10.10`` -> ("172.16.10.10", None)."""
+    if not value:
+        return None
+    text = str(value).strip()
+    host = urlsplit(text).hostname if "://" in text else text.split("/")[0].split(":")[0]
+    if not host:
+        return None
+    try:
+        return str(ipaddress.ip_address(host)), None
+    except ValueError:
+        return None, host
 
 
 # --------------------------------------------------------------------------- Red step log
