@@ -1,70 +1,84 @@
-"""The execution layer — the only place a tool is run against a target.
+"""Tests for the execution layer.
 
-The allowlist is enforced in ``Executor.run`` so that every tool call passes
-through one choke point. HexStrike (MIT-licensed) will plug in here later as a
-concrete ``Executor`` that drives the real kali tools over MCP; we reuse its
-*execution* plumbing, not its decision engine. Nothing in this file runs an
-attack yet — ``DryRunExecutor`` only reports what *would* run.
+These never touch the network: the HexStrike transport (`_send`) is patched
+with a canned response, so the whole pipe (allowlist -> build body -> parse)
+is exercised offline. The one thing we most want to prove — that the allowlist
+blocks a bad target *before* any tool runs — is checked directly.
 """
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+import pytest
 
-from .allowlist import Allowlist
+from pandemonium_red.allowlist import Allowlist
+from pandemonium_red.exceptions import TargetNotAllowedError
+from pandemonium_red.executor import (
+    DryRunExecutor,
+    ExecutorError,
+    HexStrikeExecutor,
+    ToolResult,
+)
 
+# A tiny lab allowlist: one network that WEB-01 lives in.
+LAB = Allowlist.from_entries(["172.16.10.0/24"])
 
-@dataclass
-class ToolResult:
-    """The structured result of running one tool against one target."""
-
-    tool: str
-    target: str
-    ok: bool = True
-    raw: str = ""
-    structured: dict = field(default_factory=dict)
-
-
-class Executor(ABC):
-    """Base executor. Enforces the allowlist before delegating to ``_run``."""
-
-    def __init__(self, allowlist: Allowlist) -> None:
-        self.allowlist = allowlist
-
-    def run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        # The choke point: refuse anything outside the allowlist, always.
-        self.allowlist.enforce(target)
-        return self._run(tool, target, **kwargs)
-
-    @abstractmethod
-    def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        """Actually run the tool. Implemented by concrete executors."""
-        raise NotImplementedError
+# What HexStrike's /api/tools/nmap returns (shape taken from its Flask API).
+FAKE_NMAP_RESPONSE = {
+    "success": True,
+    "stdout": "PORT     STATE SERVICE\n3000/tcp open  http",
+    "stderr": "",
+    "return_code": 0,
+}
 
 
-class DryRunExecutor(Executor):
-    """Safe default: logs what it would run, touches nothing.
-
-    Use this until HexStrike is wired in, and in tests, so the pipeline can be
-    exercised end to end without sending a single packet.
-    """
-
-    def __init__(self, allowlist: Allowlist) -> None:
-        super().__init__(allowlist)
-        self.calls: list[ToolResult] = []
-
-    def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        result = ToolResult(
-            tool=tool,
-            target=target,
-            ok=True,
-            raw=f"[dry-run] would run {tool} against {target} with {kwargs}",
-            structured={"dry_run": True, "args": kwargs},
-        )
-        self.calls.append(result)
-        return result
+def _exec(monkeypatch, response=FAKE_NMAP_RESPONSE):
+    """A HexStrikeExecutor whose network call is replaced by `response`."""
+    ex = HexStrikeExecutor(LAB, base_url="http://127.0.0.1:8888")
+    monkeypatch.setattr(ex, "_send", lambda path, body: response)
+    return ex
 
 
-# TODO (step 1): class HexStrikeExecutor(Executor) — call the HexStrike MCP /
-# HTTP API, map our tool name + target to its request, parse the response into
-# ToolResult.structured. The allowlist still runs first, in the base class.
+def test_allowlist_blocks_before_any_run(monkeypatch):
+    # Target outside the lab must be refused by the base class, and _send
+    # must never be called.
+    called = {"hit": False}
+
+    ex = HexStrikeExecutor(LAB)
+    monkeypatch.setattr(ex, "_send", lambda *a, **k: called.__setitem__("hit", True))
+
+    with pytest.raises(TargetNotAllowedError):
+        ex.run("recon", "http://8.8.8.8")
+    assert called["hit"] is False
+
+
+def test_recon_maps_to_nmap_and_parses(monkeypatch):
+    ex = _exec(monkeypatch)
+    result = ex.run("recon", "http://172.16.10.10:3000")
+
+    assert isinstance(result, ToolResult)
+    assert result.ok is True
+    assert "3000/tcp open" in result.raw
+    assert result.structured["endpoint"] == "/api/tools/nmap"
+    # URL was normalised to a bare host for nmap.
+    assert result.structured["request"]["target"] == "172.16.10.10"
+
+
+def test_unknown_tool_raises(monkeypatch):
+    ex = _exec(monkeypatch)
+    with pytest.raises(ExecutorError):
+        ex.run("sqlmap", "http://172.16.10.10")
+
+
+def test_failed_scan_sets_ok_false(monkeypatch):
+    ex = _exec(monkeypatch, response={"success": False, "stderr": "host down"})
+    result = ex.run("recon", "172.16.10.10")
+    assert result.ok is False
+
+
+def test_dry_run_still_enforces_allowlist():
+    dry = DryRunExecutor(LAB)
+    with pytest.raises(TargetNotAllowedError):
+        dry.run("recon", "http://1.1.1.1")
+    # An allowed target goes through and is recorded.
+    out = dry.run("recon", "172.16.10.10")
+    assert out.structured["dry_run"] is True
+    assert len(dry.calls) == 1
