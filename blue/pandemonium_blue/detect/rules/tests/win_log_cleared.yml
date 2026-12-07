@@ -1,0 +1,8 @@
+positive:
+  - name: Security log cleared
+    event: {sensor: wazuh, category: host, kind: alert, observer: WS-01, details: {event_code: 1102}}
+negative:
+  - name: normal logon
+    event: {sensor: wazuh, category: auth_success, kind: alert, details: {event_code: 4624}}
+  - name: a Zeek event that happens to carry no code
+    event: {category: flow}

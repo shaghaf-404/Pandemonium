@@ -1,0 +1,8 @@
+positive:
+  - name: cat /etc/shadow
+    event: {sensor: wazuh, category: audit, kind: alert, source: {user: "1001"}, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/bin/cat, command: cat /etc/shadow}}
+negative:
+  - name: passwd changing a password
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/bin/passwd}}
+  - name: FIM change report without an audit record
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /etc/shadow, fim_event: modified}}

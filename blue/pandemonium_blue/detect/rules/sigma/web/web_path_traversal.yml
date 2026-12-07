@@ -1,0 +1,24 @@
+title: Path traversal or local file inclusion in a request URI
+id: 209fed67-99e0-46d4-b354-6e630283a57f
+status: experimental
+description: Directory traversal sequences, plain or encoded, or requests for well-known system files through a web parameter.
+references:
+  - https://owasp.org/www-community/attacks/Path_Traversal
+  - https://attack.mitre.org/techniques/T1190/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.discovery
+  - attack.t1083
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|re|i: '(\.\.|%2e%2e|%252e%252e|\.%2e|%2e\.)(/|\\|%2f|%5c|%252f)|/etc/(passwd|shadow|hosts)|(c:|%5c)windows(\\|/|%5c)win\.ini|boot\.ini|/proc/self/environ'
+  condition: selection
+falsepositives:
+  - Badly written clients that do not normalise relative paths
+level: high

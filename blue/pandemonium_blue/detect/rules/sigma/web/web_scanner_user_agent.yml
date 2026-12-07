@@ -1,0 +1,42 @@
+title: Web scanner or attack tool user agent
+id: 1c16a805-aa5e-4642-990e-ed622aa33206
+status: experimental
+description: The user agent of a known web scanner, fuzzer or brute-force tool.
+references:
+  - https://attack.mitre.org/techniques/T1595/002/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.reconnaissance
+  - attack.t1595.002
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.user_agent|contains:
+      - sqlmap
+      - nikto
+      - nmap
+      - masscan
+      - dirbuster
+      - gobuster
+      - wfuzz
+      - ffuf
+      - wpscan
+      - acunetix
+      - nessus
+      - openvas
+      - w3af
+      - zgrab
+      - hydra
+      - nuclei
+      - zmeu
+      - morfeus
+      - jorgee
+      - fimap
+      - arachni
+  condition: selection
+falsepositives:
+  - Authorised vulnerability scans (allow-list the scanner host)
+level: medium

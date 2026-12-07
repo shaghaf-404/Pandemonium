@@ -1,0 +1,15 @@
+positive:
+  - name: 150 rejected connections in 30 seconds
+    repeat: 150
+    every: 0.2
+    vary: {destination.port: 1}
+    event: {protocol: tcp, network: {state: REJ}}
+negative:
+  - name: 150 completed connections
+    repeat: 150
+    every: 0.2
+    event: {protocol: tcp, network: {state: SF}}
+  - name: 50 rejected connections
+    repeat: 50
+    every: 0.2
+    event: {protocol: tcp, network: {state: REJ}}

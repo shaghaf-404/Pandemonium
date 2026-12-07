@@ -1,0 +1,41 @@
+title: Network base - ICMP echo
+id: 3cd02020-152f-4d93-bd8a-20c522ddafb9
+name: net_icmp
+status: experimental
+description: An ICMP flow seen by Zeek.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    protocol: icmp
+  condition: selection
+level: informational
+---
+title: Ping sweep - one source pings many hosts
+id: cfef3b67-9e06-4197-9bca-1871fbd348d7
+status: experimental
+description: ICMP to 10 or more distinct hosts from one source within a minute.
+references:
+  - https://attack.mitre.org/techniques/T1018/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.discovery
+  - attack.t1018
+correlation:
+  type: value_count
+  rules:
+    - net_icmp
+  group-by:
+    - source.ip
+  timespan: 1m
+  condition:
+    field: destination.ip
+    gte: 10
+falsepositives:
+  - Monitoring systems (Nagios, Zabbix) pinging their targets
+level: medium

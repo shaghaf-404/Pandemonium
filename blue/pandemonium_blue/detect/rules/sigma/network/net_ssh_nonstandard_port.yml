@@ -1,0 +1,24 @@
+title: SSH on a non-standard port
+id: 35bb86d8-2cd2-4564-90c1-3346c419b24a
+status: experimental
+description: Zeek identified SSH on a port other than 22, a common way to hide a backdoor or a tunnel.
+references:
+  - https://attack.mitre.org/techniques/T1571/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1571
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    app_protocol|contains: ssh
+  filter_standard:
+    destination.port: 22
+  condition: selection and not filter_standard
+falsepositives:
+  - Admins who move sshd to another port on purpose (list them)
+level: medium

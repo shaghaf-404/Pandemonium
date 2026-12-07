@@ -1,0 +1,21 @@
+title: Web shell command parameter
+id: 4da08248-cee5-4bfa-b667-66dae3f95cb3
+status: experimental
+description: A request to a server-side script with a cmd, exec or shell parameter, the calling convention of most simple web shells.
+references:
+  - https://attack.mitre.org/techniques/T1505/003/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|re|i: '\.(php\d?|phtml|jspx?|aspx?|ashx|cgi|pl)\?(.*&)?(cmd|exec|execute|command|shell)=[^&]+'
+  condition: selection
+falsepositives:
+  - An application with a parameter literally named cmd or c
+level: high

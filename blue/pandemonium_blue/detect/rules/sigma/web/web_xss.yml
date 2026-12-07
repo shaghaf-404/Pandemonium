@@ -1,0 +1,22 @@
+title: Cross-site scripting payload in a request URI
+id: da2b5194-521c-42f4-9c2b-dd8eaf27e2dc
+status: experimental
+description: Script tags, javascript URLs and inline event handlers in the URI, plain or URL-encoded.
+references:
+  - https://owasp.org/www-community/attacks/xss/
+  - https://attack.mitre.org/techniques/T1189/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.t1189
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|re|i: '(<|%3c)(\s|%20)*(script|svg|iframe|img|body)[^a-z]|javascript(:|%3a)|\bon(error|load|mouseover|focus)(\s|%20)*(=|%3d)|document\.cookie|alert(\(|%28)'
+  condition: selection
+falsepositives:
+  - Applications that legitimately pass HTML fragments in the query string
+level: medium

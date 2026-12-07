@@ -1,0 +1,15 @@
+positive:
+  - name: 12 sshd failures in a minute
+    repeat: 12
+    every: 5
+    event: {sensor: wazuh, category: auth_failure, kind: alert, source: {ip: 203.0.113.10}, destination: {user: root}, details: {decoder: sshd}}
+negative:
+  - name: two failures then a login
+    events:
+      - {at: 0, sensor: wazuh, category: auth_failure, kind: alert, details: {decoder: sshd}}
+      - {at: 5, sensor: wazuh, category: auth_failure, kind: alert, details: {decoder: sshd}}
+      - {at: 9, sensor: wazuh, category: auth_success, kind: alert, details: {decoder: sshd}}
+  - name: 12 sudo failures are not SSH
+    repeat: 12
+    every: 5
+    event: {sensor: wazuh, category: auth_failure, kind: alert, details: {decoder: sudo}}

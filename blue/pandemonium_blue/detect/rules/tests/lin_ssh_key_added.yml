@@ -1,0 +1,8 @@
+positive:
+  - name: new authorized_keys for root
+    event: {sensor: wazuh, category: fim, kind: alert, observer: APP-01, details: {file: /root/.ssh/authorized_keys, fim_event: added}}
+negative:
+  - name: known_hosts updated
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /home/bob/.ssh/known_hosts, fim_event: modified}}
+  - name: authorized_keys deleted (cleanup, not persistence)
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /root/.ssh/authorized_keys, fim_event: deleted}}

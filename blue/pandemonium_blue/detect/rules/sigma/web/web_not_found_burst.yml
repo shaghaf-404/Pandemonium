@@ -1,0 +1,41 @@
+title: Web base - HTTP 404 answer
+id: fcc6cd72-9447-4116-9a77-5a72e158e5a6
+name: web_404
+status: experimental
+description: An HTTP response with status 404.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: http
+detection:
+  selection:
+    details.status: 404
+  condition: selection
+level: informational
+---
+title: Forced browsing - burst of 404s for one client
+id: c308a9ff-cb6c-455b-ab68-e2421cda06db
+status: experimental
+description: 40 or more Not Found answers to one client from one server in a minute, as directory brute forcing (dirb, gobuster, ffuf) produces.
+references:
+  - https://attack.mitre.org/techniques/T1595/003/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.reconnaissance
+  - attack.t1595.003
+correlation:
+  type: event_count
+  rules:
+    - web_404
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    gte: 40
+falsepositives:
+  - A broken page that references many missing assets
+level: medium

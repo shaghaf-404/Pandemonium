@@ -1,0 +1,42 @@
+title: Network base - FTP control connection
+id: 00c90c6d-6291-43b9-8acf-b115fca83f85
+name: net_ftp_control
+status: experimental
+description: A connection to the FTP control port.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    protocol: tcp
+    destination.port: 21
+  condition: selection
+level: informational
+---
+title: FTP brute force - many control connections from one source to one host
+id: 768ff829-4f57-4bf5-84af-63cbfc51b856
+status: experimental
+description: 20 or more FTP control connections in a minute from one source to one server (Patator, Hydra).
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - net_ftp_control
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    gte: 20
+falsepositives:
+  - Batch jobs that open one FTP session per file
+level: high

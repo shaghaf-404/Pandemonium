@@ -1,0 +1,8 @@
+positive:
+  - name: ARES-style bot polling with python-requests
+    event: {category: http, details: {method: GET, url: "/api/pop?botid=abc", user_agent: python-requests/2.31.0}}
+negative:
+  - name: Chrome
+    event: {category: http, details: {method: GET, url: /, user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}}
+  - name: Suricata's copy of the same request is left to Zeek
+    event: {category: http, sensor: suricata, details: {url: /api/pop, user_agent: python-requests/2.31.0}}

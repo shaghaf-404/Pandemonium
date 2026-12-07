@@ -1,0 +1,12 @@
+feature,psi_cic-friday_vs_unsw-0122,psi_cic-friday_train_vs_test,psi_unsw-0122_train_vs_test
+pair_flows_60,5.395,1.442,0.012
+src_dports_300,7.269,0.218,0.971
+svc_dns,0.201,0.021,0.001
+src_dsts_60,7.475,0.028,0.001
+src_flows_60,5.001,1.442,0.29
+dst_srcs_60,4.557,0.115,0.001
+src_failed_ratio_60,1.8,0.715,0.019
+dst_failed_60,1.709,1.44,0.0
+is_tcp,0.065,0.021,0.0
+src_flows_300,4.261,0.928,0.346
+dst_flows_60,5.919,1.443,0.443

@@ -1,0 +1,6 @@
+positive:
+  - name: AES ticket for the honey SPN (still an alert)
+    event: {sensor: ad, category: host, kind: alert, source: {ip: 10.20.10.66, user: alice}, details: {event_code: 4769, service_name: svc_sqlbackup, ticket_encryption: "0x12"}}
+negative:
+  - name: ticket for a real service
+    event: {sensor: ad, category: host, kind: alert, details: {event_code: 4769, service_name: svc_mssql, ticket_encryption: "0x12"}}

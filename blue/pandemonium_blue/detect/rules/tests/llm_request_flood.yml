@@ -1,0 +1,11 @@
+positive:
+  - name: 90 prompts in 45 seconds from one client
+    repeat: 90
+    every: 0.5
+    vary: {details.prompt: "question number {i}"}
+    event: {sensor: app, category: llm, source: {ip: 203.0.113.10}}
+negative:
+  - name: a person chatting, 10 prompts a minute
+    repeat: 10
+    every: 6
+    event: {sensor: app, category: llm, source: {ip: 10.20.0.100}, details: {prompt: "next question"}}

@@ -1,0 +1,19 @@
+dataset,rule_id,title,flows,malicious,benign,precision,benign_touching_attacker_net
+cic-friday,6e127662-5c95-40d4-978b-dbcbd2d26895,Port scan - one source touches many ports on one host,161353,160091,1262,0.9922,
+cic-friday,760d626a-1de8-46e8-a5fc-a6099094a13a,HTTP flood - one source opens hundreds of web connections to one host,96435,95402,1033,0.9893,
+cic-friday,768ff829-4f57-4bf5-84af-63cbfc51b856,FTP brute force - many control connections from one source to one host,141,141,0,1.0,
+cic-friday,aa17a9b6-909f-4b2c-a9f3-6396edcf9963,Burst of unanswered connections from one source,159860,158560,1300,0.9919,
+cic-friday,da2b5194-521c-42f4-9c2b-dd8eaf27e2dc,Cross-site scripting payload in a request URI,7,0,7,0.0,
+unsw-0122,03455556-46d7-4a45-82f0-95ae86697b2d,TFTP transfer,24,24,0,1.0,0
+unsw-0122,209fed67-99e0-46d4-b354-6e630283a57f,Path traversal or local file inclusion in a request URI,20,20,0,1.0,0
+unsw-0122,26f9893c-e005-4417-97d9-7a606bb37ba0,SQL injection in a request URI,11,11,0,1.0,0
+unsw-0122,3cdc4d37-8315-46a9-bb32-a3092e03c4ef,IRC traffic,5,3,2,0.6,1
+unsw-0122,40d43eae-8a10-41b4-b26a-f49a5c23b0ec,Connection to a well-known backdoor port,1,1,0,1.0,0
+unsw-0122,49bcba5d-aca9-467c-8cad-0613cf01003e,Probe for sensitive web files,3,2,1,0.6667,1
+unsw-0122,768ff829-4f57-4bf5-84af-63cbfc51b856,FTP brute force - many control connections from one source to one host,94,88,6,0.9362,6
+unsw-0122,79cb9f80-f41a-4e99-939f-0800948cf37b,PHP code injection or configuration override in a request,1,1,0,1.0,0
+unsw-0122,903bd9c2-8fb5-47bf-b311-c0c06893eca2,SMB or RDP reached from outside the lab,437,336,101,0.7689,101
+unsw-0122,aa17a9b6-909f-4b2c-a9f3-6396edcf9963,Burst of unanswered connections from one source,425,103,322,0.2424,322
+unsw-0122,c0a3521c-2e0e-4f40-9eb1-6f615f776a7f,OS command injection in a request URI,8,8,0,1.0,0
+unsw-0122,d0c8feeb-4727-48c2-a833-ae98243a2d04,Remote file inclusion attempt,35,35,0,1.0,0
+unsw-0122,da2b5194-521c-42f4-9c2b-dd8eaf27e2dc,Cross-site scripting payload in a request URI,16,16,0,1.0,0

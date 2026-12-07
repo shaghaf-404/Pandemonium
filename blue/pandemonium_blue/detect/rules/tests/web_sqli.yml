@@ -1,0 +1,14 @@
+positive:
+  - name: UNION SELECT (encoded plus signs)
+    event: {category: http, details: {method: GET, url: "/cgi-bin/item.asp?id=47+UniOn+SeLECT+461,723,115"}}
+  - name: tautology with a quote
+    event: {category: http, details: {method: GET, url: "/login.php?user=admin%27%20or%20%271%27=%271"}}
+  - name: time-based blind
+    event: {category: http, sensor: suricata, details: {method: GET, url: "/product?id=1;WAITFOR DELAY '0:0:5'--"}}
+  - name: schema probing
+    event: {category: http, details: {url: "/q?id=1 and 1=(select count(*) from information_schema.tables)"}}
+negative:
+  - name: normal query string
+    event: {category: http, details: {method: GET, url: "/shop/item?id=47&sort=price"}}
+  - name: the word select in a path
+    event: {category: http, details: {url: "/docs/select-a-plan.html"}}

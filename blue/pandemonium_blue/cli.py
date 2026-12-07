@@ -24,7 +24,7 @@ from .replay.compose import ComposeError, docker_available
 from .replay.pcapgen import SAMPLES
 from .replay.runner import Replayer
 from .stack import Stack, smoke_check
-from . import pipeline_cli
+from . import detect_cli, pipeline_cli
 
 
 def _print_result(result) -> None:
@@ -181,6 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
             x.add_argument("--limit", type=int, help="replay at most N pcaps")
             x.add_argument("--sensor-name", default="ids-01")
     pipeline_cli.add_parsers(sub)
+    detect_cli.add_parsers(sub)
     return p
 
 

@@ -1,0 +1,31 @@
+title: PsExec-style remote service installed
+id: 48fe6945-00f0-42a0-b50a-50c9b9c7caad
+status: experimental
+description: A new service (7045) named PSEXESVC or RemComSvc, or whose binary is a command shell or an 8-letter random executable in C:\Windows, the way PsExec, Impacket smbexec and Metasploit psexec run code remotely.
+references:
+  - https://attack.mitre.org/techniques/T1569/002/
+  - https://attack.mitre.org/techniques/T1021/002/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.execution
+  - attack.t1569.002
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection_event:
+    details.event_code: 7045
+  sel_name:
+    details.service_name|contains:
+      - PSEXESVC
+      - RemComSvc
+      - BTOBTO
+  sel_path:
+    details.service_file|re|i: '(\\\\127\.0\.0\.1\\ADMIN\$|%COMSPEC%|cmd(\.exe)?\s+/[cq]|\\Windows\\[A-Za-z]{8}\.exe$)'
+  condition: selection_event and 1 of sel_*
+falsepositives:
+  - Admins who use PsExec for maintenance
+level: high

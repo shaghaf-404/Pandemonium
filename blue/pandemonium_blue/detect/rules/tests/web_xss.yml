@@ -1,0 +1,12 @@
+positive:
+  - name: script tag
+    event: {category: http, details: {url: "/search?q=<script>alert(1)</script>"}}
+  - name: encoded svg onload
+    event: {category: http, details: {url: "/search?q=%3Csvg%20onload%3Dalert(1)%3E"}}
+  - name: javascript URL
+    event: {category: http, details: {url: "/redirect?to=javascript:document.cookie"}}
+negative:
+  - name: a JavaScript file
+    event: {category: http, details: {url: "/static/js/app.js"}}
+  - name: a search for the word script
+    event: {category: http, details: {url: "/search?q=script+writing+tips"}}

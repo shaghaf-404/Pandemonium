@@ -1,0 +1,17 @@
+positive:
+  - name: LOIC-style flood, 400 connections to port 80 in 40 seconds
+    repeat: 400
+    every: 0.1
+    vary: {source.port: 30000}
+    event: {protocol: tcp, destination: {ip: 10.20.0.50, port: 80}, network: {state: SF}}
+negative:
+  - name: a busy browser session, 60 connections in a minute
+    repeat: 60
+    every: 1
+    vary: {source.port: 30000}
+    event: {protocol: tcp, destination: {ip: 10.20.0.50, port: 443}, network: {state: SF}}
+  - name: 400 connections spread over to many web servers
+    repeat: 400
+    every: 0.1
+    vary: {destination.ip: "10.20.{i}.1"}
+    event: {protocol: tcp, destination: {port: 80}}

@@ -1,0 +1,8 @@
+positive:
+  - name: PsExec service
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: PSEXESVC, service_file: "%SystemRoot%\\PSEXESVC.exe"}}
+  - name: Impacket smbexec
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: BTOBTO, service_file: "%COMSPEC% /Q /c echo cd ^> \\\\127.0.0.1\\C$\\__output 2^>^&1"}}
+negative:
+  - name: a real service install
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 7045, service_name: Wazuh, service_file: "\"C:\\Program Files (x86)\\ossec-agent\\wazuh-agent.exe\""}}

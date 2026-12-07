@@ -1,11 +1,15 @@
 # Shortcuts for Linux, macOS and CI. On Windows PowerShell run the
 # `pandemonium-blue` commands directly (same names, see docs/telemetry.md).
-.PHONY: install test test-fast up down status rules check replay replay-live smoke-pcaps normalize label
+.PHONY: install install-ml test test-fast up down status rules check replay replay-live smoke-pcaps normalize label detect rule-tests results deception
 
 PCAP ?= var/pcaps/smoke.pcap
 
 install:
 	python -m pip install -e ".[dev]"
+
+# Phase 3 ML layer (numpy, scikit-learn, xgboost, shap, matplotlib).
+install-ml:
+	python -m pip install -e ".[dev,ml]"
 
 test:
 	python -m pytest -q
@@ -55,4 +59,19 @@ label:
 	pandemonium-blue label $(OUT)/events.jsonl $(if $(STEPLOG),--steplog $(STEPLOG),--cic-schedule)
 	pandemonium-blue correlate $(OUT)/labeled.jsonl
 
-# Added in later phases: results, report-figures
+# Phase 3: make detect OUT=var/normalized/unsw-0122 ; make rule-tests ; make results
+detect:
+	pandemonium-blue detect $(OUT)/labeled.jsonl
+
+rule-tests:
+	pandemonium-blue rules test
+
+# Rules, features, training, evaluation, SHAP and every experiments/ table.
+# Needs var/normalized/{cic-friday,unsw-0122}/labeled.jsonl (docs/detection.md).
+results:
+	pandemonium-blue results
+
+deception:
+	pandemonium-blue deception render
+
+# Added in later phases: report-figures

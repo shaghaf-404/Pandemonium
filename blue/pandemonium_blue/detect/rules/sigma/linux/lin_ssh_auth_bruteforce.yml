@@ -1,0 +1,42 @@
+title: Linux base - failed SSH authentication
+id: 4d5a93db-fdfa-420e-be27-b8c10eff37d1
+name: lin_sshd_failure
+status: experimental
+description: sshd reported a failed password or an invalid user (Wazuh decoder sshd).
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    category:
+      - auth_failure
+      - brute_force
+    details.decoder|contains: sshd
+  condition: selection
+level: informational
+---
+title: SSH brute force seen by the host
+id: 27e3e037-47c2-4e40-865e-8495da60dccc
+status: experimental
+description: 8 or more failed SSH logins from one source within two minutes, as the server's own auth log reports them.
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - lin_sshd_failure
+  group-by:
+    - source.ip
+  timespan: 2m
+  condition:
+    gte: 8
+falsepositives:
+  - A user with a wrong key in an automated job
+level: high

@@ -1,0 +1,10 @@
+positive:
+  - name: comsvcs MiniDump
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, image: "C:\\Windows\\System32\\rundll32.exe", command: "rundll32.exe C:\\windows\\System32\\comsvcs.dll, MiniDump 624 C:\\temp\\l.dmp full"}}
+  - name: Sysmon process access to lsass
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: "C:\\Users\\bob\\AppData\\Local\\Temp\\x.exe", target_image: "C:\\Windows\\system32\\lsass.exe", access_mask: "0x1010"}}
+negative:
+  - name: Defender scanning lsass
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 10, image: "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe", target_image: "C:\\Windows\\system32\\lsass.exe", access_mask: "0x1010"}}
+  - name: procdump of another process
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "procdump.exe -ma w3wp.exe"}}

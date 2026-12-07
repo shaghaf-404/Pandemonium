@@ -1,0 +1,17 @@
+positive:
+  - name: unanswered SMB probes to 25 hosts
+    repeat: 25
+    every: 1
+    vary: {destination.ip: "10.20.0.{i}"}
+    event: {protocol: tcp, destination: {port: 445}, network: {state: S0}}
+negative:
+  - name: answered HTTPS to 25 hosts (a browser on a CDN)
+    repeat: 25
+    every: 1
+    vary: {destination.ip: "93.184.216.{i}"}
+    event: {protocol: tcp, destination: {port: 443}, network: {state: SF}}
+  - name: unanswered probes to 10 hosts only
+    repeat: 10
+    every: 1
+    vary: {destination.ip: "10.20.0.{i}"}
+    event: {protocol: tcp, destination: {port: 445}, network: {state: S0}}

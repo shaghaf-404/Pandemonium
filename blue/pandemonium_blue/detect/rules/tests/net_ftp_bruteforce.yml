@@ -1,0 +1,11 @@
+positive:
+  - name: Patator, 30 FTP logins in 30 seconds
+    repeat: 30
+    every: 1
+    vary: {source.port: 50000}
+    event: {protocol: tcp, app_protocol: ftp, destination: {ip: 10.20.0.21, port: 21}, network: {state: SF}}
+negative:
+  - name: a user opening three FTP sessions
+    repeat: 3
+    every: 10
+    event: {protocol: tcp, app_protocol: ftp, destination: {ip: 10.20.0.21, port: 21}, network: {state: SF}}

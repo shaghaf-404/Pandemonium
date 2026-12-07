@@ -1,0 +1,32 @@
+title: PHP code injection or configuration override in a request
+id: 79cb9f80-f41a-4e99-939f-0800948cf37b
+status: experimental
+description: PHP wrapper streams, allow_url_include and auto_prepend_file overrides (CVE-2012-1823 style), and eval or base64_decode of request data.
+references:
+  - https://nvd.nist.gov/vuln/detail/CVE-2012-1823
+  - https://attack.mitre.org/techniques/T1190/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|contains:
+      - allow_url_include
+      - auto_prepend_file
+      - php://input
+      - php://filter
+      - data://text
+      - base64_decode(
+      - eval(
+      - passthru(
+      - shell_exec(
+      - 'system('
+  condition: selection
+falsepositives:
+  - None expected in a URI
+level: high

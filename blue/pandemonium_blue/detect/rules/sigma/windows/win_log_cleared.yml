@@ -1,0 +1,25 @@
+title: Windows event log cleared
+id: 81e05841-ca9e-40dd-8c5e-64c4c247acaa
+status: experimental
+description: The Security log (1102) or another event log (104) was cleared.
+references:
+  - https://attack.mitre.org/techniques/T1070/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.defense_evasion
+  - attack.t1070.001
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    sensor:
+      - wazuh
+      - ad
+    details.event_code:
+      - 1102
+      - 104
+  condition: selection
+falsepositives:
+  - Rebuilding a lab host
+level: high

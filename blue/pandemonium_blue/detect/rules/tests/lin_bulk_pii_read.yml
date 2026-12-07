@@ -1,0 +1,17 @@
+positive:
+  - name: 80 PII files read in 40 seconds
+    repeat: 80
+    every: 0.5
+    vary: {details.file: "/srv/pii/customers/{i}.json"}
+    event: {sensor: wazuh, category: audit, kind: alert, observer: APP-01, source: {user: "1001"}, details: {audit_key: audit-wazuh-r}}
+negative:
+  - name: the app reading five records
+    repeat: 5
+    every: 2
+    vary: {details.file: "/srv/pii/customers/{i}.json"}
+    event: {sensor: wazuh, category: audit, kind: alert, source: {user: "998"}, details: {audit_key: audit-wazuh-r}}
+  - name: 80 reads outside the PII folder
+    repeat: 80
+    every: 0.5
+    vary: {details.file: "/var/www/static/{i}.css"}
+    event: {sensor: wazuh, category: audit, kind: alert, source: {user: "1001"}, details: {audit_key: audit-wazuh-r}}

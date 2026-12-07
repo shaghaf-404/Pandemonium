@@ -1,0 +1,8 @@
+positive:
+  - name: CVE-2012-1823 argument injection
+    event: {category: http, details: {method: POST, url: "/index.php?-d+allow_url_include%3don+-d+auto_prepend_file%3dphp://input"}}
+  - name: php filter wrapper
+    event: {category: http, details: {url: "/index.php?page=php://filter/convert.base64-encode/resource=config"}}
+negative:
+  - name: ordinary PHP page
+    event: {category: http, details: {url: "/index.php?page=about"}}

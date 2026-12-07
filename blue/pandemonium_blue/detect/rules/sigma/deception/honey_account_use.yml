@@ -1,0 +1,31 @@
+title: Honeytoken - logon attempt with a honey account
+id: 27fda62e-1ea1-476e-94c2-6b115e7328e5
+status: experimental
+description: Any logon, failed logon, explicit-credential use or TGT request for the honey accounts adm_helpdesk2 or svc_sqlbackup.
+references:
+  - https://attack.mitre.org/techniques/T1078/002/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.initial_access
+  - attack.defense_evasion
+  - attack.t1078.002
+  - pandemonium.deception
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    details.event_code:
+      - 4624
+      - 4625
+      - 4648
+      - 4768
+      - 4771
+      - 4776
+    destination.user|contains:
+      - adm_helpdesk2
+      - svc_sqlbackup
+  condition: selection
+falsepositives:
+  - None; nobody owns these accounts
+level: critical

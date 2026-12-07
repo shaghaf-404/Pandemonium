@@ -1,0 +1,22 @@
+title: SUID or SGID bit set on a file
+id: b15f40c1-aa23-4bc3-b699-675c322c95b5
+status: experimental
+description: chmod u+s, g+s or a 4xxx/2xxx/6xxx mode, a classic way to leave a root backdoor binary behind.
+references:
+  - https://attack.mitre.org/techniques/T1548/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1548.001
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.command|re: '\bchmod\s+(-[a-zA-Z]+\s+)*([ugoa]*\+[rwxt]*s|0?[2467][0-7]{3})\s'
+  condition: selection
+falsepositives:
+  - Package installs (dpkg, rpm) setting SUID on their own binaries
+level: high

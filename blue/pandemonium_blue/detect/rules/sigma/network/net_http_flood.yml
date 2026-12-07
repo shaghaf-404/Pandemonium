@@ -1,0 +1,51 @@
+title: Network base - Zeek connection to a web port
+id: f24a81f2-1945-401a-9d11-d418e5dbfd4f
+name: net_conn_web_port
+status: experimental
+description: A Zeek connection to a common web port.
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  selection:
+    protocol: tcp
+    destination.port:
+      - 80
+      - 443
+      - 8000
+      - 8080
+      - 8443
+  condition: selection
+level: informational
+---
+title: HTTP flood - one source opens hundreds of web connections to one host
+id: 760d626a-1de8-46e8-a5fc-a6099094a13a
+status: experimental
+description: |
+  300 or more connections from one source to one web server in a minute. A
+  browser reuses a handful of keep-alive connections; tools such as LOIC, HOIC
+  and slowloris open new ones as fast as they can.
+references:
+  - https://attack.mitre.org/techniques/T1499/002/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.impact
+  - attack.t1499.002
+correlation:
+  type: event_count
+  rules:
+    - net_conn_web_port
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    gte: 300
+falsepositives:
+  - Load tests and API clients that do not reuse connections
+  - Many users behind one NAT address
+level: high

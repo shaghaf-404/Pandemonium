@@ -1,0 +1,25 @@
+title: DNS query with a very long label
+id: d1f01612-c90b-4cca-8294-db06e25ee476
+status: experimental
+description: A DNS query with a label of 40 or more letters and digits without hyphens (cloud load balancer names have hyphens; base32 and hex encodings do not), typical of data encoded into DNS (iodine, dnscat2, DNS exfiltration).
+references:
+  - https://attack.mitre.org/techniques/T1071/004/
+  - https://attack.mitre.org/techniques/T1048/003/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1071.004
+  - attack.exfiltration
+  - attack.t1048.003
+logsource:
+  product: pandemonium
+  service: zeek
+  category: dns
+detection:
+  selection:
+    details.query|re: '(^|\.)[A-Za-z0-9_]{40,}\.'
+  condition: selection
+falsepositives:
+  - Some CDNs and anti-virus cloud lookups use long hashed labels
+level: medium

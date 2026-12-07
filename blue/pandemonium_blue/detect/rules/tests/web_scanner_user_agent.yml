@@ -1,0 +1,8 @@
+positive:
+  - name: sqlmap
+    event: {category: http, details: {url: "/item?id=1", user_agent: "sqlmap/1.7.2#stable (https://sqlmap.org)"}}
+  - name: Nikto
+    event: {category: http, details: {url: "/", user_agent: "Mozilla/5.00 (Nikto/2.5.0) (Evasions:None) (Test:000003)"}}
+negative:
+  - name: Firefox
+    event: {category: http, details: {url: "/", user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"}}

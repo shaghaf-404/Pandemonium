@@ -1,0 +1,25 @@
+title: TFTP transfer
+id: 03455556-46d7-4a45-82f0-95ae86697b2d
+status: experimental
+description: TFTP has no authentication; attackers use it to pull tools or push configs and password files. Only network devices should speak it.
+references:
+  - https://attack.mitre.org/techniques/T1105/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  product: pandemonium
+  service: zeek
+  category: flow
+detection:
+  sel_proto:
+    app_protocol|contains: tftp
+  sel_port:
+    protocol: udp
+    destination.port: 69
+  condition: 1 of sel_*
+falsepositives:
+  - Switches and phones fetching firmware or config over TFTP
+level: medium

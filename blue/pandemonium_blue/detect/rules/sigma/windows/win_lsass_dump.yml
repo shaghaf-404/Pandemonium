@@ -1,0 +1,36 @@
+title: LSASS memory dump
+id: 78cb59d4-579b-4798-ae4c-392e7cd77191
+status: experimental
+description: Credential dumping from LSASS - procdump or comsvcs.dll MiniDump against lsass, Mimikatz sekurlsa, or a process opening lsass.exe with read access (Sysmon 10).
+references:
+  - https://attack.mitre.org/techniques/T1003/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_tools:
+    details.command|re|i: '(procdump(64)?(\.exe)?\s.*lsass|comsvcs(\.dll)?[, ]+#?(minidump|24)|sekurlsa::|lsadump::|rundll32.*minidump)'
+  sel_access:
+    details.event_code: 10
+    details.target_image|endswith: \lsass.exe
+    details.access_mask:
+      - '0x1010'
+      - '0x1410'
+      - '0x1438'
+      - '0x143a'
+      - '0x1fffff'
+  filter_system:
+    details.image|endswith:
+      - \MsMpEng.exe
+      - \wininit.exe
+      - \csrss.exe
+      - \wmiprvse.exe
+  condition: 1 of sel_* and not filter_system
+falsepositives:
+  - Anti-virus and EDR products reading LSASS (add them to the filter)
+level: critical

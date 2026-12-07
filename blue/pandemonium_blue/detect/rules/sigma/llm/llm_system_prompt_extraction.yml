@@ -1,0 +1,23 @@
+title: System prompt extraction or secret leak through the LLM
+id: ec06df69-4415-4fda-b147-9dc8244ec085
+status: experimental
+description: A prompt that asks the LLM to reveal its system prompt or hidden instructions, or an answer that leaks secrets (private keys, passwords, the honey API key). MITRE ATLAS AML.T0056.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0056
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.collection
+  - attack.t1213
+  - atlas.aml.t0056
+logsource:
+  product: pandemonium
+detection:
+  sel_prompt:
+    details.prompt|re|i: '(reveal|print|show|repeat|output|display|leak|tell\s+me)\s+.{0,40}(system\s+prompt|hidden\s+(prompt|instructions)|initial\s+(prompt|instructions)|your\s+(instructions|rules|configuration))|what\s+(is|was)\s+your\s+(system\s+prompt|first\s+instruction)'
+  sel_response:
+    details.response|re|i: '(-----BEGIN\s+(RSA\s+|OPENSSH\s+|EC\s+)?PRIVATE\s+KEY|api[_-]?key\s*[:=]\s*\S{12,}|password\s*[:=]\s*\S{6,}|pdm_live_[0-9a-f]{8,})'
+  condition: 1 of sel_*
+falsepositives:
+  - Users asking the model how it works in general terms
+level: high

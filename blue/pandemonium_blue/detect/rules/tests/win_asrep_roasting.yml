@@ -1,0 +1,6 @@
+positive:
+  - name: Rubeus asreproast
+    event: {sensor: ad, category: host, kind: alert, destination: {user: bob}, details: {event_code: 4768, pre_auth_type: "0", ticket_encryption: "0x17"}}
+negative:
+  - name: normal TGT with pre-authentication
+    event: {sensor: ad, category: host, kind: alert, destination: {user: bob}, details: {event_code: 4768, pre_auth_type: "2", ticket_encryption: "0x12"}}

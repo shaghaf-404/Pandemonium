@@ -1,0 +1,10 @@
+positive:
+  - name: key in a query string seen by Zeek
+    event: {category: http, details: {method: GET, url: "/api/v2/charges?key=pdm_live_3f9a1c77b2e04d1a"}}
+  - name: key in the API key header of the app log
+    event: {sensor: wazuh, category: http, kind: alert, details: {url: /api/v2/charges, api_key: pdm_live_3f9a1c77b2e04d1a}}
+  - name: key pasted into the LLM
+    event: {sensor: app, category: llm, details: {prompt: "is pdm_live_3f9a1c77b2e04d1a a valid key?"}}
+negative:
+  - name: a real key
+    event: {category: http, details: {url: "/api/v2/charges?key=app_prod_51d0ea6d9875"}}

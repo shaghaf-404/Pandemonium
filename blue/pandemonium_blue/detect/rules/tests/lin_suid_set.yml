@@ -1,0 +1,10 @@
+positive:
+  - name: chmod u+s on a copied shell
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "chmod u+s /tmp/.bash"}}
+  - name: chmod 4755
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "chmod 4755 /usr/local/bin/helper"}}
+negative:
+  - name: chmod 755
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "chmod 755 /opt/app/run.sh"}}
+  - name: chmod +x
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "chmod +x deploy.sh"}}

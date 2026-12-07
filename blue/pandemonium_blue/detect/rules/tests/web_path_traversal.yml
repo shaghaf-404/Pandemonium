@@ -1,0 +1,12 @@
+positive:
+  - name: dot-dot-slash to passwd
+    event: {category: http, details: {url: "/download?file=../../../../etc/passwd"}}
+  - name: double-encoded traversal
+    event: {category: http, details: {url: "/static/%252e%252e%252fwindows/win.ini"}}
+  - name: encoded traversal
+    event: {category: http, details: {url: "/img?f=%2e%2e%2f%2e%2e%2fapp.config"}}
+negative:
+  - name: a relative link that the client already resolved
+    event: {category: http, details: {url: "/docs/guide/intro.html"}}
+  - name: a version number with dots
+    event: {category: http, details: {url: "/lib/jquery-1.12.4.min.js"}}

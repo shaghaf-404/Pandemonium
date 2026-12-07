@@ -1,0 +1,10 @@
+positive:
+  - name: RC4 ticket for a SQL service account
+    event: {sensor: ad, category: host, kind: alert, source: {ip: 10.20.10.50, user: alice}, details: {event_code: 4769, service_name: svc_mssql, ticket_encryption: "0x17"}}
+negative:
+  - name: AES ticket
+    event: {sensor: ad, category: host, kind: alert, details: {event_code: 4769, service_name: svc_mssql, ticket_encryption: "0x12"}}
+  - name: RC4 ticket for a computer account
+    event: {sensor: ad, category: host, kind: alert, details: {event_code: 4769, service_name: "WS01$", ticket_encryption: "0x17"}}
+  - name: krbtgt renewal
+    event: {sensor: ad, category: host, kind: alert, details: {event_code: 4769, service_name: krbtgt, ticket_encryption: "0x17"}}

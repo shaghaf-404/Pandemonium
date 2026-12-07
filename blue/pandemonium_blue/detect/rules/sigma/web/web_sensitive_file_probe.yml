@@ -1,0 +1,36 @@
+title: Probe for sensitive web files
+id: 49bcba5d-aca9-467c-8cad-0613cf01003e
+status: experimental
+description: Requests for files that should never be served (source control, environment files, server status pages, admin consoles, backups).
+references:
+  - https://attack.mitre.org/techniques/T1595/003/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.reconnaissance
+  - attack.t1595.003
+logsource:
+  product: pandemonium
+  category: http
+detection:
+  selection:
+    details.url|contains:
+      - /.git/
+      - /.svn/
+      - /.env
+      - /.htaccess
+      - /.htpasswd
+      - /.DS_Store
+      - /wp-config.php
+      - /web.config
+      - /server-status
+      - /phpmyadmin
+      - /phpinfo.php
+      - /config.php.bak
+      - /backup.sql
+      - /.aws/credentials
+      - /actuator/env
+  condition: selection
+falsepositives:
+  - Monitoring that polls /server-status (allow-list it)
+level: medium

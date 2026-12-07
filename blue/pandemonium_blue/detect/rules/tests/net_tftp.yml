@@ -1,0 +1,10 @@
+positive:
+  - name: TFTP read request
+    event: {protocol: udp, destination: {port: 69}, network: {state: SF}}
+  - name: Zeek tagged the flow tftp
+    event: {protocol: udp, app_protocol: tftp, destination: {port: 6969}}
+negative:
+  - name: TCP 69 is not TFTP
+    event: {protocol: tcp, destination: {port: 69}, network: {state: REJ}}
+  - name: NTP
+    event: {protocol: udp, destination: {port: 123}, network: {state: SF}}

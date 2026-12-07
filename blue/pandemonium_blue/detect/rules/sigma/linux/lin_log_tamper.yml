@@ -1,0 +1,23 @@
+title: Linux log or history tampering
+id: b3772784-14e1-40e8-ab23-5f1c1cbbdeb1
+status: experimental
+description: Deleting, truncating or shredding system logs, or wiping the shell history.
+references:
+  - https://attack.mitre.org/techniques/T1070/002/
+  - https://attack.mitre.org/techniques/T1070/003/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.defense_evasion
+  - attack.t1070.002
+  - attack.t1070.003
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.command|re|i: '(rm\s+(-[a-z]+\s+)*/var/log/|truncate\s+(-s\s*0|--size[= ]0)\s+/var/log/|shred\s+.*/var/log/|>\s*/var/log/(auth\.log|syslog|secure|messages|wtmp|btmp|lastlog)|history\s+-c|unset\s+HISTFILE|HISTFILE=/dev/null|ln\s+-sf?\s+/dev/null\s+\S*\.bash_history)'
+  condition: selection
+falsepositives:
+  - logrotate (it does not use these commands)
+level: high

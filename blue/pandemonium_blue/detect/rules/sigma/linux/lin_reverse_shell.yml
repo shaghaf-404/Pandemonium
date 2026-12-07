@@ -1,0 +1,22 @@
+title: Reverse shell command line
+id: c533ebd1-d188-45d0-9af8-d13e64958fb2
+status: experimental
+description: A command that wires a shell to a network socket - bash /dev/tcp, netcat -e, socat exec, a Python, Perl or PHP socket one-liner, or a mkfifo pipe into nc.
+references:
+  - https://attack.mitre.org/techniques/T1059/004/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.command_and_control
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.command|re|i: '(bash|sh)\s+-i\s+>&\s*/dev/(tcp|udp)/|/dev/tcp/\d{1,3}(\.\d{1,3}){3}/\d+|\bn(c|cat)\b.*\s-(e|c)\s*/bin/(ba)?sh|socat\s+.*exec:|python[23]?\s+-c\s+.*socket.*(connect|subprocess)|perl\s+-e\s+.*socket|php\s+-r\s+.*fsockopen|mkfifo\s+\S+.*\|\s*n(c|cat)\b'
+  condition: selection
+falsepositives:
+  - None expected on servers
+level: critical

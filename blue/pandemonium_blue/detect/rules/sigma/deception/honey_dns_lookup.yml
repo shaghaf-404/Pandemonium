@@ -1,0 +1,22 @@
+title: Honeytoken - lookup of the planted backup host name
+id: ab4ae2cc-2f54-4182-a3c7-10dd04f7e1d9
+status: experimental
+description: A DNS query for backup-vault.pandemonium.lab, a name that exists only inside the planted .env.backup file on WEB01.
+references:
+  - https://attack.mitre.org/techniques/T1552/001/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1552.001
+  - pandemonium.deception
+logsource:
+  product: pandemonium
+  category: dns
+detection:
+  selection:
+    details.query|endswith: backup-vault.pandemonium.lab
+  condition: selection
+falsepositives:
+  - None expected
+level: high

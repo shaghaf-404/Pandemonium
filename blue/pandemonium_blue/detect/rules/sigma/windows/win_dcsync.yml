@@ -1,0 +1,27 @@
+title: DCSync - directory replication requested by a non-DC account
+id: 264e1cc1-3b8b-4df0-ab30-c08b2f48c60d
+status: experimental
+description: A directory service access (4662) that uses the replication extended rights (DS-Replication-Get-Changes and -All) by an account that is not a domain controller machine account; Mimikatz lsadump::dcsync and secretsdump do this.
+references:
+  - https://attack.mitre.org/techniques/T1003/006/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.credential_access
+  - attack.t1003.006
+logsource:
+  product: pandemonium
+  service: ad
+detection:
+  selection:
+    details.event_code: 4662
+    details.properties|contains:
+      - 1131f6aa-9c07-11d1-f79f-00c04fc2dcd2
+      - 1131f6ad-9c07-11d1-f79f-00c04fc2dcd2
+      - 89e95b76-444d-4c62-991a-0facbeda640c
+  filter_dc:
+    source.user|endswith: '$'
+  condition: selection and not filter_dc
+falsepositives:
+  - Azure AD Connect or another sync account (list it)
+level: critical
