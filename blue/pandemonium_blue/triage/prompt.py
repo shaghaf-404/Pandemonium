@@ -28,6 +28,7 @@ VERDICTS = ("malicious", "suspicious", "benign")
 CONFIDENCE = ("low", "medium", "high")
 SUMMARY_LINES = 3
 MAX_CITES = 4
+MAX_TEXT = 240
 
 SYSTEM_PROMPT = f"""You are a SOC analyst writing the first read of one security incident.
 
@@ -57,19 +58,20 @@ def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | 
     cites: dict[str, Any] = {"type": "array", "items": idref, "maxItems": MAX_CITES}
     if allowed_ids:
         cites["minItems"] = 1
-    claim = {"type": "object", "properties": {"claim": {"type": "string"}, "evidence": cites},
+    # maxLength stops a small model repeating one sentence until it runs out of tokens.
+    claim = {"type": "object", "properties": {"claim": {"type": "string", "maxLength": MAX_TEXT}, "evidence": cites},
              "required": ["claim", "evidence"]}
     return {
         "type": "object",
         "properties": {
             "summary": {"type": "array", "items": claim, "minItems": SUMMARY_LINES, "maxItems": SUMMARY_LINES},
             "verdict": {"type": "string", "enum": list(VERDICTS)},
-            "technique": {"type": "object", "properties": {"id": tech, "name": {"type": "string"}, "evidence": cites},
+            "technique": {"type": "object", "properties": {"id": tech, "name": {"type": "string", "maxLength": 120}, "evidence": cites},
                           "required": ["id", "name", "evidence"]},
             "confidence": {"type": "string", "enum": list(CONFIDENCE)},
             "playbook": {"type": "object",
                          "properties": {"name": {"type": "string", "enum": list(PLAYBOOKS)},
-                                        "reason": {"type": "string"}, "evidence": cites},
+                                        "reason": {"type": "string", "maxLength": MAX_TEXT}, "evidence": cites},
                          "required": ["name", "reason", "evidence"]},
         },
         "required": ["summary", "verdict", "technique", "confidence", "playbook"],
