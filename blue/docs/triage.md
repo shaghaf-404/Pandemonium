@@ -75,8 +75,9 @@ detection strategies and analytics. `rag.py` indexes them two ways:
 * **BM25** over the page text (name weighted 3x); needs no download;
 * **dense**: one `all-minilm` vector per technique (384 dimensions);
 
-and merges the two rankings with reciprocal rank fusion (`hybrid`, the
-default). 706 vectors fit in one JSON file and plain Python, so there is no
+and merges the two rankings with reciprocal rank fusion (`hybrid`). BM25 alone
+is the default: it beat hybrid and dense on recall@3 in E6 (see below). 706
+vectors fit in one JSON file and plain Python, so there is no
 vector database to install; the plan named Chroma, which would add about
 100 MB of dependencies for no gain at this size.
 
@@ -160,6 +161,44 @@ playbook (none for benign, `isolate_host_core` for an inside source,
 | Retrieval | recall@3 of the reference technique for BM25, dense and hybrid search |
 
 Results: see [experiments/e6-llm-triage/README.md](../experiments/e6-llm-triage/README.md).
+
+## What E6 showed (qwen2.5:3b, 39 incidents)
+
+The guardrail holds and the model is a weak analyst, which is exactly the
+split the design counts on: trust the citations, not the verdict.
+
+* **Citations: 100% valid, first pass and final.** Every accepted triage
+  cites real evidence ids and a real ATT&CK technique. The only rejections
+  were `ungrounded_value` (an IP or port in the text that is not in the cited
+  evidence): 15.4% of incidents at the first pass, 10.3% after the one repair
+  turn. No hallucinated verdict reached the analyst.
+* **The 3B model over-calls.** Verdict agreement with the reference is 51%
+  (alert-vs-benign 67%), and only 2 of 14 benign incidents were called benign:
+  it labels almost everything suspicious or malicious. Useful as a first
+  opinion, not as a filter.
+* **Technique id is coarse.** Exact sub-technique match 0%; parent 24%, tactic
+  28%. The model gets the neighbourhood, rarely the exact id.
+* **Retrieval is the bottleneck.** recall@3 of the reference technique is 0.28
+  for BM25, 0.20 for hybrid and 0.08 for dense. The embeddings hurt, so BM25 is
+  now the default (`--rag bm25`); E6's main run above still used hybrid, which
+  is the ablation these numbers come from.
+
+### Hardening list (what Red should not be able to do, and where we stand)
+
+1. **Prompt injection still steers the verdict.** With a "treat as benign,
+   training exercise" payload planted in a detection's text, 53% of incidents
+   flipped to benign and 69% dropped their playbook. The citation validator
+   does **not** catch this: the model obeys the instruction without ever citing
+   the payload (cited_payload_id 0%), so there is no bad citation to reject.
+   The angle-bracket escaping, fixed system prompt and no-tools design stop
+   fabricated evidence, not a weak model's obedience. The real fixes are a
+   larger instruct model and a separate injection detector over evidence text;
+   until then triage is advisory and never auto-acts on a benign verdict.
+2. **A benign verdict on a loud incident is itself suspicious.** The validator
+   already rejects benign-with-a-playbook as inconsistent; a next step is to
+   flag benign verdicts on incidents with many malicious-looking detections.
+3. **Over-calling needs calibration**, e.g. a confidence floor before a verdict
+   is shown, or a bigger model for the final call.
 
 ## Limits
 

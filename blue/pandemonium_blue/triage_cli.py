@@ -137,7 +137,8 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--model", default=DEFAULT_MODEL)
     r.add_argument("--mode", choices=["constrained", "free"], default="constrained",
                    help="constrained: cited ids and technique are enums in the output schema; free: plain strings")
-    r.add_argument("--rag", choices=["hybrid", "bm25", "dense"], default="hybrid")
+    # BM25 beats hybrid and dense on ATT&CK recall@3 in E6 (0.28 vs 0.20 vs 0.08), so it is the default
+    r.add_argument("--rag", choices=["bm25", "hybrid", "dense"], default="bm25")
     r.add_argument("--limit", type=int, default=None, help="first N incidents per dataset")
     r.add_argument("--incident", action="append", default=None, help="only this incident id (repeatable)")
     r.add_argument("--no-repair", action="store_true", help="do not give a rejected answer a second try")

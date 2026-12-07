@@ -1,0 +1,25 @@
+title: ARP sweep of the local segment
+id: 1cfc8eed-cc46-4def-bf4b-794ba770bcaa
+status: experimental
+description: |
+  Zeek's Scan::ARP_Sweep notice (configs/zeek/site/pandemonium/arp-sweep.zeek):
+  one sender asked for 20 or more addresses by ARP within a minute. This is
+  how nmap -sn finds live hosts on its own subnet, and it never appears in
+  conn.log.
+references:
+  - https://attack.mitre.org/techniques/T1018/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.discovery
+  - attack.t1018
+logsource:
+  product: pandemonium
+  service: zeek
+detection:
+  selection:
+    rule_name: Scan::ARP_Sweep
+  condition: selection
+falsepositives:
+  - Network discovery by the defenders' own inventory tools
+level: medium

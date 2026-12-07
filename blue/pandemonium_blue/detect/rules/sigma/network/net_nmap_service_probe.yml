@@ -1,0 +1,38 @@
+title: Nmap service-version or script probe
+id: 335fa273-d7fe-4947-bd09-7e066554cc33
+status: experimental
+description: |
+  Requests that only Nmap's service detection (-sV) and default scripts (-sC)
+  send: the "nice ports,/Trinity.txt.bak" HTTP probe, the RDP cookie
+  "mstshash=nmap" and Nmap's own SSH client banners. A real client never
+  sends these, so one is enough.
+references:
+  - https://nmap.org/book/vscan-technique.html
+  - https://attack.mitre.org/techniques/T1046/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.discovery
+  - attack.t1046
+logsource:
+  product: pandemonium
+detection:
+  probe_http:
+    category:
+      - http
+      - protocol_anomaly
+      - file
+    details.url|contains:
+      - nice ports
+      - nice%20ports
+      - Trinity.txt
+      - Tri%6Eity
+      - mstshash=nmap
+  probe_ssh:
+    category: ssh
+    details.client|contains:
+      - Nmap
+  condition: probe_http or probe_ssh
+falsepositives:
+  - Authorised Nmap scans by the defenders (allow-list the scanner host)
+level: high

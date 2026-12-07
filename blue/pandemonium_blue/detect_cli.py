@@ -98,6 +98,22 @@ def cmd_deception_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_redcheck(args: argparse.Namespace) -> int:
+    from . import redcheck
+
+    if args.redcheck_cmd == "list":
+        for s in redcheck.SCENARIOS:
+            print(f"{s.name:<22} {s.tool:<9} {s.technique:<10} {s.note}")
+        return 0
+    if args.redcheck_cmd == "down":
+        redcheck.down()
+        return 0
+    summary = redcheck.run(args.scenario, attack=args.redcheck_cmd == "run", keep_up=getattr(args, "keep_up", False))
+    print(f"{summary['attacks_detected']}/{summary['attacks']} attacks detected; "
+          f"{summary['benign_false_positive_alerts']} false-positive rule alerts -> experiments/red-tools/")
+    return 0
+
+
 def add_parsers(sub: argparse._SubParsersAction) -> None:
     d = sub.add_parser("detect", help="run the Sigma rules over labeled or normalized events")
     d.add_argument("events", help="events.jsonl or labeled.jsonl")
@@ -130,6 +146,18 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     res.add_argument("--models", nargs="+", default=["rf", "xgb", "iforest"], choices=["rf", "xgb", "iforest"])
     res.add_argument("--force", action="store_true", help="redo every step even if its output is fresh")
     res.set_defaults(func=cmd_results)
+
+    rc = sub.add_parser("redcheck", help="Red's tool classes vs Blue in an isolated Docker network, measured")
+    rcs = rc.add_subparsers(dest="redcheck_cmd", required=True)
+    rr = rcs.add_parser("run", help="attack the isolated target, capture, and score every layer")
+    rr.add_argument("--scenario", action="append", default=None, help="only this scenario (repeatable)")
+    rr.add_argument("--keep-up", action="store_true", help="leave the target running afterwards")
+    rr.set_defaults(func=cmd_redcheck)
+    rsc = rcs.add_parser("score", help="re-score the saved pcaps (after a rule change), no new attacks")
+    rsc.add_argument("--scenario", action="append", default=None)
+    rsc.set_defaults(func=cmd_redcheck)
+    rcs.add_parser("list", help="the scenarios").set_defaults(func=cmd_redcheck)
+    rcs.add_parser("down", help="stop and remove the redcheck containers").set_defaults(func=cmd_redcheck)
 
     dc = sub.add_parser("deception", help="honeytoken deployment kit")
     dsub = dc.add_subparsers(dest="deception_cmd", required=True)

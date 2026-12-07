@@ -203,6 +203,7 @@ def _slug(text: str) -> str:
 
 _ZEEK_NOTICE_MITRE = {
     "Scan::Port_Scan": "T1046", "Scan::Address_Scan": "T1046", "Scan::Random_Scan": "T1046",
+    "Scan::ARP_Sweep": "T1018",
     "SSH::Password_Guessing": "T1110", "FTP::Bruteforcing": "T1110",
     "HTTP::SQL_Injection_Attacker": "T1190", "HTTP::SQL_Injection_Victim": "T1190",
     "Heartbleed::SSL_Heartbeat_Attack": "T1190", "SSH::Interesting_Hostname_Login": "T1021.004",

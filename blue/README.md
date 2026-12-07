@@ -36,6 +36,8 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 | `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment, Red step log, run window) | draft, needs Red and GRC sign-off |
 | `pandemonium_blue/triage/` | local LLM triage: Ollama client (CPU-only fetch for slow links), ATT&CK v20.1 knowledge base, BM25 + embedding RAG index, evidence bundles, fixed prompt and JSON schema, citation validator with one repair turn, prompt-injection check | done |
 | `experiments/e6-llm-triage/`, `docs/triage.md` | E6: citation validity, agreement, rejection rate, latency and retrieval recall on the Phase 3 incidents | done |
+| `pandemonium_blue/redcheck.py`, `docker/redcheck/`, `docs/redcheck.md` | Red's tool classes (nmap, nikto, gobuster, sqlmap, hydra from Kali) against Juice Shop and OpenSSH on an isolated network, scored through Blue's sensors, rules and ML | done |
+| `experiments/red-tools/` | which Blue layer catches each Red tool, and false positives on a benign visitor (`pandemonium-blue redcheck run`) | done |
 | `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
 
 ## Run the telemetry stack
