@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .allowlist import Allowlist
 from .exceptions import PandemoniumRedError, TargetNotAllowedError
-from .executor import DryRunExecutor, Executor, ToolResult
+from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor, ToolResult
 from .findings import ChainStep, Finding, new_id
 from .gateway import AssetProfile, Gateway, GatewayError
 from .verify import Verifier, VerifierRegistry
@@ -18,6 +18,8 @@ __all__ = [
     "TargetNotAllowedError",
     "Executor",
     "DryRunExecutor",
+    "HexStrikeExecutor",
+    "ExecutorError",
     "ToolResult",
     "Finding",
     "ChainStep",
