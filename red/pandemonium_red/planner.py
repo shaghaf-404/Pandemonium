@@ -140,6 +140,22 @@ class LLMPlanner(Planner):
         self.tools = tools
         self.timeout = timeout
 
+    def available(self) -> bool:
+        """True if the Ollama server answers and the model is pulled.
+
+        The CLI uses this to decide whether to run the LLM brain live or fall
+        back to the rule-based one, so a demo never hard-fails on a cold model.
+        """
+        try:
+            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                tags = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, ValueError, KeyError):
+            return False
+        names = [str(m.get("name", "")) for m in tags.get("models", [])]
+        want = self.model.split(":")[0]
+        return any(n.split(":")[0] == want for n in names)
+
     def propose(
         self, asset: AssetProfile, history: list[AttackAction]
     ) -> AttackAction | None:
@@ -194,3 +210,42 @@ class LLMPlanner(Planner):
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         return payload["response"]
+
+
+class FallbackPlanner(Planner):
+    """Use ``primary`` (the LLM), and fall back to ``backup`` (rules) per move.
+
+    Graceful degradation: if the model is unreachable or returns nothing for a
+    given step, the rule playbook fills in, so a round always makes progress
+    instead of stalling on a cold or flaky model.
+    """
+
+    def __init__(self, primary: Planner, backup: Planner) -> None:
+        self.primary = primary
+        self.backup = backup
+
+    def propose(
+        self, asset: AssetProfile, history: list[AttackAction]
+    ) -> AttackAction | None:
+        action = self.primary.propose(asset, history)
+        if action is None:
+            return self.backup.propose(asset, history)
+        return action
+
+
+def build_planner(
+    kind: str = "rule",
+    *,
+    model: str = "llama3",
+    ollama_url: str = "http://127.0.0.1:11434",
+) -> Planner:
+    """Pick a planner by name.
+
+    ``"rule"`` → deterministic playbook (offline default).
+    ``"llm"``  → LLM brain backed by the rule playbook (:class:`FallbackPlanner`).
+    """
+    if (kind or "rule").lower() == "llm":
+        return FallbackPlanner(
+            LLMPlanner(model=model, base_url=ollama_url), RulePlanner()
+        )
+    return RulePlanner()
