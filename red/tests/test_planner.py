@@ -10,8 +10,10 @@ from pandemonium_red.gateway import AssetProfile
 from pandemonium_red.planner import (
     DEFAULT_TOOL,
     AttackAction,
+    FallbackPlanner,
     LLMPlanner,
     RulePlanner,
+    build_planner,
 )
 
 WEB = AssetProfile(asset_id="WEB-01", ip_or_url="http://172.16.10.10:3000", criticality_tier="high")
@@ -71,3 +73,37 @@ def test_llm_planner_returns_none_on_bad_output(monkeypatch):
     p = LLMPlanner()
     monkeypatch.setattr(p, "_ask", lambda prompt: "not json at all")
     assert p.propose(WEB, history=[]) is None
+
+
+def test_build_planner_picks_the_right_brain():
+    assert isinstance(build_planner("rule"), RulePlanner)
+    assert isinstance(build_planner("llm"), FallbackPlanner)
+    assert isinstance(build_planner(), RulePlanner)  # default is offline-safe
+
+
+def test_fallback_uses_backup_when_primary_is_silent():
+    class _Silent(RulePlanner):
+        def propose(self, asset, history):
+            return None
+
+    fb = FallbackPlanner(_Silent(), RulePlanner())
+    action = fb.propose(WEB, history=[])
+    assert action is not None  # the rule backup filled the gap
+    assert action.technique == "T1190"
+
+
+def test_fallback_prefers_primary_when_it_answers():
+    fb = FallbackPlanner(RulePlanner(), RulePlanner())
+    assert fb.propose(WEB, history=[]).technique == "T1190"
+
+
+def test_available_false_when_ollama_down(monkeypatch):
+    import urllib.error
+
+    p = LLMPlanner()
+
+    def _boom(*a, **k):
+        raise urllib.error.URLError("refused")
+
+    monkeypatch.setattr("urllib.request.urlopen", _boom)
+    assert p.available() is False
