@@ -24,8 +24,16 @@ detection:
       - RemComSvc
       - BTOBTO
   sel_path:
-    details.service_file|re|i: '(\\\\127\.0\.0\.1\\ADMIN\$|%COMSPEC%|cmd(\.exe)?\s+/[cq]|\\Windows\\[A-Za-z]{8}\.exe$)'
-  condition: selection_event and 1 of sel_*
+    details.service_file|re|i: '(\\\\127\.0\.0\.1\\ADMIN\$|%COMSPEC%|cmd(\.exe)?\s+/[cq]|\\Windows\\[A-Za-z]{8}\.exe$|^[A-Za-z0-9_.-]+\.exe$)'
+  pipe:
+    details.event_code:
+      - 17
+      - 18
+    details.pipe_name|re|i: '(^\\PSEXESVC|^\\RemCom_|-(stdin|stdout|stderr)$)'
+  share:
+    details.event_code: 5145
+    details.share_target|re|i: '(PSEXESVC|RemComSvc|RemCom_|-(stdin|stdout|stderr)$)'
+  condition: (selection_event and 1 of sel_*) or pipe or share
 falsepositives:
   - Admins who use PsExec for maintenance
 level: high

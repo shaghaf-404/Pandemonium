@@ -1,9 +1,9 @@
 {
-  "generated": "2026-12-07T15:14:43Z",
+  "generated": "2026-12-07T15:43:45Z",
   "datasets": {
     "cic-friday": {
       "flows": {
-        "dataset": "cic-ids2017/friday",
+        "dataset": "cic-friday",
         "flows": 547353,
         "features": 119,
         "splits": {
@@ -50,12 +50,12 @@
         "is_tcp",
         "src_flows_300"
       ],
-      "incidents": 23,
-      "incidents_multi_layer": 7
+      "incidents": 30,
+      "incidents_multi_layer": 0
     },
     "unsw-0122": {
       "flows": {
-        "dataset": "unsw-nb15/2015-01-22",
+        "dataset": "unsw-0122",
         "flows": 39800,
         "features": 119,
         "splits": {
@@ -279,8 +279,19 @@
         "svc_dns",
         "src_flows_300"
       ],
-      "incidents": 5,
-      "incidents_multi_layer": 4
+      "incidents": 9,
+      "incidents_multi_layer": 0
     }
+  },
+  "windows_attack_samples": {
+    "source": "https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES",
+    "files": 278,
+    "records": 37364,
+    "rejected": 0,
+    "files_with_detections": 54,
+    "seconds": 219.1,
+    "targets_caught": 22,
+    "targets": 28,
+    "other_detections": 33
   }
 }

