@@ -10,7 +10,7 @@ from .exceptions import PandemoniumRedError, TargetNotAllowedError
 from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor, ToolResult
 from .findings import ChainStep, Finding, new_id
 from .gateway import AssetProfile, Gateway, GatewayError
-from .verify import Verifier, VerifierRegistry
+from .verify import OpenServiceVerifier, Verifier, VerifierRegistry, default_registry
 
 __all__ = [
     "Allowlist",
@@ -29,6 +29,8 @@ __all__ = [
     "GatewayError",
     "Verifier",
     "VerifierRegistry",
+    "OpenServiceVerifier",
+    "default_registry",
 ]
 
 __version__ = "0.1.0"
