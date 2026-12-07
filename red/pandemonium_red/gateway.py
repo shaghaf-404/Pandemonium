@@ -1,0 +1,165 @@
+"""Cross-course API client — Red's link to GRC (Module M01 from Red's side).
+
+Red:
+  * consumes asset profiles            (API-01, GET /api/v1/assets/profile)
+  * tags its traffic with run + stage  (API-02, X-Exercise-Run-ID / X-Attack-Stage)
+  * publishes verified findings        (API-03, POST /api/v1/findings)
+
+Two modes (SRS A-04):
+  * "integrated" talks to the live GRC service (default http://127.0.0.1:8765)
+  * "standalone" reads a local fixture and writes findings to ./out, so Red can
+    be built and graded without GRC running.
+
+Uses the Python standard library only (no extra dependencies).
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .allowlist import Allowlist
+from .exceptions import PandemoniumRedError
+from .findings import Finding
+
+DEFAULT_GRC_URL = "http://127.0.0.1:8765"
+FIXTURE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "assets.sample.json"
+
+# Attack order: most critical first (M02-01).
+_CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+class GatewayError(PandemoniumRedError):
+    """A problem talking to GRC."""
+
+
+@dataclass
+class AssetProfile:
+    """One lab target, as GRC publishes it (API-01)."""
+
+    asset_id: str
+    ip_or_url: str
+    criticality_tier: str
+    mtd_minutes: float | None = None
+    rpo_minutes: float | None = None
+    applicable_standards: list = field(default_factory=list)
+    raw: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "AssetProfile":
+        return cls(
+            asset_id=data.get("asset_id", ""),
+            ip_or_url=data.get("ip_or_url") or data.get("ip") or data.get("hostname", ""),
+            criticality_tier=str(data.get("criticality_tier", "")).lower(),
+            mtd_minutes=data.get("mtd_minutes"),
+            rpo_minutes=data.get("rpo_minutes"),
+            applicable_standards=data.get("applicable_standards", []),
+            raw=data,
+        )
+
+
+@dataclass
+class Gateway:
+    """Red's one door to the rest of the platform."""
+
+    exercise_run_id: str
+    mode: str = "integrated"  # "integrated" | "standalone"
+    base_url: str = DEFAULT_GRC_URL
+    fixture: Path = FIXTURE_PATH
+    allowlist: Allowlist | None = None
+    out_dir: Path = Path("out")  # where standalone findings are written
+
+    # --- API-02: correlation tags -------------------------------------
+    def headers(self, attack_stage: str) -> dict:
+        """Headers to attach to EVERY attack request so Blue/GRC can correlate.
+
+        These tags are for exercise correlation only and MUST be stripped
+        before any ML feature extraction (SRS DEP-02).
+        """
+        return {
+            "X-Exercise-Run-ID": self.exercise_run_id,
+            "X-Attack-Stage": attack_stage,
+        }
+
+    # --- API-01: consume asset profiles -------------------------------
+    def get_profiles(self) -> list[AssetProfile]:
+        if self.mode == "standalone":
+            data = json.loads(Path(self.fixture).read_text(encoding="utf-8"))
+        else:
+            data = self._get("/api/v1/assets/profile")
+        if isinstance(data, dict):
+            data = data.get("assets", [data])
+        return [AssetProfile.from_dict(item) for item in data]
+
+    def prioritized_targets(self, in_scope_only: bool = True) -> list[AssetProfile]:
+        """Targets ranked most-critical first (M02-01).
+
+        With an allowlist set and ``in_scope_only``, drops any asset whose
+        address is not inside Red's allowlist (M04-01) — Red never plans to
+        touch an out-of-scope target.
+        """
+        profiles = self.get_profiles()
+        if self.allowlist and in_scope_only:
+            profiles = [p for p in profiles if self.allowlist.is_allowed(p.ip_or_url)]
+        return sorted(profiles, key=lambda p: _CRITICALITY_RANK.get(p.criticality_tier, 99))
+
+    # --- API-03: publish a verified finding ---------------------------
+    def publish_finding(self, finding: Finding) -> dict:
+        # M04-03 anti-hallucination gate: never publish what isn't verified.
+        if finding.exploit_status != "verified":
+            raise GatewayError(
+                f"refusing to publish finding {finding.finding_id}: exploit_status "
+                f"is {finding.exploit_status!r}, not 'verified'"
+            )
+        payload = finding.to_dict()
+        payload.setdefault("exercise_run_id", self.exercise_run_id)
+        payload.setdefault("provenance", "verified")
+
+        if self.mode == "standalone":
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            path = self.out_dir / f"{finding.finding_id}.json"
+            path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            return {"mode": "standalone", "written": str(path)}
+        return self._post("/api/v1/findings", payload)
+
+    # --- low-level HTTP (stdlib only) ---------------------------------
+    def _get(self, path: str) -> object:
+        return self._send(urllib.request.Request(self.base_url + path, method="GET"))
+
+    def _post(self, path: str, body: dict) -> object:
+        req = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        return self._send(req)
+
+    def _send(self, req: urllib.request.Request) -> object:
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")
+            raise GatewayError(f"GRC {exc.code} on {req.full_url}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise GatewayError(
+                f"cannot reach GRC at {self.base_url} ({exc.reason}); "
+                "start GRC or use mode='standalone'"
+            ) from exc
+        return json.loads(raw) if raw else {}
+
+
+def _demo() -> None:
+    gw = Gateway(exercise_run_id="run-0001", mode="standalone")
+    print(f"run: {gw.exercise_run_id}   mode: {gw.mode}")
+    print("headers:", gw.headers("recon"))
+    print("targets (most critical first):")
+    for p in gw.prioritized_targets(in_scope_only=False):
+        print(f"  {p.criticality_tier:8} {p.asset_id:7} {p.ip_or_url}")
+
+
+if __name__ == "__main__":
+    _demo()

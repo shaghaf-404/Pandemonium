@@ -1,0 +1,6 @@
+[
+  { "asset_id": "DC-01",  "hostname": "dc-01.lab",  "ip_or_url": "10.10.30.10",              "zone": "servers", "criticality_tier": "critical", "data_classes": ["credentials"],  "rto_minutes": 60,  "wrt_minutes": 30,  "rpo_minutes": 15, "mtd_minutes": 120, "applicable_standards": ["ISO27001:2022", "PDPL"], "owner": "IT" },
+  { "asset_id": "APP-01", "hostname": "app-01.lab", "ip_or_url": "http://10.10.30.20",       "zone": "servers", "criticality_tier": "high",     "data_classes": ["pii"],          "rto_minutes": 120, "wrt_minutes": 60,  "rpo_minutes": 30, "mtd_minutes": 240, "applicable_standards": ["PCI-DSS", "PDPL"],       "owner": "AppTeam" },
+  { "asset_id": "WEB-01", "hostname": "web-01.lab", "ip_or_url": "http://172.16.10.10:3000", "zone": "dmz",     "criticality_tier": "high",     "data_classes": ["pii"],          "rto_minutes": 120, "wrt_minutes": 60,  "rpo_minutes": 30, "mtd_minutes": 240, "applicable_standards": ["ISO27001:2022"],         "owner": "Web" },
+  { "asset_id": "AI-01",  "hostname": "ai-01.lab",  "ip_or_url": "http://172.16.10.20",      "zone": "dmz",     "criticality_tier": "medium",   "data_classes": ["model_prompts"],"rto_minutes": 240, "wrt_minutes": 120, "rpo_minutes": 60, "mtd_minutes": 480, "applicable_standards": ["ISO42001"],              "owner": "AI" }
+]
