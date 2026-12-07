@@ -10,6 +10,7 @@ from .exceptions import PandemoniumRedError, TargetNotAllowedError
 from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor, ToolResult
 from .findings import ChainStep, Finding, new_id
 from .gateway import AssetProfile, Gateway, GatewayError
+from .orchestrator import Campaign, RoundResult
 from .verify import OpenServiceVerifier, Verifier, VerifierRegistry, default_registry
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "Gateway",
     "AssetProfile",
     "GatewayError",
+    "Campaign",
+    "RoundResult",
     "Verifier",
     "VerifierRegistry",
     "OpenServiceVerifier",
