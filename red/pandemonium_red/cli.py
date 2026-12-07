@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, banner
+from .allowlist import Allowlist
 from .config import load_allowlist
 from .exceptions import TargetNotAllowedError
 from .executor import Executor, HexStrikeExecutor, ToolResult
@@ -32,6 +33,26 @@ from .planner import LLMPlanner, build_planner
 DEFAULT_ALLOWLIST = Path(__file__).resolve().parent.parent / "config" / "allowlist.example.yaml"
 DEFAULT_HEXSTRIKE = "http://127.0.0.1:8888"
 DEFAULT_OLLAMA = "http://127.0.0.1:11434"
+
+# Built-in lab allowlist, used when no allowlist file is present (e.g. after a
+# plain `pip install`), so `pandemo` works with zero extra files.
+DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
+DEFAULT_LAB_HOSTS = ["web-01.lab", "app-01.lab"]
+
+
+def _resolve_allowlist(path):
+    """Load the allowlist file, or fall back to built-in lab defaults.
+
+    A real file (the shipped example, or one the user passes) always wins. The
+    fallback only kicks in when the default file is missing — the case for a
+    plain pip install where the example file isn't on disk.
+    """
+    path = Path(path)
+    if path.exists():
+        return load_allowlist(path)
+    if path == DEFAULT_ALLOWLIST:
+        return Allowlist.from_entries(DEFAULT_LAB_NETWORKS, hostnames=DEFAULT_LAB_HOSTS, resolve=False)
+    raise FileNotFoundError(f"allowlist file not found: {path}")
 
 
 def _color(text: str, code: str) -> str:
@@ -186,7 +207,7 @@ def _show_allowlist(allowlist) -> None:
 
 
 def _console(allowlist_path: Path) -> int:
-    allowlist = load_allowlist(allowlist_path)
+    allowlist = _resolve_allowlist(allowlist_path)
     settings = _default_settings()
     print(banner.render(version=__version__, allowlist=str(allowlist_path)))
     print(f"  type {chr(39)}help{chr(39)} for commands, {chr(39)}demo{chr(39)} to see it run, {chr(39)}exit{chr(39)} to quit\n")
@@ -274,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pandemo {__version__}")
         return 0
 
-    allowlist = load_allowlist(args.allowlist)
+    allowlist = _resolve_allowlist(args.allowlist)
 
     if args.command == "check":
         return 0 if _check(allowlist, args.target) else 1
