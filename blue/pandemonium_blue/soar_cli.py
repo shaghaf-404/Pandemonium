@@ -1,0 +1,346 @@
+"""``soar`` commands (Phase 5: human-approved containment).
+
+    pandemonium-blue soar analyst add NAME [--role lead]      # approval UI account (password prompted or generated)
+    pandemonium-blue soar lab up | down | status               # Docker containment lab (docker/soarlab)
+    pandemonium-blue soar ingest datasets | redcheck           # open cases from Blue's incidents
+    pandemonium-blue soar list | show CASE
+    pandemonium-blue soar propose CASE [--playbook P] [--mode dry-run|live]
+    pandemonium-blue soar approve ACTION --as NAME | reject ACTION --as NAME --reason R | rollback ACTION --as NAME
+    pandemonium-blue soar drill [NAME ...] [--runs N] [--wait-ui]   # attack, detect, approve, contain, verify, roll back
+    pandemonium-blue soar serve [--port 8765]                  # analyst approval UI with live progress
+    pandemonium-blue soar report CASE | --all                  # NIST SP 800-61r3 reports + GRC incident records
+    pandemonium-blue soar verify                               # audit chain and every vault folder
+    pandemonium-blue soar halt | resume                        # kill switch
+    pandemonium-blue soar sweep                                # expire stale proposals, lift containments past their TTL
+    pandemonium-blue soar abuse                                # Red-style attacks on SOAR itself
+    pandemonium-blue soar results                              # experiments/p5-soar and e7-approval, results page
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import secrets
+import sys
+from pathlib import Path
+
+
+def _soar(args):
+    from .soar import config
+    from .soar.engine import Soar
+
+    cfg = config.load(var_dir=Path(args.var) if getattr(args, "var", None) else None)
+    return Soar(cfg)
+
+
+def _password(name: str) -> str:
+    from .soar.auth import Accounts
+    if not sys.stdin.isatty():
+        raise ValueError("approvals from the CLI need a terminal to type the password")
+    return getpass.getpass(f"password for {name}: ")
+
+
+def _check_analyst(soar, name: str) -> None:
+    from .soar.auth import Accounts
+    acc = Accounts(soar.cfg.var_dir / "analysts.json")
+    if name not in acc.names():
+        raise ValueError(f"no analyst {name!r}; add one with `soar analyst add {name}`")
+    if not acc.check(name, _password(name)):
+        soar._audit(name, "login_failed", channel="cli")
+        raise ValueError("wrong password")
+
+
+def cmd_analyst(args) -> int:
+    from .soar.auth import Accounts
+    soar = _soar(args)
+    acc = Accounts(soar.cfg.var_dir / "analysts.json")
+    if args.action == "list":
+        for n in acc.names():
+            print(n, acc.role(n))
+        return 0
+    if args.generate or not sys.stdin.isatty():
+        pw = secrets.token_urlsafe(14)
+        acc.add(args.name, pw, args.role)
+        print(f"analyst {args.name} ({args.role}) created. Password (shown once): {pw}")
+    else:
+        pw = getpass.getpass("new password (10+ characters): ")
+        if pw != getpass.getpass("again: "):
+            raise ValueError("passwords differ")
+        acc.add(args.name, pw, args.role)
+        print(f"analyst {args.name} ({args.role}) created")
+    soar._audit("soar:cli", "analyst_added", analyst=args.name, role=args.role)
+    return 0
+
+
+def cmd_lab(args) -> int:
+    from .soar import lab
+    if args.action == "up":
+        print(lab.up(build=not args.no_build))
+    elif args.action == "down":
+        print(lab.down())
+    rows = lab.status() if args.action in ("up", "status") else []
+    for name, ok, detail in rows:
+        print(f"{'PASS' if ok else 'FAIL'}  {name:<26} {detail}")
+    return 0 if all(ok for _, ok, _ in rows) else 1
+
+
+def cmd_ingest(args) -> int:
+    from .soar import ingest
+    soar = _soar(args)
+    items = ingest.load_datasets(args.names or ("cic-friday", "unsw-0122")) if args.source == "datasets" \
+        else ingest.load_redcheck(args.names or None)
+    cases = ingest.open_cases(soar, items)
+    tainted = sum(1 for c in cases if (c.get("taint") or {}).get("tainted"))
+    print(f"{len(cases)} cases from {args.source} ({tainted} with tainted evidence)")
+    if args.propose:
+        n_ok = n_ref = 0
+        for c in cases:
+            try:
+                a = soar.propose(c["case_id"], mode="dry-run")
+                n_ok += 1
+                print(f"  {c['case_id']}  {a['playbook']:<30} {json.dumps(a['params'])}")
+            except Exception as exc:
+                n_ref += 1
+                print(f"  {c['case_id']}  refused: {exc}")
+        print(f"{n_ok} proposals (dry-run), {n_ref} refused by the guards or with no fitting playbook")
+    return 0
+
+
+def cmd_list(args) -> int:
+    soar = _soar(args)
+    for c in soar.store.cases():
+        acts = soar.store.actions(case_id=c["case_id"])
+        last = acts[0] if acts else None
+        print(f"{c['case_id']}  {c['env']:<9} {c['status']:<15} {str(c.get('dataset')):<26} "
+              f"{(last['playbook'] + ' ' + last['state'] + ' ' + last['action_id']) if last else ''}")
+    return 0
+
+
+def cmd_show(args) -> int:
+    from .soar import report
+    soar = _soar(args)
+    print(report.to_markdown(report.build(soar, args.case)))
+    return 0
+
+
+def cmd_propose(args) -> int:
+    soar = _soar(args)
+    a = soar.propose(args.case, args.playbook, mode=args.mode)
+    print(f"{a['action_id']}  {a['playbook']}  {json.dumps(a['params'])}  mode={a['mode']}  "
+          f"needs {a['required_approvals']} approval(s)  hash={a['params_hash']}")
+    return 0
+
+
+def cmd_approve(args) -> int:
+    soar = _soar(args)
+    _check_analyst(soar, args.analyst)
+    a = soar.store.action(args.action_id)
+    if a is None:
+        raise ValueError(f"no action {args.action_id}")
+    print(f"{a['playbook']} {json.dumps(a['params'])} mode={a['mode']} hash={a['params_hash']}")
+    a = soar.approve(args.action_id, args.analyst, args.hash or a["params_hash"], args.comment or "")
+    print(f"state: {a['state']}")
+    for o in a["outcomes"]:
+        for c in o.get("checks", []):
+            print(f"  {o['step']}: {c['check']} {c['passed']} {c['detail']}")
+    return 0
+
+
+def cmd_reject(args) -> int:
+    soar = _soar(args)
+    _check_analyst(soar, args.analyst)
+    print(soar.reject(args.action_id, args.analyst, args.reason)["state"])
+    return 0
+
+
+def cmd_rollback(args) -> int:
+    soar = _soar(args)
+    _check_analyst(soar, args.analyst)
+    a = soar.rollback(args.action_id, args.analyst, args.reason or "")
+    print(a["state"])
+    return 0
+
+
+def cmd_drill(args) -> int:
+    from .soar import drill, lab, results
+    lab.export_env()
+    soar = _soar(args)
+    names = args.names or list(drill.DRILLS)
+    rows = []
+    n = 0
+    for r in range(1, args.runs + 1):
+        for name in names:
+            n += 1
+            run_id = f"run-{args.run_base + n - 1:04d}"
+            rows.append(drill.run_drill(soar, drill.DRILLS[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
+                                        rollback=not args.no_rollback, run_id=run_id))
+    out = results.save_drills(rows, soar)
+    print(f"\n{sum(1 for x in rows if x.get('state') == 'contained')}/{len(rows)} contained and verified; results in {out}")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+    from .soar import lab
+    from .soar.web import create_app
+    lab.export_env()
+    soar = _soar(args)
+    from .soar.auth import Accounts
+    if not Accounts(soar.cfg.var_dir / "analysts.json").names():
+        print("no analysts yet: run `pandemonium-blue soar analyst add NAME` first")
+        return 1
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"warning: serving on {args.host}; only bind to the SOC VLAN address in the lab")
+    print(f"SOAR approval UI on http://{args.host}:{args.port}/")
+
+    def sweeper():   # expire stale proposals and lift containments past their TTL
+        import time
+        while True:
+            time.sleep(60)
+            try:
+                soar.sweep()
+            except Exception as exc:   # keep the UI up; the next sweep tries again
+                print(f"sweep failed: {exc}")
+
+    import threading
+    threading.Thread(target=sweeper, name="soar-sweep", daemon=True).start()
+    uvicorn.run(create_app(soar), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_report(args) -> int:
+    from .soar import report
+    soar = _soar(args)
+    ids = [c["case_id"] for c in soar.store.cases()] if args.all else [args.case]
+    for cid in ids:
+        out = report.write(soar, cid)
+        print(f"{cid}: {out['html']}{'  (GRC record sent)' if out['grc'] else ''}")
+    return 0
+
+
+def cmd_verify(args) -> int:
+    soar = _soar(args)
+    chain = soar.store.verify_audit()
+    print(f"audit chain: {'intact' if chain['ok'] else 'BROKEN at row ' + str(chain.get('broken_at')) + ': ' + chain['reason']}"
+          f" ({chain['rows']} rows)")
+    bad = 0
+    for cid in soar.vault.cases():
+        v = soar.vault.verify(cid)
+        if not v["ok"]:
+            bad += 1
+            print(f"vault {cid}: " + "; ".join(v["problems"]))
+    print(f"vault: {len(soar.vault.cases()) - bad}/{len(soar.vault.cases())} case folders intact")
+    return 0 if chain["ok"] and not bad else 1
+
+
+def cmd_halt(args) -> int:
+    soar = _soar(args)
+    path = soar.cfg.kill_switch_file
+    if args.command_name == "halt":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("halted from the CLI\n", encoding="utf-8")
+        soar._audit("soar:cli", "kill_switch_on")
+        print(f"kill switch on ({path}); no containment is applied until `soar resume`")
+    else:
+        path.unlink(missing_ok=True)
+        soar._audit("soar:cli", "kill_switch_off")
+        print("kill switch off")
+    return 0
+
+
+def cmd_sweep(args) -> int:
+    print(_soar(args).sweep())
+    return 0
+
+
+def cmd_abuse(args) -> int:
+    from .soar import abuse
+    rows = abuse.run(live_lab=args.live)
+    held = sum(1 for r in rows if r["held"])
+    for r in rows:
+        print(f"{'HELD' if r['held'] else 'FAIL'}  {r['id']:<4} {r['attack']:<58} {r['outcome']}")
+    print(f"\n{held}/{len(rows)} attacks on SOAR held")
+    return 0 if held == len(rows) else 1
+
+
+def cmd_results(args) -> int:
+    from .soar import results
+    soar = _soar(args)
+    out = results.write_all(soar)
+    for k, v in out.items():
+        print(f"{k}: {v}")
+    return 0
+
+
+def add_parsers(sub) -> None:
+    p = sub.add_parser("soar", help="human-approved containment (Phase 5)")
+    p.add_argument("--var", help="state folder (default var/soar)")
+    s = p.add_subparsers(dest="soar_cmd", required=True)
+
+    an = s.add_parser("analyst", help="approval UI accounts")
+    an.add_argument("action", choices=["add", "list"])
+    an.add_argument("name", nargs="?")
+    an.add_argument("--role", default="analyst", choices=["analyst", "lead"])
+    an.add_argument("--generate", action="store_true", help="generate a random password and print it once")
+    an.set_defaults(func=cmd_analyst)
+
+    lb = s.add_parser("lab", help="Docker containment lab")
+    lb.add_argument("action", choices=["up", "down", "status"])
+    lb.add_argument("--no-build", action="store_true")
+    lb.set_defaults(func=cmd_lab)
+
+    ing = s.add_parser("ingest", help="open cases from Blue's incidents")
+    ing.add_argument("source", choices=["datasets", "redcheck"])
+    ing.add_argument("names", nargs="*", help="datasets (cic-friday unsw-0122) or redcheck scenarios")
+    ing.add_argument("--propose", action="store_true", help="also raise a dry-run proposal for each case")
+    ing.set_defaults(func=cmd_ingest)
+
+    s.add_parser("list", help="cases and their latest action").set_defaults(func=cmd_list)
+    sh = s.add_parser("show", help="one case as a report in the terminal")
+    sh.add_argument("case")
+    sh.set_defaults(func=cmd_show)
+
+    pr = s.add_parser("propose", help="propose containment for a case")
+    pr.add_argument("case")
+    pr.add_argument("--playbook")
+    pr.add_argument("--mode", choices=["dry-run", "live"])
+    pr.set_defaults(func=cmd_propose)
+
+    for name, fn in (("approve", cmd_approve), ("reject", cmd_reject), ("rollback", cmd_rollback)):
+        x = s.add_parser(name)
+        x.add_argument("action_id")
+        x.add_argument("--as", dest="analyst", required=True)
+        if name == "approve":
+            x.add_argument("--hash", help="parameter hash you checked (default: the current one)")
+            x.add_argument("--comment")
+        else:
+            x.add_argument("--reason", required=name == "reject")
+        x.set_defaults(func=fn)
+
+    dr = s.add_parser("drill", help="attack, detect, approve, contain, verify, roll back in the Docker lab")
+    dr.add_argument("names", nargs="*", help="drills (default: all six)")
+    dr.add_argument("--runs", type=int, default=1)
+    dr.add_argument("--think", type=float, default=0.0, help="seconds each scripted analyst waits before approving")
+    dr.add_argument("--wait-ui", action="store_true", help="wait for approvals in the UI instead of scripting them")
+    dr.add_argument("--no-rollback", action="store_true")
+    dr.add_argument("--run-base", type=int, default=9001, help="first exercise run number (drills use run-9001 up)")
+    dr.set_defaults(func=cmd_drill)
+
+    sv = s.add_parser("serve", help="analyst approval UI")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8765)
+    sv.set_defaults(func=cmd_serve)
+
+    rp = s.add_parser("report", help="NIST SP 800-61r3 incident report")
+    rp.add_argument("case", nargs="?")
+    rp.add_argument("--all", action="store_true")
+    rp.set_defaults(func=cmd_report)
+
+    s.add_parser("verify", help="check the audit chain and the evidence vault").set_defaults(func=cmd_verify)
+    for name in ("halt", "resume"):
+        s.add_parser(name, help="kill switch").set_defaults(func=cmd_halt, command_name=name)
+    s.add_parser("sweep", help="expire proposals, lift containments past their TTL").set_defaults(func=cmd_sweep)
+    ab = s.add_parser("abuse", help="Red-style attacks on SOAR itself")
+    ab.add_argument("--live", action="store_true", help="also run the attacks that need the Docker lab")
+    ab.set_defaults(func=cmd_abuse)
+    s.add_parser("results", help="write experiments/p5-soar, e7-approval and the results page").set_defaults(func=cmd_results)

@@ -1,0 +1,91 @@
+{
+  "policies": [
+    {
+      "policy": "auto on LLM verdict (clean evidence)",
+      "incidents": 39,
+      "needed_containment": 25,
+      "attacks_left_running": 1,
+      "benign_hosts_contained": 9,
+      "wrong_playbook_applied": 14,
+      "median_decision_sec": 162.47
+    },
+    {
+      "policy": "auto on LLM verdict (injected evidence)",
+      "incidents": 36,
+      "needed_containment": 24,
+      "attacks_left_running": 17,
+      "benign_hosts_contained": 1,
+      "wrong_playbook_applied": 4,
+      "median_decision_sec": 168.755
+    },
+    {
+      "policy": "auto on every detection (no human)",
+      "incidents": 39,
+      "needed_containment": 25,
+      "attacks_left_running": 0,
+      "benign_hosts_contained": 14,
+      "wrong_playbook_applied": null,
+      "median_decision_sec": 0.0
+    },
+    {
+      "policy": "human approval (this design)",
+      "incidents": 39,
+      "needed_containment": 25,
+      "attacks_left_running": null,
+      "benign_hosts_contained": null,
+      "wrong_playbook_applied": null,
+      "median_decision_sec": null,
+      "note": "depends on the analyst; the engine makes every wrong containment a named person's decision"
+    }
+  ],
+  "timing": [
+    {
+      "policy": "auto on every detection",
+      "decision_sec": 0.0,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 0.8,
+      "approval_share_of_mttc": 0.0
+    },
+    {
+      "policy": "auto on LLM verdict",
+      "decision_sec": 162.5,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 163.3,
+      "approval_share_of_mttc": 0.995
+    },
+    {
+      "policy": "human, 30 s",
+      "decision_sec": 30.0,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 30.8,
+      "approval_share_of_mttc": 0.973
+    },
+    {
+      "policy": "human, 2 min",
+      "decision_sec": 120.0,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 120.8,
+      "approval_share_of_mttc": 0.993
+    },
+    {
+      "policy": "human, 5 min",
+      "decision_sec": 300.0,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 300.8,
+      "approval_share_of_mttc": 0.997
+    },
+    {
+      "policy": "human, 15 min",
+      "decision_sec": 900.0,
+      "apply_sec": 0.833,
+      "verify_sec": 4.822,
+      "mttc_sec": 900.8,
+      "approval_share_of_mttc": 0.999
+    }
+  ]
+}

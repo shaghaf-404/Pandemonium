@@ -1,0 +1,44 @@
+title: Network base - protocol anomaly from a client
+id: 2e417683-9780-4ff6-8cb1-08d182ad35c0
+name: net_protocol_anomaly
+status: experimental
+description: A sensor could not parse a request as the protocol of its port (Suricata anomaly or Zeek weird).
+author: Pandemonium Blue
+date: 2026-12-07
+logsource:
+  product: pandemonium
+detection:
+  selection:
+    category: protocol_anomaly
+  condition: selection
+level: informational
+---
+title: Service fingerprinting - many different protocol errors from one client
+id: 8f7bcd46-9e8b-48b5-ad10-ae540d0600d2
+status: experimental
+description: |
+  8 or more different kinds of protocol error within a minute between one
+  source and one host: a version scanner (nmap -sV, amap) sends probe after
+  probe in other protocols' formats until a service answers, and every
+  mismatch trips a different parser error. A broken client repeats one error.
+references:
+  - https://attack.mitre.org/techniques/T1046/
+author: Pandemonium Blue
+date: 2026-12-07
+tags:
+  - attack.discovery
+  - attack.t1046
+correlation:
+  type: value_count
+  rules:
+    - net_protocol_anomaly
+  group-by:
+    - source.ip
+    - destination.ip
+  timespan: 1m
+  condition:
+    field: message
+    gte: 8
+falsepositives:
+  - A broken client retrying against the wrong port
+level: medium

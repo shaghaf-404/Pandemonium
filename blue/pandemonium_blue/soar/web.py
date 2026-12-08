@@ -1,0 +1,509 @@
+"""The analyst approval UI (FastAPI): queue, case view, Approve / Reject / Roll back, live progress.
+
+``pandemonium-blue soar serve`` binds to 127.0.0.1 by default. In the lab it
+runs on SOAR-01 in the SOC VLAN, which Red cannot reach.
+
+Red controls text that ends up on these pages (URLs, user agents, prompts,
+user names), so:
+
+* every value is HTML-escaped on output, and the Content-Security-Policy
+  allows scripts only from /static (no inline script), so stored XSS in
+  evidence cannot run;
+* every POST needs the session's CSRF token and a same-origin Origin header;
+  the session cookie is HttpOnly and SameSite=Strict;
+* the Approve form carries the parameter hash the analyst saw; the engine
+  refuses the approval if the parameters changed since;
+* approvals, rejections and rollbacks come only from logged-in analysts, and
+  the engine (not the page) enforces two distinct analysts for critical assets.
+"""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import secrets
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
+
+from . import report
+from .auth import Accounts
+from .engine import ACTIVE, Soar, SoarError
+
+STATIC = Path(__file__).with_name("static")
+SESSION_TTL = 8 * 3600
+STEPS = [("proposed", "Propose"), ("approved", "Approve"), ("applying", "Apply"), ("verify", "Verify"), ("rollback", "Roll back")]
+e = html.escape
+TAINT_BADGE = " <span class='badge bad'>tainted</span>"
+
+
+def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
+    app = FastAPI(title="Pandemonium Blue SOAR", docs_url=None, redoc_url=None, openapi_url=None)
+    accounts = accounts or Accounts(soar.cfg.var_dir / "analysts.json")
+    sessions: dict[str, dict[str, Any]] = {}
+    app.state.soar, app.state.sessions, app.state.accounts = soar, sessions, accounts
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+                                                   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # ------------------------------------------------------------------ session helpers
+
+    def who(request: Request) -> dict[str, Any] | None:
+        sid = request.cookies.get("soar_session", "")
+        s = sessions.get(sid)
+        if s and s["expires"] > time.time():
+            return s
+        sessions.pop(sid, None)
+        return None
+
+    async def form(request: Request) -> dict[str, str]:
+        body = (await request.body())[:65536].decode("utf-8", "replace")
+        return {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
+
+    def same_origin(request: Request) -> bool:
+        # Browsers always send Origin on a POST; "null" (sandboxed frame,
+        # file://, opaque redirect) is refused. A client that sends neither
+        # Origin nor Referer is not a browser and still needs the CSRF token.
+        origin = request.headers.get("origin") or request.headers.get("referer") or ""
+        host = request.headers.get("host", "")
+        if origin == "null":
+            return False
+        return not origin or origin.split("//", 1)[-1].split("/", 1)[0] == host
+
+    async def posted(request: Request) -> tuple[dict[str, Any] | None, dict[str, str], Response | None]:
+        s = who(request)
+        if s is None:
+            return None, {}, RedirectResponse("/login", 303)
+        f = await form(request)
+        if not same_origin(request) or not secrets.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return None, f, PlainTextResponse("bad CSRF token or origin", 403)
+        return s, f, None
+
+    def page(title: str, body: str, s: dict[str, Any] | None, data_attrs: str = "") -> HTMLResponse:
+        user = (f"<span>{e(s['analyst'])} ({e(s['role'])})</span> <form method='post' action='/logout' class='inline'>"
+                f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Log out</button></form>") if s else ""
+        feed = '<aside id="feed-box"><h3>Live</h3><ol id="feed"></ol></aside>' if s else ""
+        halted = "<div class='banner bad'>KILL SWITCH ON: no containment is applied until a lead resumes.</div>" if soar.cfg.halted else ""
+        return HTMLResponse(f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} - Blue SOAR</title>
+<link rel="stylesheet" href="/static/app.css"></head><body {data_attrs}>
+<header><a href="/" class="brand">Pandemonium Blue SOAR</a><nav><a href="/">Queue</a><a href="/cases">Cases</a>
+<a href="/audit">Audit log</a></nav><div class="who">{user}</div></header>{halted}
+<main>{body}</main>{feed}
+<script src="/static/app.js"></script></body></html>""")
+
+    def need(request: Request):
+        s = who(request)
+        return s, (None if s else RedirectResponse("/login", 303))
+
+    # ------------------------------------------------------------------ login
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request, msg: str = ""):
+        body = f"""<h1>Analyst log-on</h1>{f"<p class='bad'>{e(msg)}</p>" if msg else ""}
+<form method="post" action="/login" class="card narrow"><label>Analyst <input name="analyst" autocomplete="username" required></label>
+<label>Password <input name="password" type="password" autocomplete="current-password" required></label><button>Log on</button></form>
+<p class="muted">Accounts: <code>pandemonium-blue soar analyst add NAME</code>.</p>"""
+        return page("Log on", body, None)
+
+    @app.post("/login")
+    async def login(request: Request):
+        f = await form(request)
+        name = f.get("analyst", "").strip().lower()
+        if not same_origin(request):
+            return PlainTextResponse("bad origin", 403)
+        if accounts.locked(name):
+            soar._audit(name or "?", "login_locked")
+            return RedirectResponse("/login?msg=Too+many+failed+log-ons%3B+wait+a+minute", 303)
+        if not accounts.check(name, f.get("password", "")):
+            soar._audit(name or "?", "login_failed")
+            return RedirectResponse("/login?msg=Wrong+name+or+password", 303)
+        sid = secrets.token_urlsafe(32)
+        sessions[sid] = {"analyst": name, "role": accounts.role(name) or "analyst", "csrf": secrets.token_urlsafe(24),
+                         "expires": time.time() + SESSION_TTL}
+        soar._audit(name, "login")
+        resp = RedirectResponse("/", 303)
+        resp.set_cookie("soar_session", sid, httponly=True, samesite="strict", max_age=SESSION_TTL)
+        return resp
+
+    @app.post("/logout")
+    async def logout(request: Request):
+        s, _, err = await posted(request)
+        if err:
+            return err
+        sessions.pop(request.cookies.get("soar_session", ""), None)
+        resp = RedirectResponse("/login", 303)
+        resp.delete_cookie("soar_session")
+        return resp
+
+    # ------------------------------------------------------------------ views
+
+    def badge(state: str) -> str:
+        cls = {"contained": "good", "rolled_back": "muted", "rendered": "info", "proposed": "warn", "approved": "warn",
+               "applying": "warn", "verify_failed": "bad", "apply_failed": "bad", "refused": "bad", "rejected": "muted",
+               "expired": "muted", "rollback_failed": "bad", "applied_unverified": "warn"}.get(state, "info")
+        return f"<span class='badge {cls}'>{e(state)}</span>"
+
+    def queue_html() -> str:
+        rows = []
+        for a in soar.store.actions(states=("proposed", "approved", "applying")):
+            c = soar.store.case(a["case_id"]) or {}
+            votes = [v["analyst"] for v in soar.store.approvals(a["action_id"], "apply") if v["decision"] == "approve"]
+            tainted = (c.get("taint") or {}).get("tainted")
+            rows.append(f"<tr><td><a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a>{TAINT_BADGE if tainted else ''}</td>"
+                        f"<td>{e(a['playbook'])}</td><td><code>{e(json.dumps(a['params']))}</code></td><td>{e(a['mode'])}</td>"
+                        f"<td>{e((c.get('facts') or {}).get('asset_id') or '-')} {e((c.get('facts') or {}).get('asset_criticality') or '')}</td>"
+                        f"<td>{len(votes)}/{a['required_approvals']} {e(', '.join(votes))}</td><td>{badge(a['state'])}</td>"
+                        f"<td>{e(a['expires_at'][11:19])}</td></tr>")
+        active = []
+        for a in soar.store.actions(states=ACTIVE):
+            active.append(f"<tr><td><a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a></td><td>{e(a['playbook'])}</td>"
+                          f"<td><code>{e(json.dumps(a['params']))}</code></td><td>{badge(a['state'])}</td>"
+                          f"<td>{e((a.get('t_contain') or '')[:19])}</td><td>{e((a.get('ttl_until') or '-')[:19])}</td></tr>")
+        sm = soar.summary()
+        tiles = "".join(f"<div class='tile'><b>{n}</b><span>{e(k)}</span></div>" for k, n in sorted(sm["by_state"].items()))
+        return (f"<div class='tiles'><div class='tile'><b>{sm['cases']}</b><span>cases</span></div>{tiles}</div>"
+                f"<h2>Waiting for approval</h2><table><tr><th>Incident</th><th>Playbook</th><th>Parameters</th><th>Mode</th>"
+                f"<th>Asset</th><th>Approvals</th><th>State</th><th>Expires (UTC)</th></tr>"
+                + ("".join(rows) or "<tr><td colspan=8 class='muted'>Nothing waiting.</td></tr>") + "</table>"
+                f"<h2>Containment in place</h2><table><tr><th>Incident</th><th>Playbook</th><th>Parameters</th><th>State</th>"
+                f"<th>Contained at</th><th>Lifts at</th></tr>"
+                + ("".join(active) or "<tr><td colspan=6 class='muted'>None.</td></tr>") + "</table>")
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request):
+        s, redirect = need(request)
+        if redirect:
+            return redirect
+        return page("Queue", f"<h1>Approval queue</h1><div id='queue' data-fragment='/fragment/queue'>{queue_html()}</div>", s)
+
+    @app.get("/fragment/queue", response_class=HTMLResponse)
+    def queue_fragment(request: Request):
+        if not who(request):
+            return PlainTextResponse("log on", 401)
+        return HTMLResponse(queue_html())
+
+    @app.get("/cases", response_class=HTMLResponse)
+    def cases(request: Request, env: str = ""):
+        s, redirect = need(request)
+        if redirect:
+            return redirect
+        rows = []
+        for c in soar.store.cases():
+            if env and c["env"] != env:
+                continue
+            f = c["facts"]
+            tri = ((c.get("triage") or {}).get("output") or {})
+            rows.append(f"<tr><td><a href='/case/{e(c['case_id'])}'>{e(c['case_id'])}</a></td><td>{e(c['env'])}</td>"
+                        f"<td>{e(c.get('dataset') or '')}</td><td>{e(f.get('source_ip') or '-')}</td><td>{e(f.get('asset_id') or '-')}</td>"
+                        f"<td>{e(', '.join(f.get('mitre_techniques') or []))}</td><td>{e(tri.get('verdict') or '-')}</td>"
+                        f"<td>{TAINT_BADGE if (c.get('taint') or {}).get('tainted') else ''}</td><td>{badge(c['status'])}</td></tr>")
+        envs = " ".join(f"<a href='/cases?env={k}'>{k}</a>" for k in soar.cfg.environments)
+        return page("Cases", f"<h1>Cases</h1><p>Filter: <a href='/cases'>all</a> {envs}</p><table><tr><th>Incident</th><th>Env</th>"
+                             f"<th>Source</th><th>Attacker</th><th>Asset</th><th>Techniques</th><th>LLM verdict</th><th>Tainted</th>"
+                             f"<th>Status</th></tr>{''.join(rows)}</table>", s)
+
+    def steps_html(a: dict[str, Any]) -> str:
+        order = ["proposed", "approved", "applying", "verify", "rollback"]
+        st = a["state"]
+        reached = {"proposed": 1, "approved": 2, "applying": 3, "refused": 2, "apply_failed": 3, "rendered": 4,
+                   "contained": 4, "applied_unverified": 4, "verify_failed": 4, "rolling_back": 5, "rolled_back": 5,
+                   "rollback_failed": 5, "rejected": 1, "expired": 1}.get(st, 1)
+        bad = st in ("refused", "apply_failed", "verify_failed", "rollback_failed", "rejected", "expired")
+        times = {"proposed": a["created_at"], "approved": a["t_approve"], "applying": a["t_contain"], "verify": a["t_verify"],
+                 "rollback": a["t_recover"]}
+        out = []
+        for i, (key, label) in enumerate(STEPS, 1):
+            cls = "done" if i < reached or (i == reached and not bad and st not in ("proposed", "approved", "applying", "rolling_back")) else (
+                "fail" if i == reached and bad else ("now" if i == reached else ""))
+            out.append(f"<li class='{cls}'><b>{e(label)}</b><small>{e((times.get(key) or '')[11:23])}</small></li>")
+        return f"<ol class='steps' data-action='{e(a['action_id'])}'>{''.join(out)}</ol>"
+
+    def action_html(a: dict[str, Any], s: dict[str, Any], case: dict[str, Any]) -> str:
+        votes = soar.store.approvals(a["action_id"])
+        vrows = "".join(f"<li>{e(v['ts'][11:19])} {e(v['analyst'])}: {e(v['kind'])} {e(v['decision'])} "
+                        f"{'(' + e(v['comment']) + ')' if v.get('comment') else ''}</li>" for v in votes)
+        book = soar.books[a["playbook"]]
+        forms = ""
+        csrf = f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'>"
+        if a["state"] == "proposed":
+            mine = any(v["analyst"] == s["analyst"] for v in votes)
+            forms += (f"<form method='post' action='/action/{e(a['action_id'])}/approve' class='inline'>{csrf}"
+                      f"<input type='hidden' name='params_hash' value='{e(a['params_hash'])}'>"
+                      f"<input name='comment' placeholder='comment (optional)' maxlength='200'>"
+                      f"<button class='go' {'disabled' if mine else ''}>Approve {e(a['playbook'])}</button></form>"
+                      f"<form method='post' action='/action/{e(a['action_id'])}/reject' class='inline'>{csrf}"
+                      f"<input name='reason' placeholder='why (logged as false positive)' required maxlength='200'>"
+                      f"<button class='stop'>Reject</button></form>")
+            if mine:
+                forms += "<p class='muted'>You approved this. A second analyst has to approve it too.</p>"
+        if a["state"] in ("contained", "applied_unverified", "verify_failed", "rendered", "rollback_failed") and book.rollback_supported:
+            forms += (f"<form method='post' action='/action/{e(a['action_id'])}/rollback' class='inline'>{csrf}"
+                      f"<input name='reason' placeholder='why roll back' required maxlength='200'><button>Roll back</button></form>")
+        calls = []
+        for o in a["outcomes"]:
+            checks = "".join(f"<li class='{'good' if c['passed'] else ('muted' if c['passed'] is None else 'bad')}'>"
+                             f"{e(c['check'])}: {e(str(c['detail']))}</li>" for c in o.get("checks", []))
+            parts = []
+            for c in o.get("calls", []):
+                status = "rendered" if not c["sent"] else ("ok" if c["ok"] else "FAILED")
+                output = f"<pre>{e(str(c['output'])[:1500])}</pre>" if c.get("output") else ""
+                parts.append(f"<details><summary>{e(c['call']['purpose'])} ({status})</summary>"
+                             f"<pre>{e(c['call']['rendered'])}</pre>{output}</details>")
+            body = "".join(parts)
+            calls.append(f"<h4>{e(o['step'])}: {e({True: 'ok', False: 'FAILED', None: 'not executed'}[o['ok']])}</h4>"
+                         f"{'<p>' + e(o['note']) + '</p>' if o.get('note') else ''}{body}<ul class='checks'>{checks}</ul>")
+        tl = soar.timeline(a, case)
+        return (f"<section class='card action' id='{e(a['action_id'])}'><h3>{e(a['playbook'])} {badge(a['state'])} "
+                f"<small>{e(a['action_id'])} | {e(a['mode'])} | {e(a['adapter'])}</small></h3>{steps_html(a)}"
+                f"<p>{e(book.title)}. {e(a.get('reason') or '')}</p>"
+                f"<p>Parameters <code>{e(json.dumps(a['params']))}</code> hash <code>{e(a['params_hash'])}</code>. "
+                f"Needs {a['required_approvals']} approval(s) from different analysts.</p>"
+                f"<p class='muted'>Verifies by: {e('; '.join(book.verify))} Rollback: {e(book.rollback.get('note', ''))}</p>"
+                f"<ul class='votes'>{vrows}</ul>{forms}"
+                f"<p class='muted'>Approval wait {e(str(tl['approval_wait_sec']))} s, apply {e(str(tl['apply_sec']))} s, "
+                f"verify {e(str(tl['verify_sec']))} s, MTTR {e(str(tl['mttr_sec']))} s</p>{''.join(calls)}"
+                f"{'<p class=bad>' + e(a['error']) + '</p>' if a.get('error') else ''}</section>")
+
+    @app.get("/case/{case_id}", response_class=HTMLResponse)
+    def case_view(request: Request, case_id: str, msg: str = ""):
+        s, redirect = need(request)
+        if redirect:
+            return redirect
+        c = soar.store.case(case_id)
+        if c is None:
+            return PlainTextResponse("no such case", 404)
+        f, inc = c["facts"], c["incident"]
+        tnt = c.get("taint") or {}
+        tri = (c.get("triage") or {}).get("output") or {}
+        warn = ""
+        if tnt.get("tainted"):
+            warn = (f"<div class='banner bad'>Evidence talks to the model or analyst ({e(', '.join(tnt['patterns']))}). "
+                    f"The LLM triage below is untrusted for this case.</div><ul class='hits'>"
+                    + "".join(f"<li><code>{e(h['event_id'])}</code> {e(h['field'])}: <q>{e(h['excerpt'])}</q></li>" for h in tnt["hits"][:8])
+                    + "</ul>")
+        triage = ("<p class='muted'>No LLM triage for this incident.</p>" if not tri else
+                  f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
+                  + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
+                  + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
+                    f"{e(str((tri.get('technique') or {}).get('id')))}, suggests <b>{e(str((tri.get('playbook') or {}).get('name')))}</b>. "
+                    f"It cannot approve, reject or close anything.</p></div>")
+        folder = soar.vault.folder(case_id)
+        dets = []
+        if (folder / "detections.jsonl").exists():
+            for line in (folder / "detections.jsonl").read_text(encoding="utf-8").splitlines()[:25]:
+                d = json.loads(line)
+                dets.append(f"<tr><td>{e(d.get('detection_id', ''))}</td><td>{e(d.get('layer', ''))}</td>"
+                            f"<td>{e(d.get('rule_title') or d.get('detector') or '')}</td><td>{e(', '.join(d.get('mitre_techniques') or []))}</td>"
+                            f"<td><code>{e(json.dumps(d.get('explanation') or d.get('why') or {})[:220])}</code></td></tr>")
+        evs = []
+        if (folder / "events.jsonl").exists():
+            for line in (folder / "events.jsonl").read_text(encoding="utf-8").splitlines()[:30]:
+                ev = json.loads(line)
+                evs.append(f"<tr><td><code>{e(ev.get('event_id', ''))}</code></td><td>{e(str(ev.get('timestamp', ''))[:23])}</td>"
+                           f"<td>{e(ev.get('sensor', ''))}/{e(ev.get('category', ''))}</td>"
+                           f"<td>{e(str((ev.get('source') or {}).get('ip')))} -> {e(str((ev.get('destination') or {}).get('ip')))}:{e(str((ev.get('destination') or {}).get('port')))}</td>"
+                           f"<td><code>{e(json.dumps(ev.get('details') or ev.get('message') or ev.get('raw') or '')[:240])}</code></td></tr>")
+        acts = "".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"]))
+        opts = "".join(f"<option value='{e(p)}'>{e(p)}</option>" for p in soar.books)
+        propose = (f"<form method='post' action='/case/{e(case_id)}/propose' class='inline card'>"
+                   f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><b>Propose containment</b> "
+                   f"<select name='playbook'><option value=''>let SOAR pick</option>{opts}</select> "
+                   f"<select name='mode'><option>dry-run</option><option>live</option></select> <button>Propose</button></form>")
+        kv = "".join(f"<tr><th>{e(k)}</th><td>{e(str(v))}</td></tr>" for k, v in [
+            ("Status", c["status"]), ("Environment", c["env"]), ("Source", c.get("dataset")), ("Attacker", f.get("source_ip")),
+            ("Target", f.get("target_ip")), ("Asset", f"{f.get('asset_id')} ({f.get('asset_criticality')})"), ("User", f.get("user")),
+            ("Process", f.get("process")), ("Techniques", ", ".join(f.get("mitre_techniques") or [])),
+            ("Detected", inc.get("t_detect")), ("Summary", inc.get("summary"))])
+        body = (f"<h1>Incident {e(case_id)} {badge(c['status'])}</h1>{'<p class=bad>' + e(msg) + '</p>' if msg else ''}{warn}"
+                f"<div class='grid'><table class='kv'>{kv}</table>{triage}</div>{propose}"
+                f"<div id='actions' data-fragment='/fragment/case/{e(case_id)}'>{acts}</div>"
+                f"<h2>Detections</h2><table><tr><th>Id</th><th>Layer</th><th>Detector</th><th>Technique</th><th>Why</th></tr>{''.join(dets)}</table>"
+                f"<h2>Evidence events</h2><table><tr><th>Id</th><th>Time</th><th>Sensor</th><th>Flow</th><th>Details</th></tr>{''.join(evs)}</table>"
+                f"<p><a href='/report/{e(case_id)}'>NIST 800-61r3 incident report</a> | vault: <code>{e(str(folder))}</code></p>")
+        return page(f"Incident {case_id}", body, s, f"data-case='{e(case_id)}'")
+
+    @app.get("/fragment/case/{case_id}", response_class=HTMLResponse)
+    def case_fragment(request: Request, case_id: str):
+        s = who(request)
+        c = soar.store.case(case_id)
+        if not s or not c:
+            return PlainTextResponse("", 401)
+        return HTMLResponse("".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"])))
+
+    @app.get("/report/{case_id}", response_class=HTMLResponse)
+    def report_view(request: Request, case_id: str):
+        if not who(request):
+            return RedirectResponse("/login", 303)
+        if soar.store.case(case_id) is None:
+            return PlainTextResponse("no such case", 404)
+        return HTMLResponse(report.to_html(report.build(soar, case_id)))
+
+    @app.get("/audit", response_class=HTMLResponse)
+    def audit(request: Request):
+        s, redirect = need(request)
+        if redirect:
+            return redirect
+        chain = soar.store.verify_audit()
+        rows = "".join(f"<tr><td>{r['seq']}</td><td>{e(r['ts'])}</td><td>{e(r['actor'])}</td><td>{e(r['event'])}</td>"
+                       f"<td>{e(r.get('case_id') or '')}</td><td><code>{e(json.dumps(r['data'])[:200])}</code></td>"
+                       f"<td><code>{e(r['hash'][:12])}</code></td></tr>" for r in reversed(soar.store.audit_rows()[-300:]))
+        state = f"<span class='badge {'good' if chain['ok'] else 'bad'}'>{'chain intact' if chain['ok'] else 'CHAIN BROKEN at ' + str(chain.get('broken_at'))}</span>"
+        halt = ""
+        if s["role"] == "lead":
+            act = "resume" if soar.cfg.halted else "halt"
+            halt = (f"<form method='post' action='/{act}' class='inline'><input type='hidden' name='csrf' value='{e(s['csrf'])}'>"
+                    f"<button class='{'go' if act == 'resume' else 'stop'}'>{'Resume containment' if act == 'resume' else 'Kill switch: stop all containment'}</button></form>")
+        return page("Audit", f"<h1>Audit log {state}</h1><p>{chain['rows']} rows, head <code>{e(str(chain.get('head', ''))[:16])}</code></p>{halt}"
+                             f"<table><tr><th>#</th><th>When</th><th>Who</th><th>Event</th><th>Case</th><th>Data</th><th>Hash</th></tr>{rows}</table>", s)
+
+    # ------------------------------------------------------------------ actions
+
+    def run_bg(action_id: str) -> None:
+        threading.Thread(target=lambda: _safe(soar.execute, action_id), daemon=True).start()
+
+    @app.post("/case/{case_id}/propose")
+    async def propose(request: Request, case_id: str):
+        s, f, err = await posted(request)
+        if err:
+            return err
+        try:
+            soar.propose(case_id, f.get("playbook") or None, mode=f.get("mode") or None, actor=f"soar:proposer/{s['analyst']}")
+            return RedirectResponse(f"/case/{case_id}", 303)
+        except SoarError as exc:
+            return RedirectResponse(f"/case/{case_id}?msg={_q(str(exc))}", 303)
+
+    @app.post("/action/{action_id}/approve")
+    async def approve(request: Request, action_id: str):
+        s, f, err = await posted(request)
+        if err:
+            return err
+        a = soar.store.action(action_id)
+        if a is None:
+            return PlainTextResponse("no such action", 404)
+        try:
+            a = soar.approve(action_id, s["analyst"], f.get("params_hash", ""), f.get("comment", ""), execute=False)
+            if a["state"] == "approved":
+                run_bg(action_id)
+        except SoarError as exc:
+            return RedirectResponse(f"/case/{a['case_id']}?msg={_q(str(exc))}", 303)
+        return RedirectResponse(f"/case/{a['case_id']}#{action_id}", 303)
+
+    @app.post("/action/{action_id}/reject")
+    async def reject(request: Request, action_id: str):
+        s, f, err = await posted(request)
+        if err:
+            return err
+        a = soar.store.action(action_id)
+        if a is None:
+            return PlainTextResponse("no such action", 404)
+        try:
+            soar.reject(action_id, s["analyst"], f.get("reason", "")[:200] or "rejected")
+        except SoarError as exc:
+            return RedirectResponse(f"/case/{a['case_id']}?msg={_q(str(exc))}", 303)
+        return RedirectResponse(f"/case/{a['case_id']}", 303)
+
+    @app.post("/action/{action_id}/rollback")
+    async def rollback(request: Request, action_id: str):
+        s, f, err = await posted(request)
+        if err:
+            return err
+        a = soar.store.action(action_id)
+        if a is None:
+            return PlainTextResponse("no such action", 404)
+
+        def go():
+            _safe(soar.rollback, action_id, s["analyst"], f.get("reason", "")[:200])
+        threading.Thread(target=go, daemon=True).start()
+        return RedirectResponse(f"/case/{a['case_id']}#{action_id}", 303)
+
+    @app.post("/halt")
+    async def halt(request: Request):
+        s, _, err = await posted(request)
+        if err:
+            return err
+        if s["role"] != "lead":
+            return PlainTextResponse("leads only", 403)
+        soar.cfg.kill_switch_file.parent.mkdir(parents=True, exist_ok=True)
+        soar.cfg.kill_switch_file.write_text(f"halted by {s['analyst']}\n", encoding="utf-8")
+        soar._audit(s["analyst"], "kill_switch_on")
+        return RedirectResponse("/audit", 303)
+
+    @app.post("/resume")
+    async def resume(request: Request):
+        s, _, err = await posted(request)
+        if err:
+            return err
+        if s["role"] != "lead":
+            return PlainTextResponse("leads only", 403)
+        soar.cfg.kill_switch_file.unlink(missing_ok=True)
+        soar._audit(s["analyst"], "kill_switch_off")
+        return RedirectResponse("/audit", 303)
+
+    # ------------------------------------------------------------------ API + live stream
+
+    @app.get("/api/summary")
+    def api_summary(request: Request):
+        if not who(request):
+            return JSONResponse({"error": "log on"}, 401)
+        return soar.summary()
+
+    @app.get("/api/action/{action_id}")
+    def api_action(request: Request, action_id: str):
+        if not who(request):
+            return JSONResponse({"error": "log on"}, 401)
+        a = soar.store.action(action_id)
+        return JSONResponse(a if a else {"error": "no such action"}, 200 if a else 404)
+
+    @app.get("/api/events")
+    async def events(request: Request, since: int = -1):
+        if not who(request):
+            return JSONResponse({"error": "log on"}, 401)
+        # a new page starts with the last few events so the feed is never blank
+        start = max(0, soar.store.audit_head()["seq"] - 15) if since < 0 else since
+
+        async def stream():
+            last = start
+            yield "retry: 2000\n\n"
+            while not await request.is_disconnected():
+                for r in soar.store.audit_rows(since=last):
+                    last = r["seq"]
+                    msg = {"seq": r["seq"], "ts": r["ts"], "actor": r["actor"], "event": r["event"],
+                           "case_id": r.get("case_id"), "action_id": r.get("action_id")}
+                    yield f"id: {r['seq']}\ndata: {json.dumps(msg)}\n\n"
+                await asyncio.sleep(0.7)
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.get("/static/{name}")
+    def static(name: str):
+        if name not in ("app.css", "app.js"):
+            return PlainTextResponse("not found", 404)
+        kind = "text/css" if name.endswith(".css") else "application/javascript"
+        return Response((STATIC / name).read_text(encoding="utf-8"), media_type=kind)
+
+    return app
+
+
+def _q(text: str) -> str:
+    from urllib.parse import quote_plus
+    return quote_plus(text[:200])
+
+
+def _safe(fn, *args) -> None:
+    try:
+        fn(*args)
+    except Exception as exc:   # surfaced through the audit log and the action's state
+        print(f"soar background step failed: {exc}")
