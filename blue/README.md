@@ -216,6 +216,52 @@ lab allowlist and protected-range guards, every step is in a hash-chained
 audit log, and every case gets an evidence vault and a NIST SP 800-61r3
 report. Full guide: [docs/soar.md](docs/soar.md).
 
+## Go live in the EVE-NG range
+
+The console you see on this PC is filled with experiment data (public
+datasets, Red tool runs, Docker lab drills). For the range, start with a
+clean case store and follow these steps in order.
+
+1. **Keep the experiments as evidence and start empty.** Stop Blue, move the
+   case store aside (it holds the hash-chained audit log the project report
+   cites), start again: the launcher makes new admin and lead accounts.
+
+   ```powershell
+   .\stop-blue.ps1
+   Move-Item var\soar var\archive-soar-experiments
+   ```
+
+2. **Device keys.** Copy `configs\soar\range.env.example` to
+   `var\soar\range.env` (git-ignored) and fill in the keys. Put the real
+   device addresses in `configs\soar\soar.yaml` under `environments: lab`.
+3. **GRC's asset list.** `pandemonium-blue soar assets import grc-assets.csv --check`
+   shows what changes, then run it without `--check`. A critical asset
+   (DC-01, APP-01 today) needs two different analysts to approve.
+4. **Check.** `pandemonium-blue soar check --reach` says PASS, WARN or FAIL
+   for every key, address, device and the Wazuh indexer. Fix every FAIL.
+5. **Start.** `.\run-blue.ps1 -Profile soc`. With the telemetry stack up,
+   the case watcher starts too (`soar watch --env lab`): it reads new Wazuh
+   alerts every 30 seconds, runs the Sigma rules over the last 15 minutes,
+   and opens a case per attacker and asset, with LLM triage as advice. It
+   never proposes, approves or applies anything. Its log is
+   `var\launcher\watch.log`, and the Health page shows its last poll.
+6. **Dry-run first.** Every range playbook starts dry-run only
+   (`live_playbooks: []` in `soar.yaml`): analysts propose and approve, and
+   SOAR shows the exact device call without sending it. When the team has
+   watched a playbook do the right thing, add its name to `live_playbooks`.
+7. **Retune the ML on the range's traffic.** Label a Red run with its step
+   log, build its features, and retune:
+
+   ```powershell
+   pandemonium-blue label var\normalized\range-run-01\events.jsonl --steplog <red step log>
+   pandemonium-blue ml features var\normalized\range-run-01\labeled.jsonl --dataset range-run-01
+   pandemonium-blue ml retune var\ml\features\range-run-01.npz
+   ```
+
+   The trained models stay as they are; the new thresholds go to
+   `var\ml\models\site`, with the before and after recall, precision and
+   false alarms on held-out flows.
+
 ## Run the tests
 
 ```bash

@@ -103,10 +103,13 @@ def check_choice(value: Any, pattern: re.Pattern, code: str) -> str:
     return text
 
 
-def check_mode(mode: str, cfg: SoarConfig, env: Environment) -> None:
+def check_mode(mode: str, cfg: SoarConfig, env: Environment, playbook: str | None = None) -> None:
     if mode not in ("dry-run", "live"):
         raise GuardError("bad_mode", f"mode {mode!r}")
     if mode == "live" and env.dry_run_only:
         raise GuardError("dry_run_only", f"environment {env.name} is dry-run only")
+    if mode == "live" and playbook and env.live_playbooks is not None and playbook not in env.live_playbooks:
+        raise GuardError("playbook_dry_run_only",
+                         f"{playbook} is still dry-run only in {env.name}; add it to live_playbooks in soar.yaml once the team trusts it")
     if mode == "live" and cfg.halted:
         raise GuardError("halted", f"kill switch ({cfg.kill_switch_file.name} in the SOAR state folder) is on; no containment is applied")

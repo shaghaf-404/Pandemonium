@@ -28,7 +28,9 @@ param(
     [string]$Profile = "full",
     [int]$Port = 8765,
     [switch]$NoBrowser,
-    [switch]$Install
+    [switch]$Install,
+    [string]$WatchEnv = "lab",
+    [switch]$NoWatch
 )
 
 $ErrorActionPreference = "Stop"
@@ -211,6 +213,25 @@ if (Test-Console) {
     Write-Ok "console answering (PID $($proc.Id))"
 }
 Add-Result "Blue console" "up" "http://127.0.0.1:$Port"
+
+# ------------------------------------------------------------------ case watcher
+if ($want.telemetry -and -not $NoWatch) {
+    $wpid = Join-Path $LogDir "watch.pid"
+    $running = $false
+    if (Test-Path $wpid) {
+        $old = Get-CimInstance Win32_Process -Filter "ProcessId=$([int](Get-Content $wpid -Raw).Trim())" -ErrorAction SilentlyContinue
+        $running = $old -and $old.CommandLine -match "pandemonium_blue" -and $old.CommandLine -match "watch"
+    }
+    if (-not $running) {
+        $wproc = Start-Process -FilePath $script:Py -ArgumentList @("-u", "-m", "pandemonium_blue", "soar", "watch", "--env", $WatchEnv) `
+            -WorkingDirectory $BlueDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogDir "watch.log") `
+            -RedirectStandardError (Join-Path $LogDir "watch.err.log") -PassThru
+        Set-Content -Path $wpid -Value $wproc.Id -Encoding ascii
+    }
+    Add-Result "Case watcher" "up" "new Wazuh alerts open cases ($WatchEnv); log var\launcher\watch.log"
+} else {
+    Add-Result "Case watcher" "skipped" $(if ($NoWatch) { "-NoWatch" } else { "needs the telemetry stack" })
+}
 
 # ------------------------------------------------------------------ summary
 Write-Host ""

@@ -128,6 +128,18 @@ def sensor_freshness() -> dict[str, Any]:
                 f"eve.json last written {mins:,.0f} min ago" if mins < 2880 else f"eve.json last written {mins / 1440:,.0f} days ago")
 
 
+def case_watcher() -> dict[str, Any]:
+    """Informational: the watcher writes var/soar/watch.json after every poll."""
+    state = BLUE_DIR / "var" / "soar" / "watch.json"
+    try:
+        age = time.time() - state.stat().st_mtime
+    except OSError:
+        return _row("Case watcher", "sensors", "off", "not started (pandemonium-blue soar watch)")
+    if age < 180:
+        return _row("Case watcher", "sensors", "up", f"last poll {age:,.0f} s ago")
+    return _row("Case watcher", "sensors", "off", f"last poll {age / 60:,.0f} min ago")
+
+
 def check_all(force: bool = False) -> list[dict[str, Any]]:
     global _last
     now = time.time()
@@ -138,7 +150,7 @@ def check_all(force: bool = False) -> list[dict[str, Any]]:
                 pool.submit(_containers, TELEMETRY_PROJECT, TELEMETRY_SERVICES, "telemetry"),
                 pool.submit(wazuh_indexer), pool.submit(wazuh_dashboard),
                 pool.submit(_containers, SOARLAB_PROJECT, SOARLAB_SERVICES, "containment lab"),
-                pool.submit(ollama), pool.submit(sensor_freshness)]
+                pool.submit(ollama), pool.submit(sensor_freshness), pool.submit(case_watcher)]
         rows: list[dict[str, Any]] = []
         for f in futs:
             r = f.result()

@@ -81,6 +81,11 @@ environments:
       disable_ad_account: ad
       kill_process_isolate_endpoint: wazuh
       rate_limit_llm_endpoint: llmapp
+    # Playbooks allowed to run live in the EVE-NG range. Empty: every
+    # playbook only renders its device call (dry-run) until the team has
+    # watched it work and adds it here, one at a time. Delete the key to
+    # allow every playbook live.
+    live_playbooks: []
 
   # The Docker containment lab (docker/soarlab): real firewall rules, real
   # network moves, real account lockout and a real rate limit, so every

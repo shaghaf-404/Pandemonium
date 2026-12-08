@@ -45,6 +45,8 @@ class FakeDevice:
 
 def _soar(tmp: Path, **cfg_over) -> tuple[Soar, FakeDevice]:
     cfg = config.load(var_dir=tmp)
+    for env in cfg.environments.values():   # the fake devices stand in for a range the team already trusts
+        env.live_playbooks = None
     for k, v in cfg_over.items():
         setattr(cfg, k, v)
     dev = FakeDevice()
