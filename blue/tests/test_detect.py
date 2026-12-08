@@ -211,3 +211,26 @@ def test_wazuh_host_fields_reach_details():
                                           "targetUserName": "alice"}}}}
     d = map_wazuh(win, "idx/10").event.details
     assert d["service_name"] == "svc_sqlbackup" and d["ticket_encryption"] == "0x17"
+
+
+EVTX_XML = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System>
+<Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4769</EventID>
+<TimeCreated SystemTime="2019-03-19 23:34:33.123456"/><Channel>Security</Channel><Computer>DC01.lab</Computer>
+</System><EventData><Data Name="TargetUserName">alice@LAB</Data><Data Name="ServiceName">svc_sqlbackup</Data>
+<Data Name="TicketEncryptionType">0x17</Data><Data Name="IpAddress">::ffff:10.10.20.21</Data></EventData></Event>"""
+
+
+def test_evtx_record_goes_through_the_wazuh_path():
+    from pandemonium_blue.collect.evtx import parse_record, record_to_wazuh
+
+    rec = parse_record(EVTX_XML)
+    assert rec["system"]["eventID"] == "4769" and rec["eventdata"]["ticketEncryptionType"] == "0x17"
+    alert = record_to_wazuh(rec, source="x.evtx", index=0)
+    assert alert["timestamp"] == "2019-03-19T23:34:33.123456Z"
+    event = map_wazuh(alert, "x.evtx#0").event.to_dict()
+    assert event["sensor"] == "ad" and event["source"]["ip"] == "10.10.20.21"
+    assert event["details"]["service_name"] == "svc_sqlbackup" and event["details"]["channel"] == "Security"
+    assert not validate_event(event)
+    rs = RuleSet.load(ruletest.SIGMA_DIR)
+    fired = {d["rule_title"] for d in ruletest.run_events(rs, [event])}
+    assert any("Kerberoasting" in t for t in fired) and any("honey" in t.lower() for t in fired), fired

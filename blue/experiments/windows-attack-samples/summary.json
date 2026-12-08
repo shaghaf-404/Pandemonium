@@ -1,0 +1,55 @@
+{
+  "source": "https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES",
+  "files": 278,
+  "records": 37364,
+  "rejected": 0,
+  "files_with_detections": 54,
+  "seconds": 219.1,
+  "per_rule": [
+    {
+      "rule": "win_dcsync",
+      "target_files": 1,
+      "caught": 1,
+      "recall": 1.0
+    },
+    {
+      "rule": "win_log_cleared",
+      "target_files": 2,
+      "caught": 2,
+      "recall": 1.0
+    },
+    {
+      "rule": "win_lsass_dump",
+      "target_files": 13,
+      "caught": 11,
+      "recall": 0.846
+    },
+    {
+      "rule": "win_psexec_service",
+      "target_files": 7,
+      "caught": 6,
+      "recall": 0.857
+    },
+    {
+      "rule": "win_privileged_group_add",
+      "target_files": 2,
+      "caught": 1,
+      "recall": 0.5
+    },
+    {
+      "rule": "win_password_spray",
+      "target_files": 1,
+      "caught": 0,
+      "recall": 0.0
+    },
+    {
+      "rule": "win_encoded_powershell",
+      "target_files": 2,
+      "caught": 1,
+      "recall": 0.5
+    }
+  ],
+  "targets_caught": 22,
+  "targets": 28,
+  "other_detections": 33
+}

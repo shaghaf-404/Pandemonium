@@ -30,6 +30,15 @@ FIXTURE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "assets.sam
 # Attack order: most critical first (M02-01).
 _CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
+# Built-in lab assets, used in standalone mode when no fixture file is present
+# (e.g. after a plain `pip install`), so the tool works with zero extra files.
+_DEFAULT_ASSETS = [
+    {"asset_id": "DC-01", "ip_or_url": "10.10.30.10", "criticality_tier": "critical"},
+    {"asset_id": "APP-01", "ip_or_url": "http://10.10.30.20", "criticality_tier": "high"},
+    {"asset_id": "WEB-01", "ip_or_url": "http://172.16.10.10:3000", "criticality_tier": "high"},
+    {"asset_id": "AI-01", "ip_or_url": "http://172.16.10.20", "criticality_tier": "medium"},
+]
+
 
 class GatewayError(PandemoniumRedError):
     """A problem talking to GRC."""
@@ -86,7 +95,12 @@ class Gateway:
     # --- API-01: consume asset profiles -------------------------------
     def get_profiles(self) -> list[AssetProfile]:
         if self.mode == "standalone":
-            data = json.loads(Path(self.fixture).read_text(encoding="utf-8"))
+            path = Path(self.fixture)
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+            else:
+                # Installed via pip without the sample file: use built-in lab assets.
+                data = {"assets": _DEFAULT_ASSETS}
         else:
             data = self._get("/api/v1/assets/profile")
         if isinstance(data, dict):

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pandemo"
+version = "0.1.0"
+description = "AI-driven offensive security agent for the Pandemonium cyber-range (CNC 418)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Shaghaf" }]   # TODO: set your full name and email before publishing
+keywords = ["security", "red-team", "offensive", "ai", "cyber-range", "pentest"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/shaghaf-404/pandemonium"
+Repository = "https://github.com/shaghaf-404/pandemonium"
+
+[project.optional-dependencies]
+yaml = ["pyyaml>=6.0"]
+schema = ["jsonschema>=4.0"]
+dev = ["pytest>=7.0", "pyyaml>=6.0", "jsonschema>=4.0"]
+
+[project.scripts]
+pandemo = "pandemonium_red.cli:main"
+
+[tool.setuptools]
+packages = ["pandemonium_red"]

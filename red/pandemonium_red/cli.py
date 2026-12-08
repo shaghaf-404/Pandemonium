@@ -1,18 +1,19 @@
-"""`pandemo` — the Pandemonium Red console.
+"""`pandemo` — the Pandemonium Red console (one control center).
 
-Run it with no arguments to drop into the console (Metasploit-style):
+Launch it with no arguments and drive everything from inside:
 
-    pandemo                         # banner + interactive prompt
-    pandemo> check 172.16.10.10     # short commands inside
+    pandemo
+    pandemo> status            # what's connected (Ollama? HexStrike?)
+    pandemo> demo              # a full round with built-in mock data
+    pandemo> run               # a real round with current settings
+    pandemo> brain llm         # switch the brain to the live LLM
+    pandemo> targets           # list the targets in scope
 
-Or run a single command directly:
+Nothing external is required for `demo`, `status`, `check`, `allow`,
+`targets`, or a rule-brain `run`. Ollama (the LLM) and HexStrike (the tools)
+are optional power-ups; `status` tells you whether they're up.
 
-    pandemo check http://172.16.10.10:3000
-    pandemo allow
-    pandemo version
-
-For now only safe commands exist (allowlist checks + inspection); attack
-commands are added once the executor and the LLM planner are in place.
+Every command also works one-shot for scripting, e.g. `pandemo demo`.
 """
 from __future__ import annotations
 
@@ -21,14 +22,53 @@ import sys
 from pathlib import Path
 
 from . import __version__, banner
+from .allowlist import Allowlist
 from .config import load_allowlist
 from .exceptions import TargetNotAllowedError
+from .executor import Executor, HexStrikeExecutor, ToolResult
+from .gateway import DEFAULT_GRC_URL, Gateway
+from .orchestrator import Campaign
+from .planner import LLMPlanner, build_planner
 
 DEFAULT_ALLOWLIST = Path(__file__).resolve().parent.parent / "config" / "allowlist.example.yaml"
+DEFAULT_HEXSTRIKE = "http://127.0.0.1:8888"
+DEFAULT_OLLAMA = "http://127.0.0.1:11434"
+
+# Built-in lab allowlist, used when no allowlist file is present (e.g. after a
+# plain `pip install`), so `pandemo` works with zero extra files.
+DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
+DEFAULT_LAB_HOSTS = ["web-01.lab", "app-01.lab"]
+
+
+def _resolve_allowlist(path):
+    """Load the allowlist file, or fall back to built-in lab defaults.
+
+    A real file (the shipped example, or one the user passes) always wins. The
+    fallback only kicks in when the default file is missing — the case for a
+    plain pip install where the example file isn't on disk.
+    """
+    path = Path(path)
+    if path.exists():
+        return load_allowlist(path)
+    if path == DEFAULT_ALLOWLIST:
+        return Allowlist.from_entries(DEFAULT_LAB_NETWORKS, hostnames=DEFAULT_LAB_HOSTS, resolve=False)
+    raise FileNotFoundError(f"allowlist file not found: {path}")
 
 
 def _color(text: str, code: str) -> str:
     return f"\033[{code}m{text}\033[0m" if banner.supports_color() else text
+
+
+def _ok(text: str) -> str:
+    return _color(text, "38;5;040")
+
+
+def _bad(text: str) -> str:
+    return _color(text, "38;5;196")
+
+
+def _dim(text: str) -> str:
+    return _color(text, "38;5;243")
 
 
 def _prompt() -> str:
@@ -36,11 +76,113 @@ def _prompt() -> str:
 
 
 HELP = """commands:
+  status             show what's connected (Ollama, HexStrike) and current settings
+  demo               run one full round with built-in mock data (no setup needed)
+  run                run one real round with the current settings
+  targets            list the targets in scope, most critical first
+  brain [rule|llm]   show or switch the planner (llm needs Ollama)
+  model <name>       set the LLM model name (e.g. llama3)
+  mode [standalone|integrated]   show or switch where findings go
   check <target>     check one target against the allowlist
   allow              show the active allowlist
   clear              redraw the banner
   help               this help
   exit               leave the console"""
+
+
+def _default_settings() -> dict:
+    return {
+        "brain": "rule",
+        "model": "llama3",
+        "ollama": DEFAULT_OLLAMA,
+        "hexstrike": DEFAULT_HEXSTRIKE,
+        "mode": "standalone",
+        "grc": DEFAULT_GRC_URL,
+        "run_id": "run-0001",
+        "out": "out",
+    }
+
+
+class _MockExecutor(Executor):
+    """A safe fake 'hands' for `demo`: pretends every service is open.
+
+    Still enforces the allowlist (via the base class), so out-of-scope targets
+    are refused even in a demo. Sends nothing on the network.
+    """
+
+    def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
+        return ToolResult(tool=tool, target=target, ok=True, raw="22/tcp open ssh")
+
+
+def _build_gateway(settings: dict, allowlist) -> Gateway:
+    return Gateway(
+        exercise_run_id=settings["run_id"],
+        mode=settings["mode"],
+        base_url=settings["grc"],
+        allowlist=allowlist,
+        out_dir=Path(settings["out"]),
+    )
+
+
+def _run_round(settings: dict, allowlist, *, demo: bool) -> int:
+    """Build the pieces, run one round, print a readable summary."""
+    if demo:
+        executor = _MockExecutor(allowlist)
+        hands = "mock (demo data, nothing sent)"
+    else:
+        executor = HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
+        hands = f"HexStrike @ {settings['hexstrike']}"
+
+    if settings["brain"] == "llm" and not demo:
+        if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
+            planner = build_planner("llm", model=settings["model"], ollama_url=settings["ollama"])
+            brain = f"LLM {settings['model']} (connected)"
+        else:
+            planner = build_planner("rule")
+            brain = f"LLM {settings['model']} unreachable -> rule playbook"
+    else:
+        planner = build_planner("rule")
+        brain = "rule playbook"
+
+    print(_dim("  brain  ") + brain)
+    print(_dim("  hands  ") + hands)
+    print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})\n")
+
+    result = Campaign(_build_gateway(settings, allowlist), executor, planner=planner).run_round()
+    print("  " + _ok(result.summary))
+    if settings["mode"] == "standalone" and result.published:
+        print(_dim("  findings written under: ") + settings["out"])
+    return 0
+
+
+def _status(settings: dict, allowlist) -> None:
+    nets = len(allowlist.networks)
+    print(_dim("  allowlist ") + f"loaded ({nets} network{'s' if nets != 1 else ''})")
+
+    llm_up = LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available()
+    tag = _ok("connected") if llm_up else _bad("not running")
+    print(_dim("  Ollama    ") + f"{settings['ollama']}  [{tag}]  model={settings['model']}")
+
+    hx_up = HexStrikeExecutor(allowlist, base_url=settings["hexstrike"]).health()
+    tag = _ok("connected") if hx_up else _bad("not running")
+    print(_dim("  HexStrike ") + f"{settings['hexstrike']}  [{tag}]")
+
+    print(_dim("  settings  ") + f"brain={settings['brain']}  mode={settings['mode']}  run={settings['run_id']}")
+    if not llm_up and settings["brain"] == "llm":
+        print(_dim("  note: ") + "brain is 'llm' but Ollama is down — `run` will use the rule playbook.")
+
+
+def _targets(settings: dict, allowlist) -> None:
+    try:
+        profiles = _build_gateway(settings, allowlist).prioritized_targets()
+    except Exception as exc:  # fixture missing / GRC down
+        print(_bad(f"  could not load targets: {exc}"))
+        return
+    if not profiles:
+        print(_dim("  (no in-scope targets)"))
+        return
+    for p in profiles:
+        print(f"  {p.criticality_tier:<8} {p.asset_id:<10} {p.ip_or_url}")
 
 
 def _check(allowlist, target: str) -> bool:
@@ -50,10 +192,10 @@ def _check(allowlist, target: str) -> bool:
         return False
     try:
         host = allowlist.enforce(target)
-        print(f"  {_color('[+] allowed', '38;5;040')}  {target}  ->  {host}")
+        print(f"  {_ok('[+] allowed')}  {target}  ->  {host}")
         return True
     except TargetNotAllowedError as exc:
-        print(f"  {_color('[-] refused', '38;5;196')}  {exc}")
+        print(f"  {_bad('[-] refused')}  {exc}")
         return False
 
 
@@ -65,9 +207,10 @@ def _show_allowlist(allowlist) -> None:
 
 
 def _console(allowlist_path: Path) -> int:
-    allowlist = load_allowlist(allowlist_path)
+    allowlist = _resolve_allowlist(allowlist_path)
+    settings = _default_settings()
     print(banner.render(version=__version__, allowlist=str(allowlist_path)))
-    print(f"  type {chr(39)}help{chr(39)} for commands, {chr(39)}exit{chr(39)} to quit\n")
+    print(f"  type {chr(39)}help{chr(39)} for commands, {chr(39)}demo{chr(39)} to see it run, {chr(39)}exit{chr(39)} to quit\n")
     while True:
         try:
             line = input(_prompt()).strip()
@@ -77,11 +220,38 @@ def _console(allowlist_path: Path) -> int:
         if not line:
             continue
         cmd, _, arg = line.partition(" ")
-        cmd = cmd.lower()
+        cmd, arg = cmd.lower(), arg.strip()
+
         if cmd in ("exit", "quit", "q"):
             return 0
         elif cmd in ("help", "?"):
             print(HELP)
+        elif cmd == "status":
+            _status(settings, allowlist)
+        elif cmd == "demo":
+            _run_round(settings, allowlist, demo=True)
+        elif cmd == "run":
+            _run_round(settings, allowlist, demo=False)
+        elif cmd == "targets":
+            _targets(settings, allowlist)
+        elif cmd == "brain":
+            if arg in ("rule", "llm"):
+                settings["brain"] = arg
+                print(_dim(f"  brain = {arg}"))
+            else:
+                print(_dim(f"  brain = {settings['brain']}  (use: brain rule | brain llm)"))
+        elif cmd == "model":
+            if arg:
+                settings["model"] = arg
+                print(_dim(f"  model = {arg}"))
+            else:
+                print(_dim(f"  model = {settings['model']}"))
+        elif cmd == "mode":
+            if arg in ("standalone", "integrated"):
+                settings["mode"] = arg
+                print(_dim(f"  mode = {arg}"))
+            else:
+                print(_dim(f"  mode = {settings['mode']}  (use: mode standalone | mode integrated)"))
         elif cmd == "check":
             _check(allowlist, arg)
         elif cmd == "allow":
@@ -100,24 +270,53 @@ def main(argv: list[str] | None = None) -> int:
     p_check = sub.add_parser("check", help="check one target against the allowlist")
     p_check.add_argument("target")
     sub.add_parser("allow", help="show the active allowlist")
+    sub.add_parser("status", help="show what's connected and current settings")
+    sub.add_parser("targets", help="list in-scope targets")
+    sub.add_parser("demo", help="run one round with built-in mock data (no setup)")
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
+    p_run = sub.add_parser("run", help="run one real round")
+    p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
+    p_run.add_argument("--model", default="llama3")
+    p_run.add_argument("--ollama", default=DEFAULT_OLLAMA)
+    p_run.add_argument("--hexstrike", default=DEFAULT_HEXSTRIKE)
+    p_run.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
+    p_run.add_argument("--grc", default=DEFAULT_GRC_URL)
+    p_run.add_argument("--run-id", default="run-0001")
+    p_run.add_argument("--out", default="out")
+    p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
+
     args = parser.parse_args(argv)
 
-    # No subcommand -> open the console (the base `pandemo`).
     if args.command in (None, "console"):
         return _console(args.allowlist)
     if args.command == "version":
         print(f"pandemo {__version__}")
         return 0
 
-    allowlist = load_allowlist(args.allowlist)
+    allowlist = _resolve_allowlist(args.allowlist)
+
     if args.command == "check":
         return 0 if _check(allowlist, args.target) else 1
     if args.command == "allow":
         _show_allowlist(allowlist)
         return 0
+    if args.command == "status":
+        _status(_default_settings(), allowlist)
+        return 0
+    if args.command == "targets":
+        _targets(_default_settings(), allowlist)
+        return 0
+    if args.command == "demo":
+        return _run_round(_default_settings(), allowlist, demo=True)
+    if args.command == "run":
+        settings = {
+            "brain": args.brain, "model": args.model, "ollama": args.ollama,
+            "hexstrike": args.hexstrike, "mode": args.mode, "grc": args.grc,
+            "run_id": args.run_id, "out": args.out,
+        }
+        return _run_round(settings, allowlist, demo=args.demo)
     return 2
 
 
