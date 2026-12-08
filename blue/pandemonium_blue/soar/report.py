@@ -294,11 +294,16 @@ def _md(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-CSS = """body{font:14px/1.5 system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#1d2433}
-h1{font-size:22px}h2{font-size:17px;border-bottom:1px solid #d8dde6;padding-bottom:4px;margin-top:28px}h3{font-size:14px}
-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12.5px}td,th{border:1px solid #d8dde6;padding:4px 6px;text-align:left;vertical-align:top;word-break:break-word}
-th{background:#f3f5f9}pre{background:#f6f8fa;border:1px solid #d8dde6;padding:8px;overflow:auto;font-size:12px}
-.warn{background:#fff4e5;border-left:4px solid #e8a33d;padding:8px}"""
+CSS = """body{font:13px/1.5 "Segoe UI",Roboto,Arial,sans-serif;max-width:1040px;margin:0 auto;padding:28px 24px 48px;color:#1c2129;background:#fff}
+h1{font-size:19px;font-weight:600;margin:0 0 4px;padding-bottom:10px;border-bottom:2px solid #1b212b}
+h2{font-size:14px;font-weight:600;margin:26px 0 8px;padding-bottom:3px;border-bottom:1px solid #d5d9e0;text-transform:uppercase;letter-spacing:.04em;color:#2c3440}
+h3{font-size:13px;margin:14px 0 6px}p{margin:6px 0}
+table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:12.5px}
+td,th{border:1px solid #d5d9e0;padding:4px 7px;text-align:left;vertical-align:top;word-break:break-word}
+th{background:#f3f4f7;font-weight:600;color:#4a5261}
+pre{background:#f6f7f9;border:1px solid #d5d9e0;padding:8px;overflow:auto;font:12px Consolas,monospace;white-space:pre-wrap}
+.warn{border:1px solid #c9b46a;border-left:4px solid #8a5a00;background:#fdf8e6;padding:8px 10px}
+@media print{body{padding:0;max-width:none}h2{break-after:avoid}table{break-inside:auto}}"""
 
 
 def to_html(data: dict[str, Any]) -> str:

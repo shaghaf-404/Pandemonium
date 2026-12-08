@@ -301,7 +301,7 @@ def page(summary, ab, ds, e7r) -> str:
 
     def bar(v, mx, cls=""):
         w = 0 if not mx or v in (None, "") else max(2, int(240 * float(v) / mx))
-        return f"<svg width='250' height='14' role='img'><rect width='{w}' height='12' rx='2' class='{cls}'/></svg>"
+        return f"<svg width='250' height='14' role='img'><rect width='{w}' height='12' class='{cls}'/></svg>"
 
     pb_rows = ""
     mx = max([x.get("mttr_median_sec") or 0 for x in d["by_playbook"].values()] + [1])
@@ -322,12 +322,15 @@ def page(summary, ab, ds, e7r) -> str:
     dsum = summary["datasets_dryrun"]
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blue P5: SOAR results</title><style>
-body{{font:14px/1.5 system-ui,sans-serif;max-width:1150px;margin:24px auto;padding:0 16px;color:#1d2433;background:#f6f7fb}}
-h1{{font-size:22px}}h2{{font-size:17px;margin-top:30px}}table{{border-collapse:collapse;width:100%;background:#fff;font-size:13px}}
-td,th{{border:1px solid #dde1ea;padding:6px 8px;text-align:left;vertical-align:top}}th{{background:#eef1f6}}
-.tiles{{display:flex;gap:12px;flex-wrap:wrap}}.tile{{background:#fff;border:1px solid #dde1ea;border-radius:8px;padding:10px 16px;min-width:150px}}
-.tile b{{display:block;font-size:24px}}.good{{color:#1f8a4c;font-weight:600}}.bad{{color:#c4372b;font-weight:600}}
-rect{{fill:#2b6cb0}}rect.warn{{fill:#b7791f}}small{{color:#6b7385}}p.note{{color:#6b7385}}</style></head><body>
+body{{font:13px/1.5 "Segoe UI",Roboto,Arial,sans-serif;max-width:1120px;margin:0 auto;padding:28px 24px 48px;color:#1c2129;background:#fff;font-variant-numeric:tabular-nums}}
+h1{{font-size:19px;font-weight:600;margin:0 0 4px;padding-bottom:10px;border-bottom:2px solid #1b212b}}
+h2{{font-size:14px;font-weight:600;margin:28px 0 8px;padding-bottom:3px;border-bottom:1px solid #d5d9e0}}
+table{{border-collapse:collapse;width:100%;font-size:12.5px}}td,th{{border-bottom:1px solid #e6e9ee;padding:5px 8px;text-align:left;vertical-align:top}}
+th{{background:#f3f4f7;font-weight:600;color:#4a5261;border-bottom:1px solid #d5d9e0}}
+.tiles{{display:flex;flex-wrap:wrap;border:1px solid #d5d9e0;margin:14px 0}}.tile{{flex:1 1 160px;padding:10px 14px;border-right:1px solid #e6e9ee;color:#4a5261;font-size:12px}}
+.tile:last-child{{border-right:0}}.tile b{{display:block;font-size:20px;font-weight:600;color:#1c2129}}
+.good{{color:#1d7a46;font-weight:600}}.bad{{color:#b3261e;font-weight:600}}
+rect{{fill:#5b7fae}}rect.warn{{fill:#b58a2e}}small{{color:#7a8291}}p.note{{color:#7a8291}}</style></head><body>
 <h1>Blue Phase 5: human-approved containment (SOAR)</h1><p class="note">Generated {e(summary['generated'])}. Source: experiments/p5-soar and experiments/e7-approval.</p>
 <div class="tiles"><div class="tile"><b>{d['contained']}/{d['runs']}</b>drill runs contained and verified</div>
 <div class="tile"><b>{d['rolled_back']}/{d['runs']}</b>rolled back cleanly</div>

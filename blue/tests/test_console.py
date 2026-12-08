@@ -1,0 +1,156 @@
+"""The Blue console: roles, what each role may see and do, account admin, and every page rendering."""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from pandemonium_blue.console import health, roles
+from pandemonium_blue.soar import abuse
+from pandemonium_blue.soar.auth import Accounts
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from pandemonium_blue.soar.web import create_app  # noqa: E402
+
+BASE = "http://127.0.0.1:8765"
+ORIGIN = {"Origin": BASE}
+PW = "console-test-pass-1"
+EXT = {"source_ip": "203.0.113.10", "asset_id": "WEB-01", "asset_criticality": "high", "mitre_techniques": ["T1190"]}
+PAGES = ["/", "/health", "/telemetry", "/incidents", "/rules", "/ml", "/deception", "/redcheck", "/triage", "/queue", "/cases",
+         "/playbooks", "/vault", "/reports", "/soar-results", "/audit", "/admin/accounts"]
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORTIGATE_TOKEN", "test-token-not-real")
+    monkeypatch.setattr(health, "check_all", lambda force=False: [])   # no Docker or Ollama in unit tests
+    s, _ = abuse._soar(tmp_path)
+    acc = Accounts(tmp_path / "accounts.json")
+    for name in roles.ROLES:
+        acc.add(f"u-{name}", PW, name)
+    return s, acc, create_app(s, acc)
+
+
+def logon(app, name: str) -> TestClient:
+    c = TestClient(app, base_url=BASE)
+    r = c.post("/login", data={"analyst": name, "password": PW}, headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/", r.headers.get("location")
+    return c
+
+
+def csrf(c: TestClient, page: str = "/") -> str:
+    return re.search(r"name='csrf' value='([^']+)'", c.get(page).text).group(1)
+
+
+def test_role_matrix_separates_duties():
+    assert roles.can("tier2", "approve") and roles.can("lead", "resume")
+    assert not roles.can("tier1", "approve") and roles.can("tier1", "propose_dry_run") and not roles.can("tier1", "propose_live")
+    assert not roles.can("viewer", "view_evidence")
+    assert roles.can("admin", "manage_accounts") and not any(roles.can("admin", p) for p in ("approve", "propose_dry_run", "rollback"))
+    assert roles.normalize("analyst") == "tier2"   # accounts made before the console
+
+
+@pytest.mark.parametrize("role", roles.ROLES)
+def test_every_page_answers_for_every_role(env, role):
+    s, acc, app = env
+    c = logon(app, f"u-{role}")
+    for page in PAGES:
+        r = c.get(page)
+        perm = {"/incidents": "view_evidence", "/queue": "view_evidence", "/cases": "view_evidence", "/vault": "view_evidence",
+                "/reports": "view_evidence", "/audit": "view_audit", "/admin/accounts": "manage_accounts"}.get(page, "view_metrics")
+        assert r.status_code == (200 if roles.can(role, perm) else 403), (role, page, r.status_code)
+        assert "Content-Security-Policy" in r.headers
+        assert "<script>" not in r.text and " style=" not in r.text   # the CSP allows neither
+
+
+def test_nav_shows_only_what_the_role_may_open(env):
+    _, _, app = env
+    page = logon(app, "u-viewer").get("/").text
+    assert "/rules" in page and "/cases" not in page and "/admin/accounts" not in page
+
+
+def test_tier1_and_admin_cannot_approve_but_tier2_can(env):
+    s, _, app = env
+    a = s.propose(abuse._case(s, EXT, "lab"), "block_ip_edge")
+    url = f"/action/{a['action_id']}/approve"
+    for who in ("u-tier1", "u-admin", "u-viewer"):
+        c = logon(app, who)
+        r = c.post(url, data={"csrf": csrf(c), "params_hash": a["params_hash"]}, headers=ORIGIN, follow_redirects=False)
+        assert r.status_code == 403 and s.store.action(a["action_id"])["state"] == "proposed", who
+    c = logon(app, "u-tier2")
+    c.post(url, data={"csrf": csrf(c), "params_hash": a["params_hash"]}, headers=ORIGIN, follow_redirects=False)
+    assert s.store.approvals(a["action_id"], "apply")[0]["analyst"] == "u-tier2"
+    assert any(r["event"] == "forbidden" for r in s.store.audit_rows())
+
+
+def test_tier1_may_propose_dry_run_only(env):
+    s, _, app = env
+    cid = abuse._case(s, EXT, "lab")
+    c = logon(app, "u-tier1")
+    tok = csrf(c, f"/case/{cid}")
+    assert "<option>live</option>" not in c.get(f"/case/{cid}").text
+    r = c.post(f"/case/{cid}/propose", data={"csrf": tok, "playbook": "block_ip_edge", "mode": "live"}, headers=ORIGIN,
+               follow_redirects=False)
+    assert r.status_code == 403 and not s.store.actions(case_id=cid)
+    c.post(f"/case/{cid}/propose", data={"csrf": tok, "playbook": "block_ip_edge", "mode": "dry-run"}, headers=ORIGIN)
+    assert [a["mode"] for a in s.store.actions(case_id=cid)] == ["dry-run"]
+
+
+def test_kill_switch_responder_halts_only_lead_resumes(env):
+    s, _, app = env
+    c = logon(app, "u-responder")
+    c.post("/halt", data={"csrf": csrf(c)}, headers=ORIGIN)
+    assert s.cfg.halted
+    assert c.post("/resume", data={"csrf": csrf(c)}, headers=ORIGIN).status_code == 403 and s.cfg.halted
+    c = logon(app, "u-lead")
+    c.post("/resume", data={"csrf": csrf(c)}, headers=ORIGIN)
+    assert not s.cfg.halted
+
+
+def test_admin_manages_accounts_and_sessions_follow(env):
+    s, acc, app = env
+    admin = logon(app, "u-admin")
+    page = admin.post("/admin/accounts/add", data={"csrf": csrf(admin), "name": "newbie", "role": "tier1"}, headers=ORIGIN).text
+    pw = re.search(r"class='secret'>([^<]+)<", page).group(1)
+    assert acc.role("newbie") == "tier1" and acc.check("newbie", pw)
+    victim = logon(app, "u-tier2")
+    admin.post("/admin/accounts/u-tier2/disable", data={"csrf": csrf(admin)}, headers=ORIGIN)
+    assert victim.get("/cases", follow_redirects=False).status_code == 303   # session dropped
+    r = TestClient(app, base_url=BASE).post("/login", data={"analyst": "u-tier2", "password": PW}, headers=ORIGIN,
+                                            follow_redirects=False)
+    assert "Wrong" in r.headers["location"]
+    page = admin.post("/admin/accounts/u-admin/role", data={"csrf": csrf(admin), "role": "viewer"}, headers=ORIGIN).text
+    assert "no active admin" in page and acc.role("u-admin") == "admin"
+    lead = logon(app, "u-lead")
+    assert lead.post("/admin/accounts/add", data={"csrf": csrf(lead), "name": "x2", "role": "admin"}, headers=ORIGIN).status_code == 403
+    assert "x2" not in acc.names()
+
+
+def test_last_admin_cannot_be_removed(tmp_path):
+    acc = Accounts(tmp_path / "a.json")
+    acc.add("root", PW, "admin")
+    acc.add("ops", PW, "lead")
+    with pytest.raises(ValueError):
+        acc.remove("root")
+    with pytest.raises(ValueError):
+        acc.set_disabled("root", True)
+    acc.set_role("ops", "admin")
+    acc.remove("root")
+    assert acc.records() == [{"name": "ops", "role": "admin", "disabled": False}]
+
+
+def test_health_probe_is_public_and_says_nothing_else(env):
+    _, _, app = env
+    r = TestClient(app, base_url=BASE).get("/healthz")
+    assert r.json() == {"ok": True, "service": "blue-console"}
+    assert TestClient(app, base_url=BASE).get("/api/health").status_code == 401
+
+
+def test_figures_are_whitelisted(env):
+    _, _, app = env
+    c = logon(app, "u-viewer")
+    assert c.get("/figure/..%2F..%2Fsoar.db").status_code == 404
+    assert c.get("/figure/analysts.json").status_code == 404
+    assert TestClient(app, base_url=BASE).get("/figure/x.png").status_code == 401

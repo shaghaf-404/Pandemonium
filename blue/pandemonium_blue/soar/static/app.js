@@ -1,7 +1,26 @@
-// Live view: follows the audit chain over Server-Sent Events and refreshes the
-// queue and the case's actions in place. No inline script anywhere (CSP).
+// Blue console. No inline script anywhere (the CSP allows scripts from /static only).
+// 1. Bars: the CSP also forbids inline style attributes, so widths come from data-w.
+// 2. Pages with data-refresh reload themselves (system health).
+// 3. Live activity: follows the audit chain over Server-Sent Events and refreshes
+//    the queue and the open case in place.
 (function () {
   "use strict";
+
+  function sizeBars(root) {
+    var bars = (root || document).querySelectorAll(".bar[data-w]");
+    for (var i = 0; i < bars.length; i++) {
+      var inner = bars[i].firstElementChild;
+      if (inner) { inner.style.width = bars[i].getAttribute("data-w") + "%"; }
+    }
+  }
+  sizeBars(document);
+
+  var auto = document.querySelector("[data-refresh]");
+  if (auto) {
+    var sec = parseInt(auto.getAttribute("data-refresh"), 10) || 15;
+    setTimeout(function () { window.location.reload(); }, sec * 1000);
+  }
+
   var feed = document.getElementById("feed");
   if (!feed || typeof EventSource === "undefined") { return; }
   var pending = null;
@@ -10,11 +29,10 @@
     var url = el.getAttribute("data-fragment");
     if (!url) { return; }
     fetch(url, {credentials: "same-origin"}).then(function (r) {
-      if (r.ok) { return r.text(); }
-      return null;
+      return r.ok ? r.text() : null;
     }).then(function (html) {
       // the fragment is rendered server-side with every value escaped
-      if (html !== null) { el.innerHTML = html; }
+      if (html !== null) { el.innerHTML = html; sizeBars(el); }
     });
   }
 
@@ -34,8 +52,9 @@
     try { ev = JSON.parse(msg.data); } catch (err) { return; }
     var li = document.createElement("li");
     li.className = "new";
-    li.textContent = ev.ts.slice(11, 19) + " " + ev.actor + ": " + ev.event + (ev.case_id ? " " + ev.case_id : "");
+    li.textContent = ev.ts.slice(11, 19) + "  " + ev.actor + "  " + ev.event + (ev.case_id ? "  " + ev.case_id : "");
     feed.insertBefore(li, feed.firstChild);
+    setTimeout(function () { li.className = ""; }, 2500);
     while (feed.childNodes.length > 60) { feed.removeChild(feed.lastChild); }
     var caseId = document.body.getAttribute("data-case");
     if (!caseId || ev.case_id === caseId || document.getElementById("queue")) { refreshSoon(); }

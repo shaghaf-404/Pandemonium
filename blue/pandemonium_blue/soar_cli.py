@@ -1,13 +1,14 @@
 """``soar`` commands (Phase 5: human-approved containment).
 
-    pandemonium-blue soar analyst add NAME [--role lead]      # approval UI account (password prompted or generated)
+    pandemonium-blue soar analyst add NAME [--role ROLE]      # console account (password prompted or generated)
+    pandemonium-blue soar analyst list | role NAME --role R | disable NAME | enable NAME | reset NAME
     pandemonium-blue soar lab up | down | status               # Docker containment lab (docker/soarlab)
     pandemonium-blue soar ingest datasets | redcheck           # open cases from Blue's incidents
     pandemonium-blue soar list | show CASE
     pandemonium-blue soar propose CASE [--playbook P] [--mode dry-run|live]
     pandemonium-blue soar approve ACTION --as NAME | reject ACTION --as NAME --reason R | rollback ACTION --as NAME
     pandemonium-blue soar drill [NAME ...] [--runs N] [--wait-ui]   # attack, detect, approve, contain, verify, roll back
-    pandemonium-blue soar serve [--port 8765]                  # analyst approval UI with live progress
+    pandemonium-blue soar serve [--port 8765]                  # the Blue console (same as `console serve`)
     pandemonium-blue soar report CASE | --all                  # NIST SP 800-61r3 reports + GRC incident records
     pandemonium-blue soar verify                               # audit chain and every vault folder
     pandemonium-blue soar halt | resume                        # kill switch
@@ -40,11 +41,15 @@ def _password(name: str) -> str:
     return getpass.getpass(f"password for {name}: ")
 
 
-def _check_analyst(soar, name: str) -> None:
+def _check_analyst(soar, name: str, perm: str) -> None:
+    from .console import roles
     from .soar.auth import Accounts
     acc = Accounts(soar.cfg.var_dir / "analysts.json")
     if name not in acc.names():
         raise ValueError(f"no analyst {name!r}; add one with `soar analyst add {name}`")
+    if not roles.can(acc.role(name), perm):
+        soar._audit(name, "forbidden", what=perm, channel="cli")
+        raise ValueError(f"{name} is {roles.label(acc.role(name))}; that role cannot {perm.replace('_', ' ')}")
     if not acc.check(name, _password(name)):
         soar._audit(name, "login_failed", channel="cli")
         raise ValueError("wrong password")
@@ -55,8 +60,22 @@ def cmd_analyst(args) -> int:
     soar = _soar(args)
     acc = Accounts(soar.cfg.var_dir / "analysts.json")
     if args.action == "list":
-        for n in acc.names():
-            print(n, acc.role(n))
+        for r in acc.records():
+            print(f"{r['name']:<20} {r['role']:<10} {'disabled' if r['disabled'] else 'active'}")
+        return 0
+    if not args.name:
+        raise ValueError("give the account name")
+    if args.action in ("role", "disable", "enable", "reset"):
+        if args.action == "role":
+            acc.set_role(args.name, args.role)
+        elif args.action in ("disable", "enable"):
+            acc.set_disabled(args.name, args.action == "disable")
+        else:
+            pw = secrets.token_urlsafe(14)
+            acc.set_password(args.name, pw)
+            print(f"new password for {args.name} (shown once): {pw}")
+        soar._audit("soar:cli", f"analyst_{args.action}", analyst=args.name, **({"role": args.role} if args.action == "role" else {}))
+        print(f"{args.name}: {args.action} done")
         return 0
     if args.generate or not sys.stdin.isatty():
         pw = secrets.token_urlsafe(14)
@@ -133,7 +152,7 @@ def cmd_propose(args) -> int:
 
 def cmd_approve(args) -> int:
     soar = _soar(args)
-    _check_analyst(soar, args.analyst)
+    _check_analyst(soar, args.analyst, "approve")
     a = soar.store.action(args.action_id)
     if a is None:
         raise ValueError(f"no action {args.action_id}")
@@ -148,14 +167,14 @@ def cmd_approve(args) -> int:
 
 def cmd_reject(args) -> int:
     soar = _soar(args)
-    _check_analyst(soar, args.analyst)
+    _check_analyst(soar, args.analyst, "reject")
     print(soar.reject(args.action_id, args.analyst, args.reason)["state"])
     return 0
 
 
 def cmd_rollback(args) -> int:
     soar = _soar(args)
-    _check_analyst(soar, args.analyst)
+    _check_analyst(soar, args.analyst, "rollback")
     a = soar.rollback(args.action_id, args.analyst, args.reason or "")
     print(a["state"])
     return 0
@@ -187,11 +206,11 @@ def cmd_serve(args) -> int:
     soar = _soar(args)
     from .soar.auth import Accounts
     if not Accounts(soar.cfg.var_dir / "analysts.json").names():
-        print("no analysts yet: run `pandemonium-blue soar analyst add NAME` first")
+        print("no accounts yet: run `pandemonium-blue console bootstrap` (or `soar analyst add NAME --role lead`) first")
         return 1
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: serving on {args.host}; only bind to the SOC VLAN address in the lab")
-    print(f"SOAR approval UI on http://{args.host}:{args.port}/")
+    print(f"Blue console on http://{args.host}:{args.port}/")
 
     def sweeper():   # expire stale proposals and lift containments past their TTL
         import time
@@ -277,10 +296,12 @@ def add_parsers(sub) -> None:
     p.add_argument("--var", help="state folder (default var/soar)")
     s = p.add_subparsers(dest="soar_cmd", required=True)
 
-    an = s.add_parser("analyst", help="approval UI accounts")
-    an.add_argument("action", choices=["add", "list"])
+    from .console.roles import ROLES
+    an = s.add_parser("analyst", help="console accounts and roles")
+    an.add_argument("action", choices=["add", "list", "role", "disable", "enable", "reset"])
     an.add_argument("name", nargs="?")
-    an.add_argument("--role", default="analyst", choices=["analyst", "lead"])
+    an.add_argument("--role", default="tier2", choices=list(ROLES) + ["analyst"],
+                    help="viewer, tier1, tier2, responder, lead or admin (analyst = tier2)")
     an.add_argument("--generate", action="store_true", help="generate a random password and print it once")
     an.set_defaults(func=cmd_analyst)
 
@@ -326,7 +347,7 @@ def add_parsers(sub) -> None:
     dr.add_argument("--run-base", type=int, default=9001, help="first exercise run number (drills use run-9001 up)")
     dr.set_defaults(func=cmd_drill)
 
-    sv = s.add_parser("serve", help="analyst approval UI")
+    sv = s.add_parser("serve", help="the Blue console (approval UI and every Blue stage)")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8765)
     sv.set_defaults(func=cmd_serve)

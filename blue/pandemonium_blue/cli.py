@@ -26,7 +26,7 @@ from .replay.compose import ComposeError, docker_available
 from .replay.pcapgen import SAMPLES
 from .replay.runner import Replayer
 from .stack import Stack, smoke_check
-from . import detect_cli, pipeline_cli, soar_cli, triage_cli
+from . import console_cli, detect_cli, pipeline_cli, soar_cli, triage_cli
 
 
 def _print_result(result) -> None:
@@ -186,6 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
     detect_cli.add_parsers(sub)
     triage_cli.add_parsers(sub)
     soar_cli.add_parsers(sub)
+    console_cli.add_parsers(sub)
     return p
 
 

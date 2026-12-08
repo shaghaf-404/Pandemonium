@@ -1,4 +1,9 @@
-"""The analyst approval UI (FastAPI): queue, case view, Approve / Reject / Roll back, live progress.
+"""The Blue console (FastAPI): every Blue stage on one role-based site, with the SOAR
+approval queue, case view, Approve / Reject / Roll back and live progress.
+
+The read-only pages for telemetry, detection, triage and results live in
+console/pages.py; this module keeps the log-on, the session and every
+state-changing route. Roles and what each may do: console/roles.py.
 
 ``pandemonium-blue soar serve`` binds to 127.0.0.1 by default. In the lab it
 runs on SOAR-01 in the SOC VLAN, which Red cannot reach.
@@ -31,6 +36,8 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
+from ..console import layout, pages
+from ..console import roles as R
 from . import report
 from .auth import Accounts
 from .engine import ACTIVE, Soar, SoarError
@@ -92,31 +99,34 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             return None, f, PlainTextResponse("bad CSRF token or origin", 403)
         return s, f, None
 
-    def page(title: str, body: str, s: dict[str, Any] | None, data_attrs: str = "") -> HTMLResponse:
-        user = (f"<span>{e(s['analyst'])} ({e(s['role'])})</span> <form method='post' action='/logout' class='inline'>"
-                f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Log out</button></form>") if s else ""
-        feed = '<aside id="feed-box"><h3>Live</h3><ol id="feed"></ol></aside>' if s else ""
-        halted = "<div class='banner bad'>KILL SWITCH ON: no containment is applied until a lead resumes.</div>" if soar.cfg.halted else ""
-        return HTMLResponse(f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} - Blue SOAR</title>
-<link rel="stylesheet" href="/static/app.css"></head><body {data_attrs}>
-<header><a href="/" class="brand">Pandemonium Blue SOAR</a><nav><a href="/">Queue</a><a href="/cases">Cases</a>
-<a href="/audit">Audit log</a></nav><div class="who">{user}</div></header>{halted}
-<main>{body}</main>{feed}
-<script src="/static/app.js"></script></body></html>""")
+    def page(title: str, body: str, s: dict[str, Any] | None, data_attrs: str = "", active: str = "") -> HTMLResponse:
+        return HTMLResponse(layout.frame(title, body, s, active=active, halted=soar.cfg.halted, data_attrs=data_attrs))
 
-    def need(request: Request):
+    def forbidden(s: dict[str, Any], what: str) -> HTMLResponse:
+        soar._audit(s["analyst"], "forbidden", what=what, role=s["role"])
+        body = (f"<h1>Not available to your role</h1><p>{e(R.label(s['role']))} accounts cannot {e(what)}. "
+                f"Ask an administrator if you need it.</p>")
+        resp = page("Not allowed", body, s)
+        resp.status_code = 403
+        return resp
+
+    def need(request: Request, perm: str = "view_metrics", what: str = "open this page"):
         s = who(request)
-        return s, (None if s else RedirectResponse("/login", 303))
+        if s is None:
+            return None, RedirectResponse("/login", 303)
+        if not R.can(s["role"], perm):
+            return s, forbidden(s, what)
+        return s, None
 
     # ------------------------------------------------------------------ login
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, msg: str = ""):
-        body = f"""<h1>Analyst log-on</h1>{f"<p class='bad'>{e(msg)}</p>" if msg else ""}
+        body = f"""<h1>Log on</h1>{f"<p class='bad'>{e(msg)}</p>" if msg else ""}
 <form method="post" action="/login" class="card narrow"><label>Analyst <input name="analyst" autocomplete="username" required></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label><button>Log on</button></form>
-<p class="muted">Accounts: <code>pandemonium-blue soar analyst add NAME</code>.</p>"""
+<p class="muted">Accounts are made by an administrator (Admin, Accounts) or with
+<code>pandemonium-blue soar analyst add NAME --role ROLE</code>.</p>"""
         return page("Log on", body, None)
 
     @app.post("/login")
@@ -128,11 +138,11 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         if accounts.locked(name):
             soar._audit(name or "?", "login_locked")
             return RedirectResponse("/login?msg=Too+many+failed+log-ons%3B+wait+a+minute", 303)
-        if not accounts.check(name, f.get("password", "")):
+        if not accounts.check(name, f.get("password", "")):   # a disabled account never passes
             soar._audit(name or "?", "login_failed")
             return RedirectResponse("/login?msg=Wrong+name+or+password", 303)
         sid = secrets.token_urlsafe(32)
-        sessions[sid] = {"analyst": name, "role": accounts.role(name) or "analyst", "csrf": secrets.token_urlsafe(24),
+        sessions[sid] = {"analyst": name, "role": accounts.role(name) or "viewer", "csrf": secrets.token_urlsafe(24),
                          "expires": time.time() + SESSION_TTL}
         soar._audit(name, "login")
         resp = RedirectResponse("/", 303)
@@ -183,22 +193,24 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                 f"<th>Contained at</th><th>Lifts at</th></tr>"
                 + ("".join(active) or "<tr><td colspan=6 class='muted'>None.</td></tr>") + "</table>")
 
-    @app.get("/", response_class=HTMLResponse)
-    def home(request: Request):
-        s, redirect = need(request)
+    @app.get("/queue", response_class=HTMLResponse)
+    def queue(request: Request):
+        s, redirect = need(request, "view_evidence", "see the approval queue")
         if redirect:
             return redirect
-        return page("Queue", f"<h1>Approval queue</h1><div id='queue' data-fragment='/fragment/queue'>{queue_html()}</div>", s)
+        return page("Approval queue", f"<h1>Approval queue</h1><div id='queue' data-fragment='/fragment/queue'>{queue_html()}</div>",
+                    s, active="/queue")
 
     @app.get("/fragment/queue", response_class=HTMLResponse)
     def queue_fragment(request: Request):
-        if not who(request):
+        s = who(request)
+        if not s or not R.can(s["role"], "view_evidence"):
             return PlainTextResponse("log on", 401)
         return HTMLResponse(queue_html())
 
     @app.get("/cases", response_class=HTMLResponse)
     def cases(request: Request, env: str = ""):
-        s, redirect = need(request)
+        s, redirect = need(request, "view_evidence", "see incident cases")
         if redirect:
             return redirect
         rows = []
@@ -212,9 +224,10 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                         f"<td>{e(', '.join(f.get('mitre_techniques') or []))}</td><td>{e(tri.get('verdict') or '-')}</td>"
                         f"<td>{TAINT_BADGE if (c.get('taint') or {}).get('tainted') else ''}</td><td>{badge(c['status'])}</td></tr>")
         envs = " ".join(f"<a href='/cases?env={k}'>{k}</a>" for k in soar.cfg.environments)
-        return page("Cases", f"<h1>Cases</h1><p>Filter: <a href='/cases'>all</a> {envs}</p><table><tr><th>Incident</th><th>Env</th>"
+        return page("Cases", f"<h1>Cases</h1><p class='filters'>Environment: <a href='/cases'>all</a> {envs}</p><table><tr><th>Incident</th><th>Env</th>"
                              f"<th>Source</th><th>Attacker</th><th>Asset</th><th>Techniques</th><th>LLM verdict</th><th>Tainted</th>"
-                             f"<th>Status</th></tr>{''.join(rows)}</table>", s)
+                             f"<th>Status</th></tr>{''.join(rows) or '<tr><td colspan=9 class=muted>No cases yet. Run pandemonium-blue soar ingest datasets or soar drill.</td></tr>'}</table>",
+                    s, active="/cases")
 
     def steps_html(a: dict[str, Any]) -> str:
         order = ["proposed", "approved", "applying", "verify", "rollback"]
@@ -239,7 +252,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         book = soar.books[a["playbook"]]
         forms = ""
         csrf = f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'>"
-        if a["state"] == "proposed":
+        role = s["role"]
+        if a["state"] == "proposed" and R.can(role, "approve"):
             mine = any(v["analyst"] == s["analyst"] for v in votes)
             forms += (f"<form method='post' action='/action/{e(a['action_id'])}/approve' class='inline'>{csrf}"
                       f"<input type='hidden' name='params_hash' value='{e(a['params_hash'])}'>"
@@ -250,7 +264,10 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                       f"<button class='stop'>Reject</button></form>")
             if mine:
                 forms += "<p class='muted'>You approved this. A second analyst has to approve it too.</p>"
-        if a["state"] in ("contained", "applied_unverified", "verify_failed", "rendered", "rollback_failed") and book.rollback_supported:
+        elif a["state"] == "proposed":
+            forms += f"<p class='muted'>Waiting for a tier 2 analyst, responder or lead to approve.</p>"
+        if (a["state"] in ("contained", "applied_unverified", "verify_failed", "rendered", "rollback_failed") and book.rollback_supported
+                and R.can(role, "rollback")):
             forms += (f"<form method='post' action='/action/{e(a['action_id'])}/rollback' class='inline'>{csrf}"
                       f"<input name='reason' placeholder='why roll back' required maxlength='200'><button>Roll back</button></form>")
         calls = []
@@ -280,7 +297,7 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     @app.get("/case/{case_id}", response_class=HTMLResponse)
     def case_view(request: Request, case_id: str, msg: str = ""):
-        s, redirect = need(request)
+        s, redirect = need(request, "view_evidence", "open incident cases")
         if redirect:
             return redirect
         c = soar.store.case(case_id)
@@ -319,10 +336,11 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                            f"<td><code>{e(json.dumps(ev.get('details') or ev.get('message') or ev.get('raw') or '')[:240])}</code></td></tr>")
         acts = "".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"]))
         opts = "".join(f"<option value='{e(p)}'>{e(p)}</option>" for p in soar.books)
+        modes = "<option>dry-run</option>" + ("<option>live</option>" if R.can(s["role"], "propose_live") else "")
         propose = (f"<form method='post' action='/case/{e(case_id)}/propose' class='inline card'>"
                    f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><b>Propose containment</b> "
                    f"<select name='playbook'><option value=''>let SOAR pick</option>{opts}</select> "
-                   f"<select name='mode'><option>dry-run</option><option>live</option></select> <button>Propose</button></form>")
+                   f"<select name='mode'>{modes}</select> <button>Propose</button></form>") if R.can(s["role"], "propose_dry_run") else ""
         kv = "".join(f"<tr><th>{e(k)}</th><td>{e(str(v))}</td></tr>" for k, v in [
             ("Status", c["status"]), ("Environment", c["env"]), ("Source", c.get("dataset")), ("Attacker", f.get("source_ip")),
             ("Target", f.get("target_ip")), ("Asset", f"{f.get('asset_id')} ({f.get('asset_criticality')})"), ("User", f.get("user")),
@@ -334,27 +352,28 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                 f"<h2>Detections</h2><table><tr><th>Id</th><th>Layer</th><th>Detector</th><th>Technique</th><th>Why</th></tr>{''.join(dets)}</table>"
                 f"<h2>Evidence events</h2><table><tr><th>Id</th><th>Time</th><th>Sensor</th><th>Flow</th><th>Details</th></tr>{''.join(evs)}</table>"
                 f"<p><a href='/report/{e(case_id)}'>NIST 800-61r3 incident report</a> | vault: <code>{e(str(folder))}</code></p>")
-        return page(f"Incident {case_id}", body, s, f"data-case='{e(case_id)}'")
+        return page(f"Incident {case_id}", body, s, f"data-case='{e(case_id)}'", active="/cases")
 
     @app.get("/fragment/case/{case_id}", response_class=HTMLResponse)
     def case_fragment(request: Request, case_id: str):
         s = who(request)
         c = soar.store.case(case_id)
-        if not s or not c:
+        if not s or not c or not R.can(s["role"], "view_evidence"):
             return PlainTextResponse("", 401)
         return HTMLResponse("".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"])))
 
     @app.get("/report/{case_id}", response_class=HTMLResponse)
     def report_view(request: Request, case_id: str):
-        if not who(request):
-            return RedirectResponse("/login", 303)
+        s, redirect = need(request, "view_evidence", "read incident reports")
+        if redirect:
+            return redirect
         if soar.store.case(case_id) is None:
             return PlainTextResponse("no such case", 404)
         return HTMLResponse(report.to_html(report.build(soar, case_id)))
 
     @app.get("/audit", response_class=HTMLResponse)
     def audit(request: Request):
-        s, redirect = need(request)
+        s, redirect = need(request, "view_audit", "read the audit log")
         if redirect:
             return redirect
         chain = soar.store.verify_audit()
@@ -363,12 +382,12 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                        f"<td><code>{e(r['hash'][:12])}</code></td></tr>" for r in reversed(soar.store.audit_rows()[-300:]))
         state = f"<span class='badge {'good' if chain['ok'] else 'bad'}'>{'chain intact' if chain['ok'] else 'CHAIN BROKEN at ' + str(chain.get('broken_at'))}</span>"
         halt = ""
-        if s["role"] == "lead":
-            act = "resume" if soar.cfg.halted else "halt"
+        act = "resume" if soar.cfg.halted else "halt"
+        if R.can(s["role"], act):
             halt = (f"<form method='post' action='/{act}' class='inline'><input type='hidden' name='csrf' value='{e(s['csrf'])}'>"
                     f"<button class='{'go' if act == 'resume' else 'stop'}'>{'Resume containment' if act == 'resume' else 'Kill switch: stop all containment'}</button></form>")
         return page("Audit", f"<h1>Audit log {state}</h1><p>{chain['rows']} rows, head <code>{e(str(chain.get('head', ''))[:16])}</code></p>{halt}"
-                             f"<table><tr><th>#</th><th>When</th><th>Who</th><th>Event</th><th>Case</th><th>Data</th><th>Hash</th></tr>{rows}</table>", s)
+                             f"<table><tr><th>#</th><th>When</th><th>Who</th><th>Event</th><th>Case</th><th>Data</th><th>Hash</th></tr>{rows}</table>", s, active="/audit")
 
     # ------------------------------------------------------------------ actions
 
@@ -380,6 +399,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, f, err = await posted(request)
         if err:
             return err
+        if not R.can(s["role"], "propose_live" if f.get("mode") == "live" else "propose_dry_run"):
+            return forbidden(s, f"propose {f.get('mode') or 'dry-run'} containment")
         try:
             soar.propose(case_id, f.get("playbook") or None, mode=f.get("mode") or None, actor=f"soar:proposer/{s['analyst']}")
             return RedirectResponse(f"/case/{case_id}", 303)
@@ -391,6 +412,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, f, err = await posted(request)
         if err:
             return err
+        if not R.can(s["role"], "approve"):
+            return forbidden(s, "approve containment")
         a = soar.store.action(action_id)
         if a is None:
             return PlainTextResponse("no such action", 404)
@@ -407,6 +430,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, f, err = await posted(request)
         if err:
             return err
+        if not R.can(s["role"], "reject"):
+            return forbidden(s, "reject proposals")
         a = soar.store.action(action_id)
         if a is None:
             return PlainTextResponse("no such action", 404)
@@ -421,6 +446,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, f, err = await posted(request)
         if err:
             return err
+        if not R.can(s["role"], "rollback"):
+            return forbidden(s, "roll back containment")
         a = soar.store.action(action_id)
         if a is None:
             return PlainTextResponse("no such action", 404)
@@ -435,8 +462,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, _, err = await posted(request)
         if err:
             return err
-        if s["role"] != "lead":
-            return PlainTextResponse("leads only", 403)
+        if not R.can(s["role"], "halt"):
+            return forbidden(s, "use the kill switch")
         soar.cfg.kill_switch_file.parent.mkdir(parents=True, exist_ok=True)
         soar.cfg.kill_switch_file.write_text(f"halted by {s['analyst']}\n", encoding="utf-8")
         soar._audit(s["analyst"], "kill_switch_on")
@@ -447,8 +474,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         s, _, err = await posted(request)
         if err:
             return err
-        if s["role"] != "lead":
-            return PlainTextResponse("leads only", 403)
+        if not R.can(s["role"], "resume"):
+            return forbidden(s, "resume containment after a halt")
         soar.cfg.kill_switch_file.unlink(missing_ok=True)
         soar._audit(s["analyst"], "kill_switch_off")
         return RedirectResponse("/audit", 303)
@@ -463,14 +490,16 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     @app.get("/api/action/{action_id}")
     def api_action(request: Request, action_id: str):
-        if not who(request):
+        s = who(request)
+        if not s or not R.can(s["role"], "view_evidence"):
             return JSONResponse({"error": "log on"}, 401)
         a = soar.store.action(action_id)
         return JSONResponse(a if a else {"error": "no such action"}, 200 if a else 404)
 
     @app.get("/api/events")
     async def events(request: Request, since: int = -1):
-        if not who(request):
+        s = who(request)
+        if not s or not (R.can(s["role"], "view_evidence") or R.can(s["role"], "view_audit")):
             return JSONResponse({"error": "log on"}, 401)
         # a new page starts with the last few events so the feed is never blank
         start = max(0, soar.store.audit_head()["seq"] - 15) if since < 0 else since
@@ -486,6 +515,9 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                     yield f"id: {r['seq']}\ndata: {json.dumps(msg)}\n\n"
                 await asyncio.sleep(0.7)
         return StreamingResponse(stream(), media_type="text/event-stream")
+
+    pages.register(app, pages.Ctx(soar=soar, accounts=accounts, sessions=sessions, who=who, need=need, posted=posted,
+                                  page=page, forbidden=forbidden))
 
     @app.get("/static/{name}")
     def static(name: str):
