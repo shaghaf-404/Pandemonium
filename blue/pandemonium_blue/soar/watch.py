@@ -290,7 +290,11 @@ def unalias(value: Any, back: dict[str, str]) -> Any:
 def playbook_options(facts: dict[str, Any], env) -> dict[str, Any]:
     """What SOAR's rules allow for this case, handed to the AI so it ranks real options."""
     from .playbooks import select
-    return {"options": dict(select(facts, env)) or None, "facts": facts}
+    # only playbooks this environment has a device for: offering one it cannot run is not advice
+    options = {pb: why for pb, why in select(facts, env) if pb in env.playbook_adapters}
+    if not options:
+        options = {"none": "no playbook this environment can run fits the case"}
+    return {"options": options, "facts": facts}
 
 
 def llm_triage(model: str | None = None) -> Callable | None:

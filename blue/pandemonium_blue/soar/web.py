@@ -41,6 +41,7 @@ from ..console import roles as R
 from . import report
 from .auth import Accounts
 from .engine import ACTIVE, Soar, SoarError
+from .playbooks import select as pb_select
 
 STATIC = Path(__file__).with_name("static")
 SESSION_TTL = 8 * 3600
@@ -337,7 +338,11 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                            f"<td>{e(str((ev.get('source') or {}).get('ip')))} -> {e(str((ev.get('destination') or {}).get('ip')))}:{e(str((ev.get('destination') or {}).get('port')))}</td>"
                            f"<td><code>{e(json.dumps(ev.get('details') or ev.get('message') or ev.get('raw') or '')[:240])}</code></td></tr>")
         acts = "".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"]))
-        opts = "".join(f"<option value='{e(p)}'>{e(p)}</option>" for p in soar.books)
+        env_c = soar.cfg.env(c["env"])
+        # only playbooks this environment has a device for; SOAR's own pick for the case comes first
+        fits = [p for p, _ in pb_select(f, env_c) if p in env_c.playbook_adapters]
+        usable = fits + [p for p in soar.books if p in env_c.playbook_adapters and p not in fits]
+        opts = "".join(f"<option value='{e(p)}'>{e(p)}{' (fits this case)' if p in fits else ''}</option>" for p in usable)
         modes = "<option>dry-run</option>" + ("<option>live</option>" if R.can(s["role"], "propose_live") else "")
         propose = (f"<form method='post' action='/case/{e(case_id)}/propose' class='inline card'>"
                    f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><b>Propose containment</b> "
@@ -451,9 +456,13 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                 soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason="llm_unavailable")
                 return
             c = soar.store.case(case_id)
+            if c.get("triage"):         # the watcher got there first
+                triage_jobs.pop(case_id, None)
+                return
             rec = fn(c["incident"], _vault_lines(case_id, "detections"), _vault_lines(case_id, "events"),
                      **watch.playbook_options(c["facts"], soar.cfg.env(c["env"])))
-            soar.set_triage(case_id, rec, actor=f"soar:triage/{analyst}")
+            if not (soar.store.case(case_id) or {}).get("triage"):
+                soar.set_triage(case_id, rec, actor=f"soar:triage/{analyst}")
             triage_jobs.pop(case_id, None)
         except Exception as exc:     # advice only: a failure is shown, never raised
             triage_jobs[case_id] = f"The AI could not finish: {type(exc).__name__}: {str(exc)[:200]}"

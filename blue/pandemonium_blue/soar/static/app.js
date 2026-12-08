@@ -3,6 +3,8 @@
 // 2. Pages with data-refresh reload themselves (system health).
 // 3. Live activity: follows the audit chain over Server-Sent Events and refreshes
 //    the queue and the open case in place.
+// 4. The AI advice card updates itself while the AI works.
+// 5. Dashboards and lists refresh their content in place.
 (function () {
   "use strict";
 
@@ -51,6 +53,50 @@
     }, 4000);
   }
 
+  // 5. Dashboards and lists (cases, queue, incidents, reports, ...) refresh their
+  //    content in place: on live activity and every 15 s, never while you type,
+  //    select text or have a form open, and keeping the scroll position and open sections.
+  var LIVE_PAGES = ["/", "/cases", "/queue", "/incidents", "/telemetry", "/reports", "/soar-results",
+                    "/audit", "/vault", "/deception", "/redcheck", "/outcomes"];
+  var main = document.querySelector("main");
+  var livePage = main && LIVE_PAGES.indexOf(window.location.pathname) >= 0 && !document.querySelector("[data-refresh]");
+  var softPending = null;
+
+  function busy() {
+    var a = document.activeElement;
+    if (a && main.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) { return true; }
+    var sel = window.getSelection && window.getSelection();
+    return !!(sel && String(sel).length);
+  }
+
+  function softRefresh() {
+    if (!livePage || document.hidden || busy()) { return; }
+    fetch(window.location.href, {credentials: "same-origin"}).then(function (r) {
+      return r.ok && !r.redirected ? r.text() : null;
+    }).then(function (html) {
+      if (html === null || busy()) { return; }
+      var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("main");
+      if (!fresh) { return; }
+      var open = [];
+      var ds = main.querySelectorAll("details");
+      for (var i = 0; i < ds.length; i++) { open.push(ds[i].open); }
+      var y = window.scrollY;
+      // the page is rendered server-side with every value escaped
+      main.innerHTML = fresh.innerHTML;
+      var nd = main.querySelectorAll("details");
+      for (var j = 0; j < nd.length && j < open.length; j++) { nd[j].open = open[j]; }
+      sizeBars(main);
+      window.scrollTo(0, y);
+    });
+  }
+
+  function softSoon() {
+    if (!livePage) { return; }
+    if (softPending) { clearTimeout(softPending); }
+    softPending = setTimeout(softRefresh, 1000);
+  }
+  if (livePage) { setInterval(softRefresh, 15000); }
+
   var feed = document.getElementById("feed");
   if (!feed || typeof EventSource === "undefined") { return; }
 
@@ -77,5 +123,6 @@
     while (feed.childNodes.length > 60) { feed.removeChild(feed.lastChild); }
     var caseId = document.body.getAttribute("data-case");
     if (!caseId || ev.case_id === caseId || document.getElementById("queue")) { refreshSoon(); }
+    softSoon();
   };
 })();

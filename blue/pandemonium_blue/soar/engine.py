@@ -156,8 +156,11 @@ class Soar:
 
     def set_triage(self, case_id: str, triage: dict[str, Any], actor: str = "soar:ingest") -> None:
         """Attach the LLM's triage to a case opened before it was ready. Advice only (ai_inferred)."""
-        if self.store.case(case_id) is None:
+        case = self.store.case(case_id)
+        if case is None:
             raise SoarError("unknown_case", case_id)
+        if case.get("triage"):          # the first advice stands; the vault never overwrites
+            return
         self.store.update("cases", "case_id", case_id, triage=triage)
         self._vault(case_id, "triage.json", {**triage, "provenance": "ai_inferred"}, actor,
                     "LLM triage, advisory only (ai_inferred)")
@@ -175,6 +178,8 @@ class Soar:
         mode = mode or self.cfg.default_mode
         candidates = pb_mod.select(case["facts"], env)
         if playbook is None:
+            # SOAR's own pick: the best fit this environment has a device for
+            candidates = [c for c in candidates if c[0] in env.playbook_adapters] or candidates
             if not candidates:
                 self._audit(actor, "no_playbook_fits", case_id)
                 raise SoarError("no_playbook", "no playbook fits this incident's evidence")
