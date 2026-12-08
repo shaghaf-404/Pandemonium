@@ -46,7 +46,7 @@ def frame(title: str, body: str, s: dict[str, Any] | None, *, active: str = "", 
         role = s["role"]
         user = (f"<span class='user'>{e(s['analyst'])}</span><span class='role'>{e(roles.label(role))}</span>"
                 f"<form method='post' action='/logout' class='inline'><input type='hidden' name='csrf' value='{e(s['csrf'])}'>"
-                f"<button class='quiet'>Log out</button></form>")
+                f"<button class='quiet'>Sign out</button></form>")
         live = roles.can(role, "view_evidence") or roles.can(role, "view_audit")
         feed = "<aside id='feed-box'><h3>Activity</h3><ol id='feed'></ol></aside>" if live else ""
         side = f"<nav class='side'>{nav_html(role, active)}</nav>"

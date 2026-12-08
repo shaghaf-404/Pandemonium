@@ -122,12 +122,20 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, msg: str = ""):
-        body = f"""<h1>Log on</h1>{f"<p class='bad'>{e(msg)}</p>" if msg else ""}
-<form method="post" action="/login" class="card narrow"><label>Analyst <input name="analyst" autocomplete="username" required></label>
-<label>Password <input name="password" type="password" autocomplete="current-password" required></label><button>Log on</button></form>
-<p class="muted">Accounts are made by an administrator (Admin, Accounts) or with
-<code>pandemonium-blue soar analyst add NAME --role ROLE</code>.</p>"""
-        return page("Log on", body, None)
+        err = f"<p class='signin-error'>{e(msg)}</p>" if msg else ""
+        stages = "".join(f"<li><span>{n}</span>{e(t)}</li>" for n, t in enumerate(
+            ("Collect: Wazuh, Suricata, Zeek", "Normalize and label", "Detect: Sigma rules, ML, honeytokens",
+             "Triage: local LLM with cited evidence", "Contain: only after an analyst approves", "Verify, roll back, report"), 1))
+        body = f"""<div class="signin">
+<div class="signin-intro"><span class="eyebrow">Pandemonium cyber range</span><h1>Blue Team SOC console</h1>
+<p>One place to watch the whole Blue pipeline, test it by hand and approve containment.</p><ol class="signin-stages">{stages}</ol></div>
+<form method="post" action="/login" class="signin-card"><h2>Sign in</h2>{err}
+<label>Username<input name="analyst" autocomplete="username" autofocus required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="go">Sign in</button>
+<p class="note">No account yet? The first passwords are in <code>var\\soar\\analysts-initial.txt</code>; an administrator adds others under Admin, Accounts.</p></form>
+</div>"""
+        return page("Sign in", body, None)
 
     @app.post("/login")
     async def login(request: Request):
@@ -137,7 +145,7 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             return PlainTextResponse("bad origin", 403)
         if accounts.locked(name):
             soar._audit(name or "?", "login_locked")
-            return RedirectResponse("/login?msg=Too+many+failed+log-ons%3B+wait+a+minute", 303)
+            return RedirectResponse("/login?msg=Too+many+failed+sign-ins%3B+wait+a+minute", 303)
         if not accounts.check(name, f.get("password", "")):   # a disabled account never passes
             soar._audit(name or "?", "login_failed")
             return RedirectResponse("/login?msg=Wrong+name+or+password", 303)
@@ -205,7 +213,7 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
     def queue_fragment(request: Request):
         s = who(request)
         if not s or not R.can(s["role"], "view_evidence"):
-            return PlainTextResponse("log on", 401)
+            return PlainTextResponse("sign in first", 401)
         return HTMLResponse(queue_html())
 
     @app.get("/cases", response_class=HTMLResponse)
@@ -485,14 +493,14 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
     @app.get("/api/summary")
     def api_summary(request: Request):
         if not who(request):
-            return JSONResponse({"error": "log on"}, 401)
+            return JSONResponse({"error": "sign in first"}, 401)
         return soar.summary()
 
     @app.get("/api/action/{action_id}")
     def api_action(request: Request, action_id: str):
         s = who(request)
         if not s or not R.can(s["role"], "view_evidence"):
-            return JSONResponse({"error": "log on"}, 401)
+            return JSONResponse({"error": "sign in first"}, 401)
         a = soar.store.action(action_id)
         return JSONResponse(a if a else {"error": "no such action"}, 200 if a else 404)
 
@@ -500,7 +508,7 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
     async def events(request: Request, since: int = -1):
         s = who(request)
         if not s or not (R.can(s["role"], "view_evidence") or R.can(s["role"], "view_audit")):
-            return JSONResponse({"error": "log on"}, 401)
+            return JSONResponse({"error": "sign in first"}, 401)
         # a new page starts with the last few events so the feed is never blank
         start = max(0, soar.store.audit_head()["seq"] - 15) if since < 0 else since
 

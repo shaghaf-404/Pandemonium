@@ -53,7 +53,7 @@ Notes:
 
 ### The Blue console
 
-Log on with an account from `var\soar\analysts-initial.txt`. The `admin`
+Sign in with an account from `var\soar\analysts-initial.txt`. The `admin`
 account makes the others (Admin, Accounts), each with a generated password
 shown once. Every number on the console is read from files the pipeline
 wrote on this machine; a page whose data is missing names the command that

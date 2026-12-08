@@ -136,7 +136,7 @@ def register(app: FastAPI, ctx: Ctx) -> None:
     @app.get("/api/health")
     def api_health(request: Request):
         if not ctx.who(request):
-            return JSONResponse({"error": "log on"}, 401)
+            return JSONResponse({"error": "sign in first"}, 401)
         rows = H.check_all()
         return {"checks": rows, "summary": H.summary(rows), "halted": soar.cfg.halted}
 
@@ -442,7 +442,7 @@ def register(app: FastAPI, ctx: Ctx) -> None:
     @app.get("/figure/{name}")
     def figure(request: Request, name: str):
         if not ctx.who(request):
-            return PlainTextResponse("log on", 401)
+            return PlainTextResponse("sign in first", 401)
         path = D.figures().get(name)
         if path is None or not path.is_file():
             return PlainTextResponse("not found", 404)

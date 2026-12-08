@@ -219,7 +219,7 @@ Write-Host "== Health" -ForegroundColor Cyan
 Write-Host ""
 $script:steps | Format-Table -AutoSize | Out-Host
 Write-Host "Blue console:  http://127.0.0.1:$Port" -ForegroundColor Green
-Write-Host "Log on with an account from var\soar\analysts-initial.txt (admin manages accounts in Admin > Accounts)."
+Write-Host "Sign in with an account from var\soar\analysts-initial.txt (admin manages accounts in Admin > Accounts)."
 Write-Host "Stop everything:  .\stop-blue.ps1"
 Stop-Transcript | Out-Null
 if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$Port/" }
