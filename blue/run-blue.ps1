@@ -12,6 +12,7 @@
       full     telemetry + LLM + containment lab + console   (default)
       demo     LLM + containment lab + console               (no Wazuh; lightest live demo)
       soc      telemetry + LLM + console                     (monitoring, no lab)
+      local    LLM + console                                 (no Docker; for the test shop: localsite demo)
       console  console only                                  (results pages read files; no Docker)
 
     Docker Desktop and EVE-NG (VMware) cannot run at the same time on this PC.
@@ -24,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("full", "demo", "soc", "console")]
+    [ValidateSet("full", "demo", "soc", "local", "console")]
     [string]$Profile = "full",
     [int]$Port = 8765,
     [switch]$NoBrowser,
@@ -43,7 +44,7 @@ Set-Location $BlueDir
 
 $want = @{
     telemetry = $Profile -in @("full", "soc")
-    llm       = $Profile -in @("full", "demo", "soc")
+    llm       = $Profile -in @("full", "demo", "soc", "local")
     lab       = $Profile -in @("full", "demo")
 }
 $needDocker = $want.telemetry -or $want.lab

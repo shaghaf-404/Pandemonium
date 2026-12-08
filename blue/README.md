@@ -34,6 +34,7 @@ Profiles, because Docker Desktop has about 8 GB on a 16 GB PC:
 .\run-blue.ps1 -Profile demo      # LLM + containment lab + console, no Wazuh (lightest live demo)
 .\run-blue.ps1 -Profile soc       # telemetry + LLM + console, no lab
 .\run-blue.ps1 -Profile console   # console only; every results page reads files, no Docker
+.\run-blue.ps1 -Profile local     # console + local AI, no Docker (for the test shop: localsite demo)
 .\run-blue.ps1 -Port 8780 -NoBrowser
 ```
 
@@ -222,7 +223,7 @@ A small test shop runs on `http://127.0.0.1:8090` (three accounts, a search
 box, an admin API), gets attacked from this PC, and Blue reacts end to end:
 
 ```powershell
-.\run-blue.ps1 -Profile console          # the Blue console, if it is not up
+.\run-blue.bat -Profile local            # the Blue console and the local AI, no Docker
 pandemonium-blue localsite demo           # shop + case watcher + attack; leave it open
 ```
 
