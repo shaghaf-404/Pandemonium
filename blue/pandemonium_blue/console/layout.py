@@ -30,7 +30,8 @@ NAV = [
 def nav_html(role: str, active: str) -> str:
     out = []
     for section, items in NAV:
-        links = [f"<a href='{p}'{' class=\"on\"' if p == active else ''}>{e(label)}</a>"
+        on = ' class="on"'
+        links = [f"<a href='{p}'{on if p == active else ''}>{e(label)}</a>"
                  for p, label, perm in items if roles.can(role, perm)]
         if links:
             out.append(f"<div class='navsec'><span>{e(section)}</span>{''.join(links)}</div>")
