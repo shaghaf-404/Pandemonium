@@ -297,6 +297,23 @@ def playbook_options(facts: dict[str, Any], env) -> dict[str, Any]:
     return {"options": options, "facts": facts}
 
 
+def settle_playbook(output: Any, options: dict[str, str] | None) -> Any:
+    """The playbook comes from SOAR's rules, not from the small model: it reads the
+    evidence well enough to summarise it, but picks a playbook barely better than chance.
+    The model's own pick is kept beside it as ``ai_playbook``."""
+    if not isinstance(output, dict) or not options:
+        return output
+    ai = output.get("playbook") if isinstance(output.get("playbook"), dict) else {}
+    pick = next((p for p in options if p != "none"), "none")
+    if output.get("verdict") == "benign":
+        pick = "none"
+    output["ai_playbook"] = ai.get("name")
+    output["playbook"] = {"name": pick, "evidence": ai.get("evidence") or [], "source": "soar_rules",
+                          "reason": "the AI calls this benign" if pick == "none" and output.get("verdict") == "benign"
+                          else options.get(pick, "no playbook this environment can run fits the case")}
+    return output
+
+
 def llm_triage(model: str | None = None) -> Callable | None:
     """The Phase 4 triage for one live incident, or None when Ollama or the ATT&CK index is not there."""
     try:
@@ -334,6 +351,7 @@ def llm_triage(model: str | None = None) -> Callable | None:
                 header[k] = facts[k]
         if options:
             header["containment_options"] = options
+        header["containment_status"] = "nothing has been contained, blocked or isolated yet"
         bundle = {"incident": {k: v for k, v in header.items() if v not in (None, [], {})},
                   "detections": [detection_view(d) for d in picked], "events": shown}
         short, back = alias_bundle(bundle)
@@ -342,7 +360,7 @@ def llm_triage(model: str | None = None) -> Callable | None:
                          **{k: LIVE[k] for k in ("rag_k", "max_pinned", "max_cites", "options")})
         out = {k: rec.get(k) for k in ("model", "mode", "rag_mode", "status", "output", "provenance",
                                        "first_pass_valid", "repaired")}
-        out["output"] = unalias(out["output"], back)
+        out["output"] = settle_playbook(unalias(out["output"], back), options)
         out["seconds"] = round(sum(a.get("seconds") or 0 for a in rec.get("attempts") or []), 1)
         return out
     return run

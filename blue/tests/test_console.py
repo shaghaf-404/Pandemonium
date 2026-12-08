@@ -254,3 +254,13 @@ def test_ai_may_only_pick_playbooks_soar_allows():
     names = output_schema(playbooks=["disable_ad_account", "block_ip_edge"])["properties"]["playbook"]["properties"]["name"]["enum"]
     assert set(names) == {"disable_ad_account", "block_ip_edge", "none"}
     assert "kill_process_isolate_endpoint" in output_schema()["properties"]["playbook"]["properties"]["name"]["enum"]
+
+
+def test_soar_rules_settle_the_playbook_not_the_model():
+    from pandemonium_blue.soar.watch import settle_playbook
+    opts = {"disable_ad_account": "credential abuse with account alice"}
+    out = settle_playbook({"verdict": "malicious", "playbook": {"name": "none", "evidence": ["det-1"]}}, opts)
+    assert out["playbook"]["name"] == "disable_ad_account" and out["playbook"]["source"] == "soar_rules"
+    assert out["ai_playbook"] == "none" and out["playbook"]["evidence"] == ["det-1"]
+    benign = settle_playbook({"verdict": "benign", "playbook": {"name": "disable_ad_account"}}, opts)
+    assert benign["playbook"]["name"] == "none"

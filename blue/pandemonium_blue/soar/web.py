@@ -412,11 +412,18 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         tnt = c.get("taint") or {}
         tri = (c.get("triage") or {}).get("output") or {}
         if tri:
+            pb = tri.get("playbook") or {}
+            if pb.get("source") == "soar_rules":
+                suggest = (f"<p>Playbook <b>{e(str(pb.get('name')))}</b>, picked by SOAR's rules: {e(str(pb.get('reason') or ''))}."
+                           + (f" <small>(the AI alone said {e(str(tri.get('ai_playbook')))})</small>"
+                              if tri.get("ai_playbook") and tri.get("ai_playbook") != pb.get("name") else "") + "</p>")
+            else:
+                suggest = f"<p>The AI suggests <b>{e(str(pb.get('name')))}</b>.</p>"
             return (f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
                     + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
                     + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
-                      f"{e(str((tri.get('technique') or {}).get('id')))}, suggests <b>{e(str((tri.get('playbook') or {}).get('name')))}</b>. "
-                      f"It cannot approve, reject or close anything.</p></div>")
+                      f"{e(str((tri.get('technique') or {}).get('id')))}.</p>{suggest}"
+                    "<p class='muted'>Advice only: it cannot approve, reject or close anything.</p></div>")
         job = triage_jobs.get(case_id)
         if job == "running":
             return ("<div data-running='1'><p class='muted'>No AI advice for this incident yet.</p>"
