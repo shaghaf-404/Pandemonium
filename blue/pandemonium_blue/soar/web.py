@@ -377,7 +377,11 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             return redirect
         if soar.store.case(case_id) is None:
             return PlainTextResponse("no such case", 404)
-        return HTMLResponse(report.to_html(report.build(soar, case_id)))
+        return HTMLResponse(report.to_html(report.build(soar, case_id), css_href="/report.css", back=f"/case/{case_id}"))
+
+    @app.get("/report.css")
+    def report_css():
+        return Response(report.CSS, media_type="text/css")
 
     @app.get("/audit", response_class=HTMLResponse)
     def audit(request: Request):

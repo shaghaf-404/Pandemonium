@@ -29,6 +29,10 @@ NAV = [
 ]
 
 
+#: Sections open by default; the others fold away until clicked (or hold the open page).
+OPEN_SECTIONS = ("Monitor", "Respond")
+
+
 def nav_html(role: str, active: str) -> str:
     out = []
     for section, items in NAV:
@@ -36,7 +40,9 @@ def nav_html(role: str, active: str) -> str:
         links = [f"<a href='{p}'{on if p == active else ''}>{e(label)}</a>"
                  for p, label, perm in items if roles.can(role, perm)]
         if links:
-            out.append(f"<div class='navsec'><span>{e(section)}</span>{''.join(links)}</div>")
+            here = any(p == active for p, _, _ in items)
+            opened = " open" if section in OPEN_SECTIONS or here else ""
+            out.append(f"<details class='navsec'{opened}><summary>{e(section)}</summary>{''.join(links)}</details>")
     return "".join(out)
 
 

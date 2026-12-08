@@ -294,26 +294,105 @@ def _md(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-CSS = """body{font:13px/1.5 "Segoe UI",Roboto,Arial,sans-serif;max-width:1040px;margin:0 auto;padding:28px 24px 48px;color:#1c2129;background:#fff}
-h1{font-size:19px;font-weight:600;margin:0 0 4px;padding-bottom:10px;border-bottom:2px solid #1b212b}
-h2{font-size:14px;font-weight:600;margin:26px 0 8px;padding-bottom:3px;border-bottom:1px solid #d5d9e0;text-transform:uppercase;letter-spacing:.04em;color:#2c3440}
-h3{font-size:13px;margin:14px 0 6px}p{margin:6px 0}
-table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:12.5px}
-td,th{border:1px solid #d5d9e0;padding:4px 7px;text-align:left;vertical-align:top;word-break:break-word}
-th{background:#f3f4f7;font-weight:600;color:#4a5261}
-pre{background:#f6f7f9;border:1px solid #d5d9e0;padding:8px;overflow:auto;font:12px Consolas,monospace;white-space:pre-wrap}
-.warn{border:1px solid #c9b46a;border-left:4px solid #8a5a00;background:#fdf8e6;padding:8px 10px}
-@media print{body{padding:0;max-width:none}h2{break-after:avoid}table{break-inside:auto}}"""
+CSS = """
+:root{--ink:#141a22;--ink2:#46505e;--muted:#7a8494;--line:#e1e5eb;--soft:#f5f7fa;--blue:#1f6fd1;--good:#17804e;--bad:#c2372b;--amber:#a86a00;
+  --mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#e9edf2;color:var(--ink);font:14px/1.55 "Segoe UI Variable Text","Segoe UI",Roboto,Arial,sans-serif}
+.rp{max-width:1080px;margin:28px auto 60px;background:#fff;border:1px solid #d7dde5;border-radius:10px;overflow:hidden}
+.rp-head{padding:30px 40px 24px;background:#10161d;color:#e6ecf2}
+.rp-kicker{font:600 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:#f2b43c}
+.rp-head h1{font-size:26px;line-height:1.25;margin:8px 0 12px;font-weight:600;color:#fff}
+.rp-meta{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px;color:#a9b5c2}
+.rp-meta code{color:#cfe3ff;font:12.5px var(--mono)}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font:600 11px/18px var(--mono);text-transform:uppercase;letter-spacing:.06em;border:1px solid}
+.pill.ok{color:#3ccb8c;border-color:#3ccb8c}.pill.bad{color:#ff6a5c;border-color:#ff6a5c}.pill.wait{color:#f2b43c;border-color:#f2b43c}
+.rp-nav{display:flex;gap:14px;padding:10px 40px;border-bottom:1px solid var(--line);font-size:12.5px;background:var(--soft)}
+.rp-nav a{color:var(--blue);text-decoration:none}
+.rp-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.rp-facts div{padding:14px 20px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.rp-facts div:nth-child(4n){border-right:0}
+.rp-facts span{display:block;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.rp-facts b{display:block;margin-top:4px;font:600 15px var(--mono);overflow-wrap:anywhere}
+.rp-steps{list-style:none;margin:0;padding:22px 40px 26px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-bottom:1px solid var(--line)}
+.rp-steps li{position:relative;padding-top:24px;padding-right:10px}
+.rp-steps li::before{content:"";position:absolute;top:7px;left:0;right:0;height:2px;background:var(--line)}
+.rp-steps li::after{content:"";position:absolute;top:1px;left:0;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--muted)}
+.rp-steps li.done::after{background:var(--blue);border-color:var(--blue)}
+.rp-steps li.done::before{background:var(--blue)}
+.rp-steps b{display:block;font-size:13px}.rp-steps small{display:block;color:var(--muted);font:12px var(--mono)}
+.rp-toc{padding:18px 40px;border-bottom:1px solid var(--line);columns:2;column-gap:40px;font-size:13px}
+.rp-toc a{display:block;color:var(--ink2);text-decoration:none;padding:2px 0}.rp-toc a:hover{color:var(--blue)}
+.rp-sec{padding:26px 40px 10px;border-bottom:1px solid var(--line)}
+.rp-sec h2{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:600;margin:0 0 14px}
+.rp-sec h2 span{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;background:#10161d;color:#fff;font:600 12px var(--mono)}
+.rp-sec h3{font-size:14px;margin:18px 0 8px}
+p{margin:6px 0 12px;max-width:80ch}
+table{border-collapse:collapse;width:100%;margin:6px 0 16px;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:break-word}
+thead th,tr.h th{background:var(--soft);font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+table.kv th{width:210px;color:var(--ink2);font-weight:600;background:transparent}
+td.mono,td code{font:12px var(--mono);color:var(--ink2)}
+pre{background:#0f151c;color:#d4dee9;border-radius:8px;padding:12px 14px;overflow:auto;font:12px/1.5 var(--mono);white-space:pre-wrap;margin:6px 0 14px}
+.warn{border:1px solid #e8c56b;border-left:4px solid var(--amber);background:#fff8e6;padding:10px 14px;border-radius:6px}
+ul{margin:4px 0 14px;padding-left:20px}li{margin:4px 0}
+.rp-foot{padding:16px 40px;color:var(--muted);font-size:12px}
+.muted{color:var(--muted)}.yes{color:var(--good);font-weight:600}.no{color:var(--bad);font-weight:600}
+@media (max-width:760px){.rp{margin:0;border-radius:0}.rp-facts{grid-template-columns:1fr 1fr}.rp-steps{grid-auto-flow:row}.rp-toc{columns:1}
+  .rp-head,.rp-sec,.rp-nav,.rp-toc,.rp-steps,.rp-foot{padding-left:18px;padding-right:18px}}
+@media print{body{background:#fff}.rp{margin:0;border:0}.rp-nav{display:none}.rp-sec{break-inside:auto}.rp-sec h2{break-after:avoid}
+  .rp-head{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+"""
 
 
-def to_html(data: dict[str, Any]) -> str:
+def _milestones(data: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """(label, UTC time) for each stage of the response, from the incident and the audit log."""
+    case, inc = data["case"], data["case"]["incident"]
+    first: dict[str, str] = {}
+    for r in data["audit"]:
+        first.setdefault(r["event"], r["ts"])
+    return [("Attack starts", case["facts"].get("t_attack_start")), ("Detected", inc.get("t_detect")),
+            ("Proposed", first.get("proposed")), ("Approved", first.get("quorum_reached") or first.get("approved")),
+            ("Contained", first.get("applied")), ("Verified", first.get("verified")), ("Rolled back", first.get("rolled_back"))]
+
+
+def to_html(data: dict[str, Any], css_href: str | None = None, back: str | None = None) -> str:
+    """The report as one page. In the console the style comes from css_href (the CSP forbids inline
+    style); the file written to the vault carries it inline so it opens anywhere."""
     e = html.escape
-    case = data["case"]
-    out = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>Incident {e(case['case_id'])}</title>"
-           f"<style>{CSS}</style></head><body><h1>Incident report {e(case['case_id'])}</h1>"
-           "<p>Format: NIST SP 800-61 Rev. 3 (CSF 2.0 Community Profile). Generated by pandemonium-blue SOAR.</p>"]
-    for title, blocks in sections(data):
-        out.append(f"<h2>{e(title)}</h2>")
+    case, facts, inc = data["case"], data["case"]["facts"], data["case"]["incident"]
+    acts = data["actions"]
+    live = any(a["mode"] == "live" for a in acts)
+    a0 = acts[0] if acts else None
+    t0 = a0["timeline"] if a0 else {}
+    style = f"<link rel='stylesheet' href='{e(css_href)}'>" if css_href else f"<style>{CSS}</style>"
+    status = case["status"]
+    pill = "ok" if status in ("recovered", "contained", "closed") else ("bad" if "fail" in status else "wait")
+    title = inc.get("summary") or f"Incident {case['case_id']}"
+    out = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+           f"<title>Incident report {e(case['case_id'])}</title>{style}</head><body><article class='rp'>",
+           f"<header class='rp-head'><div class='rp-kicker'>Incident report / NIST SP 800-61r3</div><h1>{e(title)}</h1>"
+           f"<div class='rp-meta'><span class='pill {pill}'>{e(status)}</span><code>{e(case['case_id'])}</code>"
+           f"<span>environment {e(case['env'])}</span><span>{'containment ran live' if live else 'dry run: nothing was sent'}</span>"
+           f"<span>opened {e(str(case.get('created_at') or '')[:19].replace('T', ' '))} UTC</span></div></header>"]
+    if back:
+        out.append(f"<nav class='rp-nav'><a href='{e(back)}'>&larr; back to the case</a><a href='/reports'>all reports</a>"
+                   f"<span>Print or save as PDF with Ctrl+P.</span></nav>")
+    fact = [("Attacker / source", facts.get("source_ip")), ("Target", facts.get("target_ip")),
+            ("Asset", f"{_fmt(facts.get('asset_id'))} ({_fmt(facts.get('asset_criticality'))})"), ("Severity", facts.get("severity")),
+            ("ATT&CK", facts.get("mitre_techniques")), ("Playbook", a0["playbook"] if a0 else None),
+            ("Time to contain", _dur(t0.get("mttc_sec"))), ("Time to recover", _dur(t0.get("mttr_sec")))]
+    out.append("<section class='rp-facts'>" + "".join(f"<div><span>{e(k)}</span><b>{e(_fmt(v))}</b></div>" for k, v in fact) + "</section>")
+    steps = _milestones(data)
+    if any(t for _, t in steps[2:]):
+        out.append("<ol class='rp-steps'>" + "".join(
+            f"<li class='{'done' if t else ''}'><b>{e(label)}</b><small>{e(str(t)[11:19]) if t else 'not reached'}</small></li>"
+            for label, t in steps) + "</ol>")
+    secs = sections(data)
+    out.append("<nav class='rp-toc'>" + "".join(f"<a href='#s{n}'>{e(t)}</a>" for n, (t, _) in enumerate(secs, 1)) + "</nav>")
+    for n, (title, blocks) in enumerate(secs, 1):
+        name = title.split(". ", 1)[-1]
+        out.append(f"<section class='rp-sec' id='s{n}'><h2><span>{n}</span>{e(name)}</h2>")
         for kind, body in blocks:
             if kind == "p":
                 out.append(f"<p>{e(body)}</p>")
@@ -322,19 +401,23 @@ def to_html(data: dict[str, Any]) -> str:
             elif kind == "h3":
                 out.append(f"<h3>{e(body)}</h3>")
             elif kind == "kv":
-                out.append("<table>" + "".join(f"<tr><th>{e(k)}</th><td>{e(_fmt(v))}</td></tr>" for k, v in body) + "</table>")
+                out.append("<table class='kv'>" + "".join(f"<tr><th>{e(k)}</th><td>{e(_fmt(v))}</td></tr>" for k, v in body) + "</table>")
             elif kind == "table":
                 head, rows = body
                 if not rows:
-                    out.append("<p>(none)</p>")
+                    out.append("<p class='muted'>None.</p>")
                     continue
-                out.append("<table><tr>" + "".join(f"<th>{e(h)}</th>" for h in head) + "</tr>"
-                           + "".join("<tr>" + "".join(f"<td>{e(_fmt(c))}</td>" for c in r) + "</tr>" for r in rows) + "</table>")
+                out.append("<table><thead><tr>" + "".join(f"<th>{e(h)}</th>" for h in head) + "</tr></thead><tbody>"
+                           + "".join("<tr>" + "".join(
+                               f"<td class='mono'>{e(_fmt(c))}</td>" if str(_fmt(c)).startswith(("{", "[", "act-", "det-", "20"))
+                               else f"<td>{e(_fmt(c))}</td>" for c in r) + "</tr>" for r in rows) + "</tbody></table>")
             elif kind == "code":
                 out.append(f"<pre>{e(body)}</pre>")
             elif kind == "list":
                 out.append("<ul>" + "".join(f"<li>{e(x)}</li>" for x in body) + "</ul>")
-    out.append("</body></html>")
+        out.append("</section>")
+    out.append("<footer class='rp-foot'>Generated by pandemonium-blue SOAR from the case store, the hash-chained audit log and the "
+               "evidence vault. Format: NIST SP 800-61 Rev. 3 (CSF 2.0 Community Profile).</footer></article></body></html>")
     return "\n".join(out)
 
 
