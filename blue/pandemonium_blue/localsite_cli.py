@@ -54,6 +54,9 @@ def cmd_demo(args) -> int:
                       window=900, state_path=var / "watch-localsite.json",
                       triage=None if args.no_triage else watch.llm_triage(),
                       log=lambda m: print("   watcher: " + m, flush=True))
+    if not args.same_case:
+        # each demo run is its own incident; a real watcher adds new evidence to the open case instead
+        w.state["open"] = {}
     started = time.time()
     threading.Thread(target=w.run, kwargs={"interval": 5}, daemon=True).start()
     print("2. case watcher reading the shop's request log every 5 s; AI advice "
@@ -110,5 +113,7 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     dm = s.add_parser("demo", help="shop + case watcher + attack, then you contain it in the console")
     dm.add_argument("--port", type=int, default=8090)
     dm.add_argument("--no-triage", action="store_true", help="skip the local LLM triage")
+    dm.add_argument("--same-case", action="store_true",
+                    help="add this run's evidence to the case still open from the last run, as the real watcher does")
     dm.set_defaults(func=cmd_demo)
     s.add_parser("status", help="which shop accounts are locked").set_defaults(func=cmd_status)
