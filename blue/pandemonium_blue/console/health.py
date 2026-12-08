@@ -130,10 +130,10 @@ def sensor_freshness() -> dict[str, Any]:
 
 def case_watcher() -> dict[str, Any]:
     """Informational: the watcher writes var/soar/watch.json after every poll."""
-    state = BLUE_DIR / "var" / "soar" / "watch.json"
+    states = list((BLUE_DIR / "var" / "soar").glob("watch*.json"))
     try:
-        age = time.time() - state.stat().st_mtime
-    except OSError:
+        age = time.time() - max(p.stat().st_mtime for p in states)
+    except (OSError, ValueError):
         return _row("Case watcher", "sensors", "off", "not started (pandemonium-blue soar watch)")
     if age < 180:
         return _row("Case watcher", "sensors", "up", f"last poll {age:,.0f} s ago")

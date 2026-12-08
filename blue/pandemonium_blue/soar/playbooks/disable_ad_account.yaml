@@ -8,7 +8,7 @@ scenarios: [S4]
 when: Evidence names a user account in credential abuse (spray, brute force, Kerberoasting, new admin).
 params:
   user: {kind: user, from: user, help: account to disable}
-  attacker_ip: {kind: ip, from: source_ip, required: false, help: where the logons come from (verification only)}
+  attacker_ip: {kind: ip, from: source_ip, required: false, on_refused: drop, help: where the logons come from (verification only)}
 approvals: by_asset_criticality
 rollback: {supported: true, note: Enables the account again unless it was already disabled before SOAR acted.}
 ttl_hours: null

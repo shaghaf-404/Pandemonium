@@ -60,6 +60,43 @@ def indexer_fetch(page_size: int = 500, limit: int = 20_000) -> Fetch:
     return fetch
 
 
+class FileFetch:
+    """New lines of a JSON-lines log (Zeek http.log layout and the like), from where the last poll stopped.
+
+    The read position is kept in ``offset_file``, so a restart neither skips nor repeats lines.
+    """
+
+    def __init__(self, path: Path, offset_file: Path, collector: str = "zeek"):
+        self.path, self.offset_file, self.collector = Path(path), Path(offset_file), collector
+
+    def __call__(self, since):
+        try:
+            pos = int(self.offset_file.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            pos = 0
+        if not self.path.exists():
+            return []
+        size = self.path.stat().st_size
+        if size < pos:                  # the log was cleared: start again from the top
+            pos = 0
+        with open(self.path, "rb") as f:
+            f.seek(pos)
+            data = f.read()
+        end = data.rfind(b"\n") + 1     # only whole lines; a half-written one waits for the next poll
+        out = []
+        for i, line in enumerate(data[:end].splitlines()):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            out.append((self.collector, f"{self.path.name}:{pos}+{i}", rec))
+        self.offset_file.parent.mkdir(parents=True, exist_ok=True)
+        self.offset_file.write_text(str(pos + end), encoding="utf-8")
+        return out
+
+
 def sensor_detection(event: dict[str, Any]) -> dict[str, Any]:
     """A detection record for a sensor's own alert (a Wazuh rule, an ET Open signature, a Zeek notice)."""
     t = event["timestamp"]
@@ -131,9 +168,10 @@ class Watcher:
         now = self.clock()
         since = self.state["cursor"] or _utc(now - self.window)
         new_events = 0
-        for ref, alert in self.fetch(since):
-            ev = self.norm.process("wazuh", ref, alert)
-            ts = alert.get("timestamp") or alert.get("@timestamp")
+        for item in self.fetch(since):
+            collector, ref, alert = item if len(item) == 3 else ("wazuh", *item)
+            ev = self.norm.process(collector, ref, alert)
+            ts = alert.get("timestamp") or alert.get("@timestamp") if collector == "wazuh" else None
             if ts and (self.state["cursor"] is None or str(ts) > self.state["cursor"]):
                 self.state["cursor"] = str(ts)
             if ev is None:

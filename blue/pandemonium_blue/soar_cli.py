@@ -35,6 +35,7 @@ def _soar(args):
 
     var = Path(args.var) if getattr(args, "var", None) else None
     config.load_secrets((var or config.VAR) / "range.env")
+    config.load_secrets(config.VAR.parent / "localsite" / "site.env")   # the test shop's admin token, if made
     cfg = config.load(var_dir=var)
     return Soar(cfg)
 
@@ -291,9 +292,16 @@ def cmd_watch(args) -> int:
     from .soar import watch
     soar = _soar(args)
     triage = None if args.no_triage else watch.llm_triage(args.model)
-    w = watch.Watcher(soar, watch.indexer_fetch(), env=args.env, window=args.window, min_severity=args.min_severity,
-                      triage=triage, log=lambda m: print(m, flush=True))
-    print(f"watching Wazuh for {args.env}: every {args.interval:.0f} s, {args.window:.0f} s window, "
+    var = soar.cfg.var_dir
+    if args.source == "localsite":
+        from .localsite import site
+        fetch = watch.FileFetch(site.LOG, var / "watch-localsite.offset")
+        state, env, what = var / "watch-localsite.json", args.env if args.env != "lab" else "local", "the test shop log"
+    else:
+        fetch, state, env, what = watch.indexer_fetch(), var / "watch.json", args.env, "Wazuh"
+    w = watch.Watcher(soar, fetch, env=env, window=args.window, min_severity=args.min_severity,
+                      state_path=state, triage=triage, log=lambda m: print(m, flush=True))
+    print(f"watching {what} for {env}: every {args.interval:.0f} s, {args.window:.0f} s window, "
           f"sensor alerts from {args.min_severity} up, LLM triage {'on' if triage else 'off'}", flush=True)
     try:
         w.run(interval=args.interval, once=args.once)
@@ -420,7 +428,9 @@ def add_parsers(sub) -> None:
     s.add_parser("results", help="write experiments/p5-soar, e7-approval and the results page").set_defaults(func=cmd_results)
 
     wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (never proposes or approves)")
-    wt.add_argument("--env", default="lab", help="SOAR environment the alerts come from (default lab)")
+    wt.add_argument("--env", default="lab", help="SOAR environment the alerts come from (default lab; local for the test shop)")
+    wt.add_argument("--source", default="wazuh", choices=["wazuh", "localsite"],
+                    help="wazuh (the indexer) or localsite (the test shop's request log on this PC)")
     wt.add_argument("--interval", type=float, default=30.0, help="seconds between polls")
     wt.add_argument("--window", type=float, default=900.0, help="seconds of events kept for correlation")
     wt.add_argument("--min-severity", default="high", choices=["low", "medium", "high", "critical"],

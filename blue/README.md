@@ -216,6 +216,27 @@ lab allowlist and protected-range guards, every step is in a hash-chained
 audit log, and every case gets an evidence vault and a NIST SP 800-61r3
 report. Full guide: [docs/soar.md](docs/soar.md).
 
+## Live test on this PC, outside Docker
+
+A small test shop runs on `http://127.0.0.1:8090` (three accounts, a search
+box, an admin API), gets attacked from this PC, and Blue reacts end to end:
+
+```powershell
+.\run-blue.ps1 -Profile console          # the Blue console, if it is not up
+pandemonium-blue localsite demo           # shop + case watcher + attack; leave it open
+```
+
+The attack is a password brute force on `alice`, SQL injection in the search
+box and probing for `/.env` and `/.git/config`. The shop writes its request
+log in Zeek's `http.log` layout (Zeek does not run on Windows outside
+Docker), the watcher runs the Sigma rules over it and opens a case. In the
+console, propose `disable_ad_account` (dry-run first, then live), approve it
+as a second analyst, and SOAR locks `alice` through the shop's admin API and
+checks that a sign-in now gets HTTP 423. Roll back unlocks her.
+`pandemonium-blue localsite status` shows the lock. Attacker and shop are
+both 127.0.0.1, and SOAR never blocks a loopback address, so locking the
+account is the containment here. Everything stays on this PC.
+
 ## Go live in the EVE-NG range
 
 The console you see on this PC is filled with experiment data (public
