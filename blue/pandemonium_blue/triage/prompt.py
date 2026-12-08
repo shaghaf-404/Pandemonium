@@ -44,7 +44,8 @@ Rules:
 Answer with the JSON object only."""
 
 
-def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | None = None) -> dict[str, Any]:
+def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | None = None,
+                  max_cites: int = MAX_CITES) -> dict[str, Any]:
     """The answer shape. With ``allowed_ids`` and ``techniques`` the ids are enums,
     so constrained decoding cannot produce an id that is not in the input."""
     idref: dict[str, Any] = {"type": "string"}
@@ -55,7 +56,7 @@ def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | 
         tech = {"type": "string", "enum": sorted(techniques)}
     # maxItems stops a small model looping on the id list; minItems is set only
     # in constrained mode, so free mode still shows how often a claim goes uncited.
-    cites: dict[str, Any] = {"type": "array", "items": idref, "maxItems": MAX_CITES}
+    cites: dict[str, Any] = {"type": "array", "items": idref, "maxItems": max_cites}
     if allowed_ids:
         cites["minItems"] = 1
     # maxLength stops a small model repeating one sentence until it runs out of tokens.

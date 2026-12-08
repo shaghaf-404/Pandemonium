@@ -254,6 +254,38 @@ class Watcher:
             time.sleep(max(1.0, interval - (self.clock() - started)))
 
 
+# Live triage runs on the analyst's CPU, where writing is the slow part (about 5 tokens a second).
+# It reads a smaller bundle than the offline evaluation and cites short labels (D1, E1)
+# that are mapped back to the real ids afterwards: a real id costs about ten tokens each time.
+LIVE = {"detections": 4, "events": 4, "rag_k": 2, "max_pinned": 1, "max_cites": 2,
+        "options": {"temperature": 0, "seed": 7, "num_ctx": 4096, "num_predict": 500}}
+
+
+def alias_bundle(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """The bundle with short labels in place of detection and event ids, and the way back."""
+    fwd: dict[str, str] = {bundle["incident"]["incident_id"]: "I1"}
+    for i, d in enumerate(bundle["detections"], 1):
+        fwd.setdefault(d["detection_id"], f"D{i}")
+    for i, ev in enumerate(bundle["events"], 1):
+        fwd.setdefault(ev["event_id"], f"E{i}")
+    out = json.loads(json.dumps(bundle))
+    out["incident"]["incident_id"] = "I1"
+    for d in out["detections"]:
+        d["detection_id"] = fwd[d["detection_id"]]
+        d["event_ids"] = [fwd.get(x, x) for x in d.get("event_ids") or []]
+    for ev in out["events"]:
+        ev["event_id"] = fwd[ev["event_id"]]
+    return out, {v: k for k, v in fwd.items()}
+
+
+def unalias(value: Any, back: dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {k: unalias(v, back) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unalias(v, back) for v in value]
+    return back.get(value, value) if isinstance(value, str) else value
+
+
 def llm_triage(model: str | None = None) -> Callable | None:
     """The Phase 4 triage for one live incident, or None when Ollama or the ATT&CK index is not there."""
     try:
@@ -277,8 +309,8 @@ def llm_triage(model: str | None = None) -> Callable | None:
         return None
 
     def run(inc, dets, events):
-        picked = pick_detections(inc, {d["detection_id"]: d for d in dets}, 6)
-        shown = [sanitize_event(e) for e in events[:8]]
+        picked = pick_detections(inc, {d["detection_id"]: d for d in dets}, LIVE["detections"])
+        shown = [sanitize_event(e) for e in events[:LIVE["events"]]]
         header = {"incident_id": inc["incident_id"], "host": inc.get("asset_id") or inc.get("source_ip"),
                   "source_ip": inc.get("source_ip"), "first_seen": inc.get("t_first"), "last_seen": inc.get("t_last"),
                   "severity": inc.get("severity"), "detections_total": len(inc["detection_ids"]),
@@ -286,7 +318,12 @@ def llm_triage(model: str | None = None) -> Callable | None:
                   "rule_techniques": inc.get("mitre_techniques"), "observed_in_events_shown": observed(shown)}
         bundle = {"incident": {k: v for k, v in header.items() if v not in (None, [], {})},
                   "detections": [detection_view(d) for d in picked], "events": shown}
-        rec = triage_one(bundle, client=client, model=model, index=index, validator=validator, rag_mode=rag)
-        return {k: rec.get(k) for k in ("model", "mode", "rag_mode", "status", "output", "provenance",
-                                        "first_pass_valid", "repaired")}
+        short, back = alias_bundle(bundle)
+        rec = triage_one(short, client=client, model=model, index=index, validator=validator, rag_mode=rag,
+                         **{k: LIVE[k] for k in ("rag_k", "max_pinned", "max_cites", "options")})
+        out = {k: rec.get(k) for k in ("model", "mode", "rag_mode", "status", "output", "provenance",
+                                       "first_pass_valid", "repaired")}
+        out["output"] = unalias(out["output"], back)
+        out["seconds"] = round(sum(a.get("seconds") or 0 for a in rec.get("attempts") or []), 1)
+        return out
     return run

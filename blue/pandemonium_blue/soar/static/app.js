@@ -29,8 +29,6 @@
     setTimeout(function () { window.location.reload(); }, sec * 1000);
   }
 
-  var feed = document.getElementById("feed");
-  if (!feed || typeof EventSource === "undefined") { return; }
   var pending = null;
 
   function refresh(el) {
@@ -44,6 +42,18 @@
     });
   }
 
+  // 4. AI advice: while the local AI is working, look again every few seconds
+  //    so the advice shows up without a reload (also covers a missed live event).
+  var tri = document.getElementById("triage");
+  if (tri) {
+    setInterval(function () {
+      if (tri.querySelector("[data-running]")) { refresh(tri); }
+    }, 4000);
+  }
+
+  var feed = document.getElementById("feed");
+  if (!feed || typeof EventSource === "undefined") { return; }
+
   function refreshSoon() {
     if (pending) { clearTimeout(pending); }
     pending = setTimeout(function () {
@@ -51,6 +61,7 @@
       var a = document.getElementById("actions");
       if (q) { refresh(q); }
       if (a) { refresh(a); }
+      if (tri) { refresh(tri); }
     }, 300);
   }
 

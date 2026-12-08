@@ -313,30 +313,13 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             return PlainTextResponse("no such case", 404)
         f, inc = c["facts"], c["incident"]
         tnt = c.get("taint") or {}
-        tri = (c.get("triage") or {}).get("output") or {}
         warn = ""
         if tnt.get("tainted"):
             warn = (f"<div class='banner bad'>Evidence talks to the model or analyst ({e(', '.join(tnt['patterns']))}). "
                     f"The LLM triage below is untrusted for this case.</div><ul class='hits'>"
                     + "".join(f"<li><code>{e(h['event_id'])}</code> {e(h['field'])}: <q>{e(h['excerpt'])}</q></li>" for h in tnt["hits"][:8])
                     + "</ul>")
-        job = triage_jobs.get(case_id)
-        ask = ""
-        if not tri and R.can(s["role"], "propose_dry_run"):
-            ask = (f"<form method='post' action='/case/{e(case_id)}/triage' class='inline'>"
-                   f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Ask the AI for advice</button></form>"
-                   "<p class='muted'>The local AI reads the evidence and suggests a verdict and a playbook. "
-                   "It takes about a minute on this PC; reload the page to see it.</p>")
-        if job == "running":
-            ask = "<p class='muted'>The AI is reading the evidence now. Reload in a minute.</p>"
-        elif job:
-            ask = f"<p class='bad'>{e(job)}</p>" + ask
-        triage = (f"<div><p class='muted'>No AI advice for this incident yet.</p>{ask}</div>" if not tri else
-                  f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
-                  + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
-                  + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
-                    f"{e(str((tri.get('technique') or {}).get('id')))}, suggests <b>{e(str((tri.get('playbook') or {}).get('name')))}</b>. "
-                    f"It cannot approve, reject or close anything.</p></div>")
+        triage = f"<div id='triage' data-fragment='/fragment/triage/{e(case_id)}'>{triage_html(c, s)}</div>"
         folder = soar.vault.folder(case_id)
         dets = []
         if (folder / "detections.jsonl").exists():
@@ -419,6 +402,39 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     triage_jobs: dict[str, str] = {}
 
+    def triage_html(c: dict[str, Any], s: dict[str, Any]) -> str:
+        case_id = c["case_id"]
+        tnt = c.get("taint") or {}
+        tri = (c.get("triage") or {}).get("output") or {}
+        if tri:
+            return (f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
+                    + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
+                    + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
+                      f"{e(str((tri.get('technique') or {}).get('id')))}, suggests <b>{e(str((tri.get('playbook') or {}).get('name')))}</b>. "
+                      f"It cannot approve, reject or close anything.</p></div>")
+        job = triage_jobs.get(case_id)
+        if job == "running":
+            return ("<div data-running='1'><p class='muted'>No AI advice for this incident yet.</p>"
+                    "<p class='muted'><span class='spin'></span> The AI is reading the evidence now. "
+                    "The advice appears here by itself when it is ready, usually within a minute or two.</p></div>")
+        ask = ""
+        if R.can(s["role"], "propose_dry_run"):
+            ask = (f"<form method='post' action='/case/{e(case_id)}/triage' class='inline'>"
+                   f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Ask the AI for advice</button></form>"
+                   "<p class='muted'>The local AI reads the evidence and suggests a verdict and a playbook. "
+                   "The advice appears here by itself when it is ready.</p>")
+        if job:
+            ask = f"<p class='bad'>{e(job)}</p>" + ask
+        return f"<div><p class='muted'>No AI advice for this incident yet.</p>{ask}</div>"
+
+    @app.get("/fragment/triage/{case_id}", response_class=HTMLResponse)
+    def triage_fragment(request: Request, case_id: str):
+        s = who(request)
+        c = soar.store.case(case_id)
+        if not s or not c or not R.can(s["role"], "view_evidence"):
+            return PlainTextResponse("", 401)
+        return HTMLResponse(triage_html(c, s))
+
     def _vault_lines(case_id: str, prefix: str) -> list[dict[str, Any]]:
         out = []
         for path in sorted(soar.vault.folder(case_id).glob(f"{prefix}*.jsonl")):
@@ -431,7 +447,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             fn = watch.llm_triage()
             if fn is None:
                 triage_jobs[case_id] = ("The local AI is not running. Start it with `pandemonium-blue console llm` "
-                                        "(or run-blue with the full, demo or soc profile), then ask again.")
+                                        "(or run-blue with the full, demo, soc or local profile), then ask again.")
+                soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason="llm_unavailable")
                 return
             c = soar.store.case(case_id)
             rec = fn(c["incident"], _vault_lines(case_id, "detections"), _vault_lines(case_id, "events"))
@@ -439,6 +456,7 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             triage_jobs.pop(case_id, None)
         except Exception as exc:     # advice only: a failure is shown, never raised
             triage_jobs[case_id] = f"The AI could not finish: {type(exc).__name__}: {str(exc)[:200]}"
+            soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason=type(exc).__name__)
 
     @app.post("/case/{case_id}/triage")
     async def ask_triage(request: Request, case_id: str):

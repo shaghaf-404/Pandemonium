@@ -204,3 +204,46 @@ def test_containment_lab_refuses_tricks_and_renders_without_sending(env):
     assert r.status_code == 303 and r.headers["location"].startswith("/case/man-")
     (a,) = s.store.actions()
     assert a["mode"] == "live" and a["env"] == "docker" and a["proposed_by"] == "u-tier2" and a["state"] == "proposed"
+
+
+def test_ai_advice_card_updates_in_place(env, monkeypatch):
+    """Asking the AI starts a background job; the card fragment shows it running, then the advice, with no reload."""
+    import threading
+
+    from pandemonium_blue.soar import watch
+    s, _, app = env
+    cid = abuse._case(s, EXT, "lab")
+    gate = threading.Event()
+
+    def fake(inc, dets, events):
+        gate.wait(5)
+        return {"model": "test", "status": "accepted", "provenance": "ai_inferred",
+                "output": {"summary": [{"claim": "Password guessing from one address.", "evidence": []}],
+                           "verdict": "malicious", "confidence": "high", "technique": {"id": "T1110"},
+                           "playbook": {"name": "disable_ad_account"}}}
+    monkeypatch.setattr(watch, "llm_triage", lambda model=None: fake)
+    c = logon(app, "u-tier1")
+    page = c.get(f"/case/{cid}").text
+    assert f"data-fragment='/fragment/triage/{cid}'" in page and "Ask the AI for advice" in page
+    c.post(f"/case/{cid}/triage", data={"csrf": csrf(c, f"/case/{cid}")}, headers=ORIGIN, follow_redirects=False)
+    assert "data-running" in c.get(f"/fragment/triage/{cid}").text
+    gate.set()
+    for _ in range(50):
+        if s.store.case(cid).get("triage"):
+            break
+        threading.Event().wait(0.1)
+    frag = c.get(f"/fragment/triage/{cid}").text
+    assert "Password guessing" in frag and "data-running" not in frag
+    assert TestClient(app, base_url=BASE).get(f"/fragment/triage/{cid}").status_code == 401
+
+
+def test_live_triage_uses_short_labels_and_maps_them_back():
+    from pandemonium_blue.soar.watch import alias_bundle, unalias
+    bundle = {"incident": {"incident_id": "inc-1"},
+              "detections": [{"detection_id": "det-aaaa", "event_ids": ["evt-bbbb"]}],
+              "events": [{"event_id": "evt-bbbb", "note": "det-aaaa stays as text"}]}
+    short, back = alias_bundle(bundle)
+    assert short["detections"][0] == {"detection_id": "D1", "event_ids": ["E1"]}
+    assert short["events"][0]["event_id"] == "E1" and bundle["events"][0]["event_id"] == "evt-bbbb"
+    out = unalias({"summary": [{"claim": "D1 means x", "evidence": ["D1", "E1"]}]}, back)
+    assert out["summary"][0] == {"claim": "D1 means x", "evidence": ["det-aaaa", "evt-bbbb"]}
