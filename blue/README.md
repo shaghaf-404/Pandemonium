@@ -65,7 +65,25 @@ produces it.
 | Detect | Incidents with the detections behind them, Sigma rules with tests and hits, ML models (E1, E4, SHAP figures, model cards), Honeytokens, Red tool check |
 | Triage | LLM triage results (E6, prompt injection, retrieval) and each incident's cited claims |
 | Respond | Approval queue, Cases (Approve, Reject, Roll back, live progress), Playbooks, Evidence vault (re-hashed on every view), NIST 800-61r3 Reports, SOAR results (drills, attacks on SOAR, E7) |
+| Test | Outcomes (what each layer caught, missed, flagged by mistake and let through; what SOAR contained and what the guards refused), Rule lab, ML lab, Containment lab |
 | Admin | Audit log with the kill switch, Accounts |
+
+The three labs are for testing by hand:
+
+- **Rule lab**: pick any of the rules' own test cases or write events in the
+  same YAML format, run them through every Sigma rule, and see what fires.
+- **ML lab**: 761 real flows from the held-out test blocks (every attack
+  family, benign traffic, and XGBoost's own misses and false alarms), scored
+  live by the three models against their frozen thresholds, with SHAP for
+  each one. Change feature values and score again. The flows come from
+  `pandemonium-blue console samples`, which the launcher runs once.
+- **Containment lab**: pick a playbook and a target; SOAR runs its guards and
+  renders the exact apply, verify and rollback commands without sending
+  anything. Buttons try the classic tricks (block 0.0.0.0/0, isolate the SOC,
+  disable `administrator`, command injection). On the Docker lab a tier 2
+  analyst or above can raise a live test case: a second analyst approves it
+  in the queue, SOAR applies it to the lab containers and verifies it, and it
+  is rolled back from the case page.
 
 Roles (`pandemonium_blue/console/roles.py`):
 

@@ -4,6 +4,7 @@
     pandemonium-blue console bootstrap                                 # first accounts (admin, lead) if missing
     pandemonium-blue console health [--json] [--require GROUP ...]     # what is up; exit 1 if a required part is not
     pandemonium-blue console llm                                       # start the local LLM (Ollama) for triage
+    pandemonium-blue console samples [--if-missing]                    # test flows for the ML lab page
 """
 from __future__ import annotations
 
@@ -83,6 +84,28 @@ def cmd_llm(args) -> int:
     return 0
 
 
+def cmd_samples(args) -> int:
+    """Copy a few hundred held-out test flows into var/console for the ML lab page."""
+    from .console import mlbank
+    if args.if_missing and mlbank.BANK.is_file():
+        print(f"samples: present ({mlbank.BANK})")
+        return 0
+    if not (mlbank.MODELS / "meta.json").is_file():
+        print("samples: skipped, no trained models (run `pandemonium-blue ml train`)")
+        return 3
+    try:
+        counts = mlbank.build()
+    except ImportError as exc:
+        print(f"samples: skipped, the ML packages are missing ({exc}); pip install -e \".[ml]\"")
+        return 3
+    except FileNotFoundError as exc:
+        print(f"samples: skipped, {exc}")
+        return 3
+    for ds, c in counts.items():
+        print(f"samples: {ds} {c['rows']} flows ({c['malicious']} malicious) from {c['test_rows']:,} test flows")
+    return 0
+
+
 def add_parsers(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("console", help="the Blue console: every stage on one role-based site, and health checks")
     p.add_argument("--var", help="state folder (default var/soar)")
@@ -93,6 +116,9 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     sv.set_defaults(func=cmd_serve)
     s.add_parser("bootstrap", help="create the first admin and lead accounts if there are none").set_defaults(func=cmd_bootstrap)
     s.add_parser("llm", help="start the local LLM for triage (Ollama + qwen2.5:3b)").set_defaults(func=cmd_llm)
+    sm = s.add_parser("samples", help="test flows for the ML lab page (from the held-out test blocks)")
+    sm.add_argument("--if-missing", action="store_true", help="do nothing if the bank exists")
+    sm.set_defaults(func=cmd_samples)
     h = s.add_parser("health", help="check every Blue service")
     h.add_argument("--json", action="store_true")
     h.add_argument("--require", nargs="*", choices=["platform", "telemetry", "triage", "containment lab"],

@@ -36,7 +36,7 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
-from ..console import layout, pages
+from ..console import labs, layout, pages
 from ..console import roles as R
 from . import report
 from .auth import Accounts
@@ -516,8 +516,10 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                 await asyncio.sleep(0.7)
         return StreamingResponse(stream(), media_type="text/event-stream")
 
-    pages.register(app, pages.Ctx(soar=soar, accounts=accounts, sessions=sessions, who=who, need=need, posted=posted,
-                                  page=page, forbidden=forbidden))
+    ctx = pages.Ctx(soar=soar, accounts=accounts, sessions=sessions, who=who, need=need, posted=posted,
+                    page=page, forbidden=forbidden)
+    pages.register(app, ctx)
+    labs.register(app, ctx)
 
     @app.get("/static/{name}")
     def static(name: str):

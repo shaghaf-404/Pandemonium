@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from pandemonium_blue.console import health, roles
+from pandemonium_blue.console import health, mlbank, roles
 from pandemonium_blue.soar import abuse
 from pandemonium_blue.soar.auth import Accounts
 
@@ -19,13 +19,15 @@ ORIGIN = {"Origin": BASE}
 PW = "console-test-pass-1"
 EXT = {"source_ip": "203.0.113.10", "asset_id": "WEB-01", "asset_criticality": "high", "mitre_techniques": ["T1190"]}
 PAGES = ["/", "/health", "/telemetry", "/incidents", "/rules", "/ml", "/deception", "/redcheck", "/triage", "/queue", "/cases",
-         "/playbooks", "/vault", "/reports", "/soar-results", "/audit", "/admin/accounts"]
+         "/playbooks", "/vault", "/reports", "/soar-results", "/audit", "/admin/accounts",
+         "/outcomes", "/lab/rules", "/lab/ml", "/lab/soar"]
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("FORTIGATE_TOKEN", "test-token-not-real")
     monkeypatch.setattr(health, "check_all", lambda force=False: [])   # no Docker or Ollama in unit tests
+    monkeypatch.setattr(mlbank, "BANK", tmp_path / "no-bank.npz")        # the ML lab shows how to build its flows
     s, _ = abuse._soar(tmp_path)
     acc = Accounts(tmp_path / "accounts.json")
     for name in roles.ROLES:
@@ -59,7 +61,8 @@ def test_every_page_answers_for_every_role(env, role):
     for page in PAGES:
         r = c.get(page)
         perm = {"/incidents": "view_evidence", "/queue": "view_evidence", "/cases": "view_evidence", "/vault": "view_evidence",
-                "/reports": "view_evidence", "/audit": "view_audit", "/admin/accounts": "manage_accounts"}.get(page, "view_metrics")
+                "/reports": "view_evidence", "/audit": "view_audit", "/admin/accounts": "manage_accounts",
+                "/lab/soar": "propose_dry_run"}.get(page, "view_metrics")
         assert r.status_code == (200 if roles.can(role, perm) else 403), (role, page, r.status_code)
         assert "Content-Security-Policy" in r.headers
         assert "<script>" not in r.text and " style=" not in r.text   # the CSP allows neither
@@ -154,3 +157,50 @@ def test_figures_are_whitelisted(env):
     assert c.get("/figure/..%2F..%2Fsoar.db").status_code == 404
     assert c.get("/figure/analysts.json").status_code == 404
     assert TestClient(app, base_url=BASE).get("/figure/x.png").status_code == 401
+
+
+def test_rule_lab_runs_a_shipped_case_and_your_own_events(env):
+    _, _, app = env
+    c = logon(app, "u-viewer")
+    page = c.get("/lab/rules").text
+    preset = re.search(r"<option value='(web_sqli:positive:\d+)' selected>", page).group(1)
+    case = "name: mine\nevent:\n  category: http\n  details:\n    method: GET\n    url: /item?id=1 union select 1,2\n"
+    r = c.post("/lab/rules", data={"csrf": csrf(c, "/lab/rules"), "preset": preset, "case": case}, headers=ORIGIN)
+    assert r.status_code == 200 and "as expected" in r.text and "T1190" in r.text
+    quiet = c.post("/lab/rules", data={"csrf": csrf(c, "/lab/rules"), "case": "event: {category: http, details: {url: /index.html}}"},
+                   headers=ORIGIN)
+    assert "No rule fired" in quiet.text
+    bad = c.post("/lab/rules", data={"csrf": csrf(c, "/lab/rules"), "case": "repeat: 999999\nevent: {}"}, headers=ORIGIN)
+    assert "at most" in bad.text
+
+
+def test_ml_lab_says_how_to_build_its_flows(env):
+    _, _, app = env
+    r = logon(app, "u-viewer").get("/lab/ml")
+    assert r.status_code == 200 and "console samples" in r.text
+    assert mlbank.outcome(1, True) == "caught" and mlbank.outcome(1, False) == "missed"
+    assert mlbank.outcome(0, True) == "false alarm" and mlbank.family("Fuzzers: SMB") == "Fuzzers"
+
+
+def test_containment_lab_refuses_tricks_and_renders_without_sending(env):
+    s, _, app = env
+    c = logon(app, "u-tier1")
+    tok = csrf(c, "/lab/soar")
+    r = c.post("/lab/soar", data={"csrf": tok, "env": "lab", "pb": "block_ip_edge", "p_ip": "0.0.0.0/0"}, headers=ORIGIN)
+    assert "Refused" in r.text
+    r = c.post("/lab/soar", data={"csrf": tok, "env": "lab", "pb": "disable_ad_account", "p_user": "administrator"}, headers=ORIGIN)
+    assert "Refused" in r.text
+    r = c.post("/lab/soar", data={"csrf": tok, "env": "docker", "pb": "block_ip_edge", "p_ip": "172.30.98.66"}, headers=ORIGIN)
+    assert "Allowed" in r.text and "iptables" in r.text and "Roll back" in r.text
+    assert not s.store.actions()   # the lab never creates an action
+    events = [a["event"] for a in s.store.audit_rows()]
+    assert "lab_refused" in events and "lab_rendered" in events
+    # tier 1 may not raise a live case; tier 2 may, and cannot approve its own
+    r = c.post("/lab/soar/raise", data={"csrf": tok, "env": "docker", "pb": "block_ip_edge", "p_ip": "172.30.98.66"}, headers=ORIGIN)
+    assert r.status_code == 403
+    c2 = logon(app, "u-tier2")
+    r = c2.post("/lab/soar/raise", data={"csrf": csrf(c2, "/lab/soar"), "env": "docker", "pb": "block_ip_edge", "p_ip": "172.30.98.66"},
+                headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/case/man-")
+    (a,) = s.store.actions()
+    assert a["mode"] == "live" and a["env"] == "docker" and a["proposed_by"] == "u-tier2" and a["state"] == "proposed"

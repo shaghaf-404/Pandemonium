@@ -178,9 +178,10 @@ if ($want.lab) {
 }
 
 # ------------------------------------------------------------------ 6. Accounts
-Write-Step "6/7  Console accounts"
+Write-Step "6/7  Console accounts and ML lab flows"
 if ((Invoke-Blue @("console", "bootstrap")) -ne 0) { Stop-Launcher "could not create the first accounts." }
 Add-Result "Accounts" "up" "passwords: var\soar\analysts-initial.txt"
+if ((Invoke-Blue @("console", "samples", "--if-missing")) -eq 0) { Add-Result "ML lab flows" "up" "var\console\ml-samples.npz" } else { Add-Result "ML lab flows" "skipped" "needs the trained models and the ml extras" }
 
 # ------------------------------------------------------------------ 7. Console
 Write-Step "7/7  Blue console on http://127.0.0.1:$Port"

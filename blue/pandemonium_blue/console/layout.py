@@ -23,6 +23,8 @@ NAV = [
     ("Respond", [("/queue", "Approval queue", "view_evidence"), ("/cases", "Cases", "view_evidence"),
                  ("/playbooks", "Playbooks", "view_metrics"), ("/vault", "Evidence vault", "view_evidence"),
                  ("/reports", "Reports", "view_evidence"), ("/soar-results", "SOAR results", "view_metrics")]),
+    ("Test", [("/outcomes", "Outcomes", "view_metrics"), ("/lab/rules", "Rule lab", "view_metrics"),
+              ("/lab/ml", "ML lab", "view_metrics"), ("/lab/soar", "Containment lab", "propose_dry_run")]),
     ("Admin", [("/audit", "Audit log", "view_audit"), ("/admin/accounts", "Accounts", "manage_accounts")]),
 ]
 
@@ -51,6 +53,9 @@ def frame(title: str, body: str, s: dict[str, Any] | None, *, active: str = "", 
         shell = "shell" + (" with-feed" if live else "")
     else:
         user, feed, side, shell = "", "", "", "shell bare"
+    sec = next((name for name, items in NAV for path, _, _ in items if path == active), "")
+    if sec and body.startswith("<h1>"):
+        body = f"<span class='eyebrow'>{e(sec)}</span>" + body
     banner = "<div class='banner bad'>Kill switch on: no containment is applied until a lead resumes.</div>" if halted else ""
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} | Blue console</title>

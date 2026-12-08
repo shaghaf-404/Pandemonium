@@ -7,11 +7,19 @@
   "use strict";
 
   function sizeBars(root) {
-    var bars = (root || document).querySelectorAll(".bar[data-w]");
+    var scope = root || document;
+    // bars, gauges and two-sided SHAP bars: the first child takes the width
+    var bars = scope.querySelectorAll(".bar[data-w], .gauge[data-w], .dbar[data-w]");
     for (var i = 0; i < bars.length; i++) {
       var inner = bars[i].firstElementChild;
       if (inner) { inner.style.width = bars[i].getAttribute("data-w") + "%"; }
+      var t = bars[i].getAttribute("data-t");
+      var mark = bars[i].querySelector("b");
+      if (t !== null && mark) { mark.style.left = t + "%"; }
     }
+    // stacked shares: each segment carries its own width
+    var segs = scope.querySelectorAll(".stack > i[data-w]");
+    for (var j = 0; j < segs.length; j++) { segs[j].style.width = segs[j].getAttribute("data-w") + "%"; }
   }
   sizeBars(document);
 
