@@ -1,6 +1,6 @@
 # Shortcuts for Linux, macOS and CI. On Windows PowerShell run the
 # `pandemonium-blue` commands directly (same names, see docs/telemetry.md).
-.PHONY: install install-ml test test-fast up down status rules check replay replay-live smoke-pcaps normalize label detect rule-tests results deception triage-setup triage
+.PHONY: install install-ml test test-fast up down status rules check replay replay-live smoke-pcaps normalize label detect rule-tests results deception triage-setup triage soar-lab drill soar-ui soar-results
 
 PCAP ?= var/pcaps/smoke.pcap
 
@@ -86,3 +86,18 @@ triage:
 	python -u -m pandemonium_blue triage run --mode free
 	python -u -m pandemonium_blue triage run --inject
 	pandemonium-blue triage eval
+
+# Phase 5: SOAR. Containment lab in Docker, drills of all six playbooks, the
+# approval UI, and the results pages (P5 and E7).
+soar-lab:
+	pandemonium-blue soar lab up
+
+drill:
+	pandemonium-blue soar drill
+
+soar-ui:
+	pandemonium-blue soar serve
+
+soar-results:
+	pandemonium-blue soar abuse --live
+	pandemonium-blue soar results

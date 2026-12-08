@@ -8,7 +8,7 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 
 > Lab-only. Containment adapters refuse any target outside the lab subnets, and no AI output can trigger an action on its own.
 
-## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label, Phase 3 detection, Phase 4 triage)
+## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label, Phase 3 detection, Phase 4 triage, Phase 5 containment)
 
 | Path | What it is | Status |
 |------|------------|--------|
@@ -38,7 +38,11 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 | `experiments/e6-llm-triage/`, `docs/triage.md` | E6: citation validity, agreement, rejection rate, latency and retrieval recall on the Phase 3 incidents | done |
 | `pandemonium_blue/redcheck.py`, `docker/redcheck/`, `docs/redcheck.md` | Red's tool classes (nmap, nikto, gobuster, sqlmap, hydra from Kali) against Juice Shop and OpenSSH on an isolated network, scored through Blue's sensors, rules and ML | done |
 | `experiments/red-tools/` | which Blue layer catches each Red tool, and false positives on a benign visitor (`pandemonium-blue redcheck run`) | done |
-| `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `pandemonium_blue/soar/` | SOAR: 6 playbooks, guards (allowlist, protected ranges, strict parameter patterns, kill switch), approval engine (N analysts, parameter hash, expiry), adapters with dry-run (FortiGate, OPNsense, Cisco IOS, AD, Wazuh active response, AI-01 admin API) and Docker-lab adapters, verify and rollback, hash-chained audit log, evidence vault, NIST SP 800-61r3 reports | done; device adapters run dry-run until the EVE-NG lab is up |
+| `pandemonium_blue/soar/web.py` | analyst approval UI (FastAPI, CSP, CSRF, live progress over Server-Sent Events) | done |
+| `docker/soarlab/`, `configs/wazuh/active-response/` | containment lab: firewall, DMZ, users, servers, SOC and quarantine networks, no internet; endpoint containment script | done |
+| `experiments/p5-soar/`, `experiments/e7-approval/`, `docs/soar.md` | drills of every playbook, attacks on SOAR itself, dataset dry-run, E7 human vs. automatic approval | done |
+| `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
 
 ## Run the telemetry stack
 
@@ -99,6 +103,24 @@ validator rejects uncited claims, ids that are not in the input, techniques
 outside the retrieved ATT&CK pages and addresses or ports that the cited
 evidence does not contain. Output stays `ai_inferred`. Full guide:
 [docs/triage.md](docs/triage.md).
+
+## Contain with analyst approval
+
+```powershell
+python -m pip install -e ".[soar]"
+pandemonium-blue soar analyst add kareem --role lead   # asks for a password (--generate prints one)
+pandemonium-blue soar lab up                           # Docker containment lab
+pandemonium-blue soar drill                            # every playbook: attack, detect, approve, apply, verify, roll back
+pandemonium-blue soar serve                            # approval UI on http://127.0.0.1:8765
+pandemonium-blue soar abuse --live                     # Red-style attacks on SOAR itself
+pandemonium-blue soar results                          # experiments/p5-soar/ and experiments/e7-approval/
+```
+
+Nothing is applied without a named analyst's approval (two for critical
+assets), and the LLM verdict never acts on its own. Every target passes the
+lab allowlist and protected-range guards, every step is in a hash-chained
+audit log, and every case gets an evidence vault and a NIST SP 800-61r3
+report. Full guide: [docs/soar.md](docs/soar.md).
 
 ## Run the tests
 
