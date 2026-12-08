@@ -56,7 +56,9 @@ def cmd_demo(args) -> int:
                       log=lambda m: print("   watcher: " + m, flush=True))
     started = time.time()
     threading.Thread(target=w.run, kwargs={"interval": 5}, daemon=True).start()
-    print("2. case watcher reading the shop's request log every 5 s", flush=True)
+    print("2. case watcher reading the shop's request log every 5 s; AI advice "
+          + ("on" if w.triage else "off (start the local AI with `pandemonium-blue console llm`, "
+                                   "or use Ask the AI on the case page later)"), flush=True)
 
     print("3. attacking the shop from 127.0.0.1:", flush=True)
     attack.run(port=args.port, log=lambda m: print("   " + m, flush=True))
