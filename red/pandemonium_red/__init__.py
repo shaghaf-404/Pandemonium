@@ -10,6 +10,15 @@ from .exceptions import PandemoniumRedError, TargetNotAllowedError
 from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor, ToolResult
 from .findings import ChainStep, Finding, new_id
 from .gateway import AssetProfile, Gateway, GatewayError
+from .orchestrator import Campaign, RoundResult
+from .planner import (
+    AttackAction,
+    FallbackPlanner,
+    LLMPlanner,
+    Planner,
+    RulePlanner,
+    build_planner,
+)
 from .verify import OpenServiceVerifier, Verifier, VerifierRegistry, default_registry
 
 __all__ = [
@@ -27,6 +36,14 @@ __all__ = [
     "Gateway",
     "AssetProfile",
     "GatewayError",
+    "Campaign",
+    "RoundResult",
+    "Planner",
+    "RulePlanner",
+    "LLMPlanner",
+    "FallbackPlanner",
+    "build_planner",
+    "AttackAction",
     "Verifier",
     "VerifierRegistry",
     "OpenServiceVerifier",

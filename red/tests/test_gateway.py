@@ -29,6 +29,14 @@ def test_headers_carry_run_and_stage():
     assert h["X-Attack-Stage"] == "exploit"
 
 
+def test_standalone_falls_back_to_builtin_assets_when_fixture_missing():
+    # Simulates a plain `pip install` where the sample fixture isn't on disk:
+    # the gateway must still yield the built-in lab assets, not crash.
+    gw = Gateway(exercise_run_id="run-0001", mode="standalone", fixture="does/not/exist.json")
+    profiles = gw.get_profiles()
+    assert {p.asset_id for p in profiles} == {"DC-01", "APP-01", "WEB-01", "AI-01"}
+
+
 def test_profiles_prioritized_critical_first():
     targets = _gw().prioritized_targets(in_scope_only=False)
     assert targets[0].criticality_tier == "critical"

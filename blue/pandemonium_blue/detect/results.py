@@ -167,6 +167,12 @@ def run_results(datasets: tuple[str, ...] = DEFAULT_DATASETS, *, force: bool = F
             info["incidents_multi_layer"] = sum("correlation" in i["detection_layers"] for i in incidents)
         summary["datasets"][key] = info
 
+    # Windows rules on public attack logs, when the samples are downloaded.
+    from . import winlogs
+    if any(winlogs.SAMPLES_DIR.rglob("*.evtx")) if winlogs.SAMPLES_DIR.is_dir() else False:
+        _log("Windows rules on EVTX-ATTACK-SAMPLES")
+        summary["windows_attack_samples"] = {k: v for k, v in winlogs.run(quiet=True).items() if k != "per_rule"}
+
     ev.write_csv(e1 / "results.csv", all_rows)
     ev.write_csv(e1 / "recall_by_family.csv", fam_rows)
     ev.write_csv(e1 / "rules_per_rule.csv", rule_rows)
@@ -212,16 +218,21 @@ def _write_e1_readme(out: Path, rows, fam_rows, rule_rows, summary, meta) -> Non
         lines += [f"![{key} confusion](figures/confusion_{key}.png)", "",
                   f"![{key} precision-recall](figures/pr_{key}.png)", "",
                   f"![{key} recall per family](figures/recall_by_family_{key}.png)", ""]
-    noisy = [r for r in rows if r.get("fp_touching_attacker_net")]
+    noisy = [r for r in rows if "fp_touching_attacker_net" in r]
     if noisy:
         lines += ["## Label noise in UNSW-NB15", "",
                   "UNSW-NB15's attack traffic comes from 175.45.176.0/24 (IXIA hosts). Its ground-truth table "
                   "does not list every attack flow, so some flows to or from those hosts are labeled benign. The "
-                  "column below counts how many of each layer's false positives touch that subnet; they are "
-                  "probably unlisted attack flows, not real false alarms. Labels are left as the dataset publishes "
-                  "them.", "",
+                  "table below counts how many of each layer's false positives touch that subnet; they are "
+                  "probably unlisted attack flows, not real false alarms. The headline table keeps the labels as "
+                  "the dataset publishes them. As a sensitivity check, the last four columns score the same alerts "
+                  "with every flow to or from those hosts counted as malicious.", "",
                   _md_table(noisy, [("layer", "Layer"), ("fp", "FP"), ("fp_touching_attacker_net",
-                                                                         "FP touching 175.45.176.0/24")]), ""]
+                                                                         "FP touching 175.45.176.0/24"),
+                                    ("precision_attacker_relabel", "Precision (relabeled)"),
+                                    ("recall_attacker_relabel", "Recall (relabeled)"),
+                                    ("f1_attacker_relabel", "F1 (relabeled)"),
+                                    ("fp_attacker_relabel", "FP (relabeled)")]), ""]
     lines += ["## Per rule, whole capture", "",
               "Rules are not trained, so all blocks count here. Only rules that fired on a Zeek connection appear.",
               "", _md_table(sorted(rule_rows, key=lambda r: (r["dataset"], -r["flows"])),

@@ -103,7 +103,7 @@ and the allowlist guards. Accounts from the CLI:
 | `pandemonium_blue/detect/sigma.py`, `detect/rules/` | Sigma engine on Blue events (modifiers, conditions, v2 correlations) and 55 rules for network, web, LLM, Windows, Linux and honeytokens, each with positive and negative tests | done |
 | `pandemonium_blue/detect/ml/` | flow features (119), RandomForest, XGBoost and IsolationForest, SHAP explanations, evaluation and figures | done |
 | `pandemonium_blue/detect/deception/` | honeytokens (decoy accounts, canary file, fake API key, decoy host name) and their lab deployment kit | done; deployment waits on the lab |
-| `experiments/`, `docs/model_cards/` | E1 rules vs. ML vs. combined, E4 cross-dataset, E5 explanations, ATT&CK coverage layer, model cards (`pandemonium-blue results`) | done |
+| `experiments/`, `docs/model_cards/` | E1 rules vs. ML vs. combined, E4 cross-dataset, E5 explanations, Windows rules on public attack logs, ATT&CK coverage layer, model cards (`pandemonium-blue results`) | done |
 | `schemas/detection.schema.json` | one detection from any layer | done |
 | `docs/detection.md` | rules, ML, honeytokens, how results are produced | done |
 | `configs/assets/lab-assets.json` | asset inventory in GRC's format | placeholder until GRC publishes theirs |

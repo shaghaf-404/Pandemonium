@@ -1,0 +1,251 @@
+"""The planner — the brain that chooses the next attack (and adapts on failure).
+
+A planner looks at one target and the attempts that already failed against it,
+then proposes the next attack to try. It only ever *proposes*: the executor
+still enforces the allowlist and the verifier still confirms with a real tool
+run, so a planner can never reach an out-of-scope target or get an unconfirmed
+finding published. Two safety clamps live here too: the proposed target is
+always pinned to the asset the gateway handed us (the brain cannot redirect to a
+new host), and an unknown tool falls back to a safe default.
+
+Two implementations:
+  * ``RulePlanner``  — a deterministic playbook; no model, used in tests and as
+    a safe default so the adaptive loop works with zero dependencies.
+  * ``LLMPlanner``   — asks a local Ollama model for the next action as JSON.
+    Swapping one for the other changes nothing else in the pipeline.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+from .findings import ChainStep, Finding
+from .gateway import AssetProfile
+
+#: tools the executor can actually run today; the brain is clamped to these.
+KNOWN_TOOLS = ("recon",)
+DEFAULT_TOOL = "recon"
+
+
+@dataclass
+class AttackAction:
+    """One proposed attack: which tool/technique to try against a target."""
+
+    asset_id: str
+    target: str
+    tool: str
+    technique: str  # MITRE id, e.g. T1046
+    title: str
+    stride_category: str = ""
+    rationale: str = ""
+
+    @property
+    def signature(self) -> tuple[str, str]:
+        """What makes two attempts 'the same' for adaptation purposes."""
+        return (self.tool, self.technique)
+
+    def to_finding(self, exercise_run_id: str, attack_stage: str = "recon") -> Finding:
+        """Turn this proposal into an (unverified) candidate finding."""
+        return Finding(
+            target_asset=self.asset_id,
+            title=self.title,
+            exercise_run_id=exercise_run_id,
+            mitre_technique_id=self.technique,
+            stride_category=self.stride_category or None,
+            chain=[
+                ChainStep(
+                    order=1,
+                    target=self.target,
+                    technique=self.technique,
+                    description=self.rationale or f"{self.tool} ({attack_stage})",
+                )
+            ],
+        )
+
+
+class Planner(ABC):
+    """Chooses the next attack for a target given what already failed."""
+
+    @abstractmethod
+    def propose(
+        self, asset: AssetProfile, history: list[AttackAction]
+    ) -> AttackAction | None:
+        """Next action to try, or None when out of ideas for this target."""
+        raise NotImplementedError
+
+
+class RulePlanner(Planner):
+    """A fixed playbook: try a likely exploit first, fall back to recon.
+
+    Deterministic and dependency-free, so the adaptive loop (try -> fail ->
+    try something else) can be proven without any model. The order encodes the
+    'chess' idea: a bolder move first, a reliable confirmation move second.
+    """
+
+    def _playbook(self, asset: AssetProfile) -> list[AttackAction]:
+        aid, target = asset.asset_id, asset.ip_or_url
+        return [
+            AttackAction(
+                asset_id=aid,
+                target=target,
+                tool="recon",
+                technique="T1190",
+                title=f"Exploit public-facing application on {aid}",
+                stride_category="Tampering",
+                rationale="web-facing asset; attempt a known app exploit first",
+            ),
+            AttackAction(
+                asset_id=aid,
+                target=target,
+                tool="recon",
+                technique="T1046",
+                title=f"Exposed service on {aid}",
+                stride_category="Information Disclosure",
+                rationale="fall back to confirming an exposed network service",
+            ),
+        ]
+
+    def propose(
+        self, asset: AssetProfile, history: list[AttackAction]
+    ) -> AttackAction | None:
+        tried = {a.signature for a in history}
+        for action in self._playbook(asset):
+            if action.signature not in tried:
+                return action
+        return None
+
+
+class LLMPlanner(Planner):
+    """Ask a local Ollama model for the next action as structured JSON.
+
+    The model only picks ``tool``/``technique``/``title``/``rationale``. The
+    target is pinned to the asset (never taken from the model) and the tool is
+    clamped to :data:`KNOWN_TOOLS`, so a hallucinated host or tool cannot leak
+    through. On any failure (model down, bad JSON) it returns None — the round
+    simply gets no proposal, never a wrong one.
+    """
+
+    def __init__(
+        self,
+        model: str = "llama3",
+        base_url: str = "http://127.0.0.1:11434",
+        tools: tuple[str, ...] = KNOWN_TOOLS,
+        timeout: int = 60,
+    ) -> None:
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.tools = tools
+        self.timeout = timeout
+
+    def available(self) -> bool:
+        """True if the Ollama server answers and the model is pulled.
+
+        The CLI uses this to decide whether to run the LLM brain live or fall
+        back to the rule-based one, so a demo never hard-fails on a cold model.
+        """
+        try:
+            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                tags = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, ValueError, KeyError):
+            return False
+        names = [str(m.get("name", "")) for m in tags.get("models", [])]
+        want = self.model.split(":")[0]
+        return any(n.split(":")[0] == want for n in names)
+
+    def propose(
+        self, asset: AssetProfile, history: list[AttackAction]
+    ) -> AttackAction | None:
+        prompt = self._build_prompt(asset, history)
+        try:
+            raw = self._ask(prompt)
+            return self._parse(raw, asset)
+        except (urllib.error.URLError, ValueError, KeyError, json.JSONDecodeError):
+            return None
+
+    def _build_prompt(self, asset: AssetProfile, history: list[AttackAction]) -> str:
+        tried = ", ".join(f"{a.technique}/{a.tool}" for a in history) or "none yet"
+        return (
+            "You are the offensive planner for a sandboxed cyber lab exercise. "
+            "Pick the SINGLE next attack to try against this target. Reply with "
+            "ONLY a JSON object with keys: tool, technique, title, "
+            "stride_category, rationale.\n"
+            f"Target asset: {asset.asset_id} ({asset.ip_or_url}), "
+            f"criticality: {asset.criticality_tier}.\n"
+            f"Allowed tools: {', '.join(self.tools)}.\n"
+            f"Already tried (failed): {tried}.\n"
+            "technique must be a MITRE ATT&CK id (e.g. T1190, T1046). "
+            "Do not repeat a failed technique."
+        )
+
+    def _parse(self, raw: str, asset: AssetProfile) -> AttackAction:
+        data = json.loads(raw)
+        tool = str(data.get("tool", DEFAULT_TOOL)).lower()
+        if tool not in self.tools:  # clamp hallucinated tools
+            tool = DEFAULT_TOOL
+        technique = str(data["technique"]).upper()
+        return AttackAction(
+            asset_id=asset.asset_id,
+            target=asset.ip_or_url,  # pinned to the asset, never from the model
+            tool=tool,
+            technique=technique,
+            title=str(data.get("title") or f"{technique} on {asset.asset_id}"),
+            stride_category=str(data.get("stride_category", "")),
+            rationale=str(data.get("rationale", "")),
+        )
+
+    def _ask(self, prompt: str) -> str:
+        body = json.dumps(
+            {"model": self.model, "prompt": prompt, "stream": False, "format": "json"}
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/api/generate",
+            data=body,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        return payload["response"]
+
+
+class FallbackPlanner(Planner):
+    """Use ``primary`` (the LLM), and fall back to ``backup`` (rules) per move.
+
+    Graceful degradation: if the model is unreachable or returns nothing for a
+    given step, the rule playbook fills in, so a round always makes progress
+    instead of stalling on a cold or flaky model.
+    """
+
+    def __init__(self, primary: Planner, backup: Planner) -> None:
+        self.primary = primary
+        self.backup = backup
+
+    def propose(
+        self, asset: AssetProfile, history: list[AttackAction]
+    ) -> AttackAction | None:
+        action = self.primary.propose(asset, history)
+        if action is None:
+            return self.backup.propose(asset, history)
+        return action
+
+
+def build_planner(
+    kind: str = "rule",
+    *,
+    model: str = "llama3",
+    ollama_url: str = "http://127.0.0.1:11434",
+) -> Planner:
+    """Pick a planner by name.
+
+    ``"rule"`` → deterministic playbook (offline default).
+    ``"llm"``  → LLM brain backed by the rule playbook (:class:`FallbackPlanner`).
+    """
+    if (kind or "rule").lower() == "llm":
+        return FallbackPlanner(
+            LLMPlanner(model=model, base_url=ollama_url), RulePlanner()
+        )
+    return RulePlanner()
