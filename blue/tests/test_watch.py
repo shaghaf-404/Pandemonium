@@ -84,13 +84,13 @@ def test_triage_is_attached_as_advice_and_its_failure_is_harmless(soar):
     fetch = FakeIndexer()
     fetch.alerts = [_alert(1)]
     rec = {"status": "accepted", "output": {"verdict": "malicious", "playbook": {"name": "block_ip_edge"}}}
-    _watcher(soar, fetch, triage=lambda inc, d, e: rec).poll()
+    _watcher(soar, fetch, triage=lambda inc, d, e, **kw: rec).poll()
     case = soar.store.cases()[0]
     assert case["triage"]["output"]["verdict"] == "malicious"
     assert json.loads((soar.vault.folder(case["case_id"]) / "triage.json").read_text())["provenance"] == "ai_inferred"
 
     fetch.alerts = [_alert(2, src="203.0.113.77")]
-    def broken(*a):
+    def broken(*a, **kw):
         raise RuntimeError("ollama is down")
     _watcher(soar, fetch, triage=broken).poll()
     assert len(soar.store.cases()) == 2

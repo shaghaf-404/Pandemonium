@@ -228,7 +228,8 @@ class Watcher:
 
     def _triage(self, case_id: str, inc: dict[str, Any], dets: list[dict[str, Any]], events: list[dict[str, Any]]) -> None:
         try:
-            rec = self.triage(inc, dets, events)
+            facts = (self.soar.store.case(case_id) or {}).get("facts") or {}
+            rec = self.triage(inc, dets, events, **playbook_options(facts, self.soar.cfg.env(self.env)))
         except Exception as exc:        # the LLM is advice; a failure never stops the watcher
             self.log(f"  triage skipped for {case_id}: {exc}")
             return
@@ -286,6 +287,12 @@ def unalias(value: Any, back: dict[str, str]) -> Any:
     return back.get(value, value) if isinstance(value, str) else value
 
 
+def playbook_options(facts: dict[str, Any], env) -> dict[str, Any]:
+    """What SOAR's rules allow for this case, handed to the AI so it ranks real options."""
+    from .playbooks import select
+    return {"options": dict(select(facts, env)) or None, "facts": facts}
+
+
 def llm_triage(model: str | None = None) -> Callable | None:
     """The Phase 4 triage for one live incident, or None when Ollama or the ATT&CK index is not there."""
     try:
@@ -308,7 +315,9 @@ def llm_triage(model: str | None = None) -> Callable | None:
     except Exception:
         return None
 
-    def run(inc, dets, events):
+    def run(inc, dets, events, options: dict[str, str] | None = None, facts: dict[str, Any] | None = None):
+        """``options`` are the playbooks SOAR's rules find possible for this case (name: why);
+        the AI then chooses only among them, or none."""
         picked = pick_detections(inc, {d["detection_id"]: d for d in dets}, LIVE["detections"])
         shown = [sanitize_event(e) for e in events[:LIVE["events"]]]
         header = {"incident_id": inc["incident_id"], "host": inc.get("asset_id") or inc.get("source_ip"),
@@ -316,10 +325,16 @@ def llm_triage(model: str | None = None) -> Callable | None:
                   "severity": inc.get("severity"), "detections_total": len(inc["detection_ids"]),
                   "detectors": inc.get("detectors"), "layers": inc.get("detection_layers"),
                   "rule_techniques": inc.get("mitre_techniques"), "observed_in_events_shown": observed(shown)}
+        for k in ("user", "process", "asset_id"):
+            if (facts or {}).get(k):
+                header[k] = facts[k]
+        if options:
+            header["containment_options"] = options
         bundle = {"incident": {k: v for k, v in header.items() if v not in (None, [], {})},
                   "detections": [detection_view(d) for d in picked], "events": shown}
         short, back = alias_bundle(bundle)
         rec = triage_one(short, client=client, model=model, index=index, validator=validator, rag_mode=rag,
+                         playbooks=list(options) if options else None,
                          **{k: LIVE[k] for k in ("rag_k", "max_pinned", "max_cites", "options")})
         out = {k: rec.get(k) for k in ("model", "mode", "rag_mode", "status", "output", "provenance",
                                        "first_pass_valid", "repaired")}

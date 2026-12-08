@@ -451,7 +451,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                 soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason="llm_unavailable")
                 return
             c = soar.store.case(case_id)
-            rec = fn(c["incident"], _vault_lines(case_id, "detections"), _vault_lines(case_id, "events"))
+            rec = fn(c["incident"], _vault_lines(case_id, "detections"), _vault_lines(case_id, "events"),
+                     **watch.playbook_options(c["facts"], soar.cfg.env(c["env"])))
             soar.set_triage(case_id, rec, actor=f"soar:triage/{analyst}")
             triage_jobs.pop(case_id, None)
         except Exception as exc:     # advice only: a failure is shown, never raised

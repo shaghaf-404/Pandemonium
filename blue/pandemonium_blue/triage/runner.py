@@ -104,12 +104,14 @@ class _Progress:
 def triage_one(bundle: dict[str, Any], *, client: Ollama, model: str, index: AttackIndex, validator: Validator,
                mode: str = "constrained", rag_mode: str = "hybrid", repair: bool = True,
                rag_k: int = RAG_K, max_pinned: int = PINNED, options: dict[str, Any] | None = None,
-               max_cites: int | None = None) -> dict[str, Any]:
+               max_cites: int | None = None, playbooks: list[str] | None = None) -> dict[str, Any]:
     t0 = time.time()
     pages, allowed, rag = context_for(bundle, index, rag_mode, rag_k, max_pinned)
     rag_seconds = time.time() - t0
     ids = input_ids(bundle)
-    cites = {"max_cites": max_cites} if max_cites else {}
+    cites: dict[str, Any] = {"max_cites": max_cites} if max_cites else {}
+    if playbooks:
+        cites["playbooks"] = playbooks
     schema = output_schema(sorted(ids), sorted(allowed), **cites) if mode == "constrained" else output_schema(**cites)
     msgs = messages(bundle, pages)
     attempts = []

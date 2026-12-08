@@ -45,7 +45,7 @@ Answer with the JSON object only."""
 
 
 def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | None = None,
-                  max_cites: int = MAX_CITES) -> dict[str, Any]:
+                  max_cites: int = MAX_CITES, playbooks: list[str] | None = None) -> dict[str, Any]:
     """The answer shape. With ``allowed_ids`` and ``techniques`` the ids are enums,
     so constrained decoding cannot produce an id that is not in the input."""
     idref: dict[str, Any] = {"type": "string"}
@@ -71,7 +71,7 @@ def output_schema(allowed_ids: list[str] | None = None, techniques: list[str] | 
                           "required": ["id", "name", "evidence"]},
             "confidence": {"type": "string", "enum": list(CONFIDENCE)},
             "playbook": {"type": "object",
-                         "properties": {"name": {"type": "string", "enum": list(PLAYBOOKS)},
+                         "properties": {"name": {"type": "string", "enum": [p for p in PLAYBOOKS if not playbooks or p in playbooks or p == "none"]},
                                         "reason": {"type": "string", "maxLength": MAX_TEXT}, "evidence": cites},
                          "required": ["name", "reason", "evidence"]},
         },

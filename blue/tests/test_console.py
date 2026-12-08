@@ -215,7 +215,7 @@ def test_ai_advice_card_updates_in_place(env, monkeypatch):
     cid = abuse._case(s, EXT, "lab")
     gate = threading.Event()
 
-    def fake(inc, dets, events):
+    def fake(inc, dets, events, **kw):
         gate.wait(5)
         return {"model": "test", "status": "accepted", "provenance": "ai_inferred",
                 "output": {"summary": [{"claim": "Password guessing from one address.", "evidence": []}],
@@ -247,3 +247,10 @@ def test_live_triage_uses_short_labels_and_maps_them_back():
     assert short["events"][0]["event_id"] == "E1" and bundle["events"][0]["event_id"] == "evt-bbbb"
     out = unalias({"summary": [{"claim": "D1 means x", "evidence": ["D1", "E1"]}]}, back)
     assert out["summary"][0] == {"claim": "D1 means x", "evidence": ["det-aaaa", "evt-bbbb"]}
+
+
+def test_ai_may_only_pick_playbooks_soar_allows():
+    from pandemonium_blue.triage.prompt import output_schema
+    names = output_schema(playbooks=["disable_ad_account", "block_ip_edge"])["properties"]["playbook"]["properties"]["name"]["enum"]
+    assert set(names) == {"disable_ad_account", "block_ip_edge", "none"}
+    assert "kill_process_isolate_endpoint" in output_schema()["properties"]["playbook"]["properties"]["name"]["enum"]
