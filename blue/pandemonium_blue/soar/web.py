@@ -340,13 +340,23 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         acts = "".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"]))
         env_c = soar.cfg.env(c["env"])
         # only playbooks this environment has a device for; SOAR's own pick for the case comes first
-        fits = [p for p, _ in pb_select(f, env_c) if p in env_c.playbook_adapters]
-        usable = fits + [p for p in soar.books if p in env_c.playbook_adapters and p not in fits]
-        opts = "".join(f"<option value='{e(p)}'>{e(p)}{' (fits this case)' if p in fits else ''}</option>" for p in usable)
+        # every playbook: SOAR's best fit first, then other fits, then the rest; one with no device here is listed but disabled
+        cand = [p for p, _ in pb_select(f, env_c)]
+        runnable = [p for p in cand if p in env_c.playbook_adapters]
+        order = runnable + [p for p in cand if p not in runnable] + sorted(p for p in soar.books if p not in cand)
+
+        def label(p: str) -> str:
+            if p not in env_c.playbook_adapters:
+                return f"{p} (no device for it in {c['env']})"
+            if runnable and p == runnable[0]:
+                return f"{p} (best fit)"
+            return f"{p} (also fits)" if p in cand else p
+        opts = "".join(f"<option value='{e(p)}'{' disabled' if p not in env_c.playbook_adapters else ''}>{e(label(p))}</option>"
+                       for p in order if p in soar.books)
         modes = "<option>dry-run</option>" + ("<option>live</option>" if R.can(s["role"], "propose_live") else "")
         propose = (f"<form method='post' action='/case/{e(case_id)}/propose' class='inline card'>"
                    f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><b>Propose containment</b> "
-                   f"<select name='playbook'><option value=''>let SOAR pick</option>{opts}</select> "
+                   f"<select name='playbook'><option value=''>let SOAR pick (the best fit)</option>{opts}</select> "
                    f"<select name='mode'>{modes}</select> <button>Propose</button></form>") if R.can(s["role"], "propose_dry_run") else ""
         kv = "".join(f"<tr><th>{e(k)}</th><td>{e(str(v))}</td></tr>" for k, v in [
             ("Status", c["status"]), ("Environment", c["env"]), ("Source", c.get("dataset")), ("Attacker", f.get("source_ip")),
@@ -423,6 +433,10 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                     + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
                     + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
                       f"{e(str((tri.get('technique') or {}).get('id')))}.</p>{suggest}"
+                    + ("<p><b>Recommended next steps</b></p><ol class='steps'>"
+                       + "".join(f"<li>{e(str(x))}</li>" for x in tri.get("next_steps") or []) + "</ol>"
+                       if tri.get("next_steps") else "")
+                    +
                     "<p class='muted'>Advice only: it cannot approve, reject or close anything.</p></div>")
         job = triage_jobs.get(case_id)
         if job == "running":

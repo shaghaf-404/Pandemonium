@@ -264,3 +264,14 @@ def test_soar_rules_settle_the_playbook_not_the_model():
     assert out["ai_playbook"] == "none" and out["playbook"]["evidence"] == ["det-1"]
     benign = settle_playbook({"verdict": "benign", "playbook": {"name": "disable_ad_account"}}, opts)
     assert benign["playbook"]["name"] == "none"
+
+
+def test_propose_lists_every_playbook_with_the_best_fit_first(env):
+    s, _, app = env
+    cid = abuse._case(s, EXT, "lab")
+    page = logon(app, "u-tier1").get(f"/case/{cid}").text
+    sel = page[page.index("name='playbook'"):page.index("</select>", page.index("name='playbook'"))]
+    for book in s.books:
+        assert f"value='{book}'" in sel
+    labels = re.findall(r"<option[^>]*>([^<]*)</option>", sel)
+    assert labels[0].startswith("let SOAR pick") and labels[1].endswith("(best fit)")

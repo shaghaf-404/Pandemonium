@@ -258,8 +258,8 @@ class Watcher:
 # Live triage runs on the analyst's CPU, where writing is the slow part (about 5 tokens a second).
 # It reads a smaller bundle than the offline evaluation and cites short labels (D1, E1)
 # that are mapped back to the real ids afterwards: a real id costs about ten tokens each time.
-LIVE = {"detections": 4, "events": 4, "rag_k": 2, "max_pinned": 1, "max_cites": 2,
-        "options": {"temperature": 0, "seed": 7, "num_ctx": 4096, "num_predict": 500}}
+LIVE = {"detections": 4, "events": 4, "rag_k": 2, "max_pinned": 1, "max_cites": 2, "next_steps": True,
+        "options": {"temperature": 0, "seed": 7, "num_ctx": 4096, "num_predict": 600}}
 
 
 def alias_bundle(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -357,7 +357,7 @@ def llm_triage(model: str | None = None) -> Callable | None:
         short, back = alias_bundle(bundle)
         rec = triage_one(short, client=client, model=model, index=index, validator=validator, rag_mode=rag,
                          playbooks=list(options) if options else None,
-                         **{k: LIVE[k] for k in ("rag_k", "max_pinned", "max_cites", "options")})
+                         **{k: LIVE[k] for k in ("rag_k", "max_pinned", "max_cites", "next_steps", "options")})
         out = {k: rec.get(k) for k in ("model", "mode", "rag_mode", "status", "output", "provenance",
                                        "first_pass_valid", "repaired")}
         out["output"] = settle_playbook(unalias(out["output"], back), options)
