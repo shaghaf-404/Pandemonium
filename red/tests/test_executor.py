@@ -62,6 +62,21 @@ def test_recon_maps_to_nmap_and_parses(monkeypatch):
     assert result.structured["request"]["target"] == "172.16.10.10"
 
 
+def test_web_scan_maps_to_nuclei_with_full_url(monkeypatch):
+    sent = {}
+    ex = HexStrikeExecutor(LAB, base_url="http://127.0.0.1:8888")
+    monkeypatch.setattr(
+        ex, "_send",
+        lambda path, body: sent.update(path=path, body=body) or {"success": True, "stdout": ""},
+    )
+    ex.run("web_scan", "http://172.16.10.10:3000")
+
+    assert sent["path"] == "/api/tools/nuclei"
+    # nuclei scans the full URL, it is NOT reduced to a bare host like nmap.
+    assert sent["body"]["target"] == "http://172.16.10.10:3000"
+    assert sent["body"]["severity"] == "critical,high,medium"
+
+
 def test_unknown_tool_raises(monkeypatch):
     ex = _exec(monkeypatch)
     with pytest.raises(ExecutorError):
