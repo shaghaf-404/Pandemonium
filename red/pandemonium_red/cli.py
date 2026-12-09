@@ -85,6 +85,7 @@ HELP = """commands:
   brain [rule|llm]   show or switch the planner (llm needs Ollama)
   model <name>       set the LLM model name (e.g. llama3)
   mode [standalone|integrated]   show or switch where findings go
+  evade [on|off]     toggle WAF evasion retries (E01)
   check <target>     check one target against the allowlist
   allow              show the active allowlist
   clear              redraw the banner
@@ -102,6 +103,7 @@ def _default_settings() -> dict:
         "grc": DEFAULT_GRC_URL,
         "run_id": "run-0001",
         "out": "out",
+        "evade": False,
     }
 
 
@@ -152,7 +154,7 @@ def _emit_reports(result, settings, ledger=None):
 
 def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) -> int:
     """Build the pieces, run one round, print a readable summary."""
-    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
     hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
     planner, brain = _planner_for(settings, demo)
 
@@ -170,7 +172,7 @@ def _run_chess(settings: dict, allowlist, *, demo: bool, rounds: int = 3) -> int
     """Run the multi-round closed loop (chess) with a full audit ledger."""
     from .ledger import RunLedger
 
-    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
     hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
     planner, brain = _planner_for(settings, demo)
 
@@ -209,7 +211,8 @@ def _status(settings: dict, allowlist) -> None:
     tag = _ok("connected") if hx_up else _bad("not running")
     print(_dim("  HexStrike ") + f"{settings['hexstrike']}  [{tag}]")
 
-    print(_dim("  settings  ") + f"brain={settings['brain']}  mode={settings['mode']}  run={settings['run_id']}")
+    print(_dim("  settings  ") + f"brain={settings['brain']}  mode={settings['mode']}  "
+          f"evade={'on' if settings.get('evade') else 'off'}  run={settings['run_id']}")
     if not llm_up and settings["brain"] == "llm":
         print(_dim("  note: ") + "brain is 'llm' but Ollama is down — `run` will use the rule playbook.")
 
@@ -298,6 +301,12 @@ def _console(allowlist_path: Path) -> int:
                 print(_dim(f"  mode = {arg}"))
             else:
                 print(_dim(f"  mode = {settings['mode']}  (use: mode standalone | mode integrated)"))
+        elif cmd == "evade":
+            if arg in ("on", "off"):
+                settings["evade"] = (arg == "on")
+                print(_dim(f"  evade = {arg}"))
+            else:
+                print(_dim(f"  evade = {'on' if settings['evade'] else 'off'}  (use: evade on | evade off)"))
         elif cmd == "check":
             _check(allowlist, arg)
         elif cmd == "allow":
@@ -327,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     p_chess = sub.add_parser("chess", help="run the multi-round closed loop + audit ledger")
     p_chess.add_argument("--rounds", type=int, default=3, help="max rounds to play")
     p_chess.add_argument("--demo", action="store_true", help="use built-in mock data")
+    p_chess.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
 
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
@@ -338,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
+    p_run.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
 
     args = parser.parse_args(argv)
 
@@ -365,12 +376,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "campaign":
         return _run_round(_default_settings(), allowlist, demo=False, chain=True)
     if args.command == "chess":
-        return _run_chess(_default_settings(), allowlist, demo=args.demo, rounds=args.rounds)
+        chess_settings = {**_default_settings(), "evade": args.evade}
+        return _run_chess(chess_settings, allowlist, demo=args.demo, rounds=args.rounds)
     if args.command == "run":
         settings = {
             "brain": args.brain, "model": args.model, "ollama": args.ollama,
             "hexstrike": args.hexstrike, "mode": args.mode, "grc": args.grc,
-            "run_id": args.run_id, "out": args.out,
+            "run_id": args.run_id, "out": args.out, "evade": args.evade,
         }
         return _run_round(settings, allowlist, demo=args.demo)
     return 2
