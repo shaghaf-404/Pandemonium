@@ -77,8 +77,9 @@ def _prompt() -> str:
 
 HELP = """commands:
   status             show what's connected (Ollama, HexStrike) and current settings
-  demo               run one full round with built-in mock data (no setup needed)
-  run                run one real round with the current settings
+  demo               run a full multi-step attack chain on built-in mock data
+  run                run one real round (independent attempts)
+  campaign           run a real multi-step attack chain (recon -> web scan)
   targets            list the targets in scope, most critical first
   brain [rule|llm]   show or switch the planner (llm needs Ollama)
   model <name>       set the LLM model name (e.g. llama3)
@@ -111,7 +112,11 @@ class _MockExecutor(Executor):
     """
 
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        return ToolResult(tool=tool, target=target, ok=True, raw="22/tcp open ssh")
+        if "web" in tool.lower() or "nuclei" in tool.lower():
+            raw = f"[CVE-2024-0001] [http] [high] {target}/admin"
+        else:
+            raw = "22/tcp open ssh\n3000/tcp open http"
+        return ToolResult(tool=tool, target=target, ok=True, raw=raw)
 
 
 def _build_gateway(settings: dict, allowlist) -> Gateway:
@@ -124,7 +129,7 @@ def _build_gateway(settings: dict, allowlist) -> Gateway:
     )
 
 
-def _run_round(settings: dict, allowlist, *, demo: bool) -> int:
+def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) -> int:
     """Build the pieces, run one round, print a readable summary."""
     if demo:
         executor = _MockExecutor(allowlist)
@@ -148,10 +153,17 @@ def _run_round(settings: dict, allowlist, *, demo: bool) -> int:
     print(_dim("  hands  ") + hands)
     print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})\n")
 
-    result = Campaign(_build_gateway(settings, allowlist), executor, planner=planner).run_round()
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner)
+    print(_dim("  style  ") + ("chained kill-chain (M03)" if chain else "independent attempts") + "\n")
+    result = campaign.run_campaign() if chain else campaign.run_round()
     print("  " + _ok(result.summary))
-    if settings["mode"] == "standalone" and result.published:
-        print(_dim("  findings written under: ") + settings["out"])
+
+    # Always emit professional deliverables: a Markdown report + a SARIF log.
+    from .report import write_reports
+
+    paths = write_reports(result, settings["run_id"], Path(settings["out"]))
+    print(_dim("  report  ") + str(paths["markdown"]))
+    print(_dim("  sarif   ") + str(paths["sarif"]))
     return 0
 
 
@@ -229,9 +241,11 @@ def _console(allowlist_path: Path) -> int:
         elif cmd == "status":
             _status(settings, allowlist)
         elif cmd == "demo":
-            _run_round(settings, allowlist, demo=True)
+            _run_round(settings, allowlist, demo=True, chain=True)
         elif cmd == "run":
             _run_round(settings, allowlist, demo=False)
+        elif cmd == "campaign":
+            _run_round(settings, allowlist, demo=False, chain=True)
         elif cmd == "targets":
             _targets(settings, allowlist)
         elif cmd == "brain":
@@ -276,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
+    sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
+
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
@@ -309,7 +325,9 @@ def main(argv: list[str] | None = None) -> int:
         _targets(_default_settings(), allowlist)
         return 0
     if args.command == "demo":
-        return _run_round(_default_settings(), allowlist, demo=True)
+        return _run_round(_default_settings(), allowlist, demo=True, chain=True)
+    if args.command == "campaign":
+        return _run_round(_default_settings(), allowlist, demo=False, chain=True)
     if args.command == "run":
         settings = {
             "brain": args.brain, "model": args.model, "ollama": args.ollama,
