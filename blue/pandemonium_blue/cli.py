@@ -8,6 +8,7 @@
     pandemonium-blue normalize [replay-dir ...] [--eve F] [--zeek P] [--wazuh-file F | --wazuh-indexer]
     pandemonium-blue label <events.jsonl> [--steplog F] [--cic-flows P] [--cic-schedule] [--unsw-gt P]
     pandemonium-blue correlate <events.jsonl> [--gap S]
+    pandemonium-blue triage setup | index | bundle | run | eval | show
 
 Works the same on Windows PowerShell, macOS and Linux; the Makefile targets
 are shortcuts to these commands.
@@ -24,7 +25,7 @@ from .replay.compose import ComposeError, docker_available
 from .replay.pcapgen import SAMPLES
 from .replay.runner import Replayer
 from .stack import Stack, smoke_check
-from . import detect_cli, pipeline_cli
+from . import detect_cli, pipeline_cli, triage_cli
 
 
 def _print_result(result) -> None:
@@ -182,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
             x.add_argument("--sensor-name", default="ids-01")
     pipeline_cli.add_parsers(sub)
     detect_cli.add_parsers(sub)
+    triage_cli.add_parsers(sub)
     return p
 
 

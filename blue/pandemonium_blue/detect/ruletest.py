@@ -69,10 +69,13 @@ def build_events(stem: str, case: dict[str, Any]) -> list[dict[str, Any]]:
     if "repeat" in case:
         every = float(case.get("every", 1))
         vary = case.get("vary") or {}
+        sequence = case.get("sequence") or {}
         for i in range(int(case["repeat"])):
             e = _merge(_default(stem, name, i, i * every), case.get("event") or {})
             for path, base in vary.items():
                 _set(e, path, base + i if isinstance(base, int) else str(base).format(i=i))
+            for path, values in sequence.items():
+                _set(e, path, values[i % len(values)])
             events.append(e)
     else:
         raw = case.get("events") or [case.get("event")]

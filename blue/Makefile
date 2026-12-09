@@ -1,6 +1,6 @@
 # Shortcuts for Linux, macOS and CI. On Windows PowerShell run the
 # `pandemonium-blue` commands directly (same names, see docs/telemetry.md).
-.PHONY: install install-ml test test-fast up down status rules check replay replay-live smoke-pcaps normalize label detect rule-tests results deception
+.PHONY: install install-ml test test-fast up down status rules check replay replay-live smoke-pcaps normalize label detect rule-tests results deception triage-setup triage
 
 PCAP ?= var/pcaps/smoke.pcap
 
@@ -75,3 +75,14 @@ deception:
 	pandemonium-blue deception render
 
 # Added in later phases: report-figures
+
+# Phase 4: local LLM triage (Ollama, ATT&CK RAG, citation validator) and E6.
+triage-setup:
+	pandemonium-blue triage setup
+
+triage:
+	pandemonium-blue triage bundle
+	python -u -m pandemonium_blue triage run
+	python -u -m pandemonium_blue triage run --mode free
+	python -u -m pandemonium_blue triage run --inject
+	pandemonium-blue triage eval

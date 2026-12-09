@@ -1,0 +1,6 @@
+positive:
+  - name: Zeek ARP sweep notice
+    event: {sensor: zeek, kind: alert, category: scan, rule_id: "Scan::ARP_Sweep", rule_name: "Scan::ARP_Sweep", source: {ip: 10.20.0.66}, message: "10.20.0.66 sent ARP requests for 20 addresses within 1.0 min"}
+negative:
+  - name: Zeek port scan notice
+    event: {sensor: zeek, kind: alert, category: scan, rule_id: "Scan::Port_Scan", rule_name: "Scan::Port_Scan", source: {ip: 10.20.0.66}}

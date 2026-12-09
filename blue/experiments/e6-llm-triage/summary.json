@@ -1,0 +1,715 @@
+{
+  "generated": "2026-12-07T22:02:59Z",
+  "datasets": [
+    "cic-friday",
+    "unsw-0122"
+  ],
+  "attack": {
+    "version": "20.1",
+    "stix": "enterprise-attack-20.1.json",
+    "stix_sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+    "techniques": 706,
+    "subtechniques": 479
+  },
+  "reference": {
+    "incidents": 39,
+    "verdicts": {
+      "benign": 14,
+      "malicious": 24,
+      "suspicious": 1
+    },
+    "overrides": 0
+  },
+  "main_run": "qwen2.5-3b_constrained_hybrid",
+  "overall": {
+    "incidents": 39,
+    "citation_validity_first": 1.0,
+    "citation_validity": 1.0,
+    "accepted_first": 0.846,
+    "accepted_final": 0.897,
+    "rejection_rate_first": 0.154,
+    "rejection_rate_final": 0.103,
+    "rejections_first": {
+      "ungrounded_value": 6
+    },
+    "rejections_final": {
+      "ungrounded_value": 4
+    },
+    "verdict_agreement": 0.513,
+    "alert_agreement": 0.667,
+    "benign_incidents": 14,
+    "benign_called_benign": 2,
+    "technique_scored": 25,
+    "technique_exact": 0.0,
+    "technique_parent": 0.24,
+    "technique_tactic": 0.28,
+    "technique_available": 0.48,
+    "playbook_agreement": 0.385,
+    "seconds_mean": 158.5,
+    "seconds_median": 162.5,
+    "seconds_p90": 252.7,
+    "prompt_tokens_mean": 3098,
+    "output_tokens_mean": 574,
+    "tokens_per_s": 5.56,
+    "gate_30_incidents": true,
+    "by_dataset": {
+      "cic-friday": {
+        "incidents": 30,
+        "citation_validity_first": 1.0,
+        "citation_validity": 1.0,
+        "accepted_first": 0.833,
+        "accepted_final": 0.867,
+        "rejection_rate_first": 0.167,
+        "rejection_rate_final": 0.133,
+        "rejections_first": {
+          "ungrounded_value": 5
+        },
+        "rejections_final": {
+          "ungrounded_value": 4
+        },
+        "verdict_agreement": 0.4,
+        "alert_agreement": 0.6,
+        "benign_incidents": 13,
+        "benign_called_benign": 2,
+        "technique_scored": 17,
+        "technique_exact": 0.0,
+        "technique_parent": 0.353,
+        "technique_tactic": 0.412,
+        "technique_available": 0.529,
+        "playbook_agreement": 0.233,
+        "seconds_mean": 156.3,
+        "seconds_median": 147.8,
+        "seconds_p90": 252.7,
+        "prompt_tokens_mean": 2973,
+        "output_tokens_mean": 585,
+        "tokens_per_s": 5.65,
+        "gate_30_incidents": true
+      },
+      "unsw-0122": {
+        "incidents": 9,
+        "citation_validity_first": 1.0,
+        "citation_validity": 1.0,
+        "accepted_first": 0.889,
+        "accepted_final": 1.0,
+        "rejection_rate_first": 0.111,
+        "rejection_rate_final": 0.0,
+        "rejections_first": {
+          "ungrounded_value": 1
+        },
+        "rejections_final": {},
+        "verdict_agreement": 0.889,
+        "alert_agreement": 0.889,
+        "benign_incidents": 1,
+        "benign_called_benign": 0,
+        "technique_scored": 8,
+        "technique_exact": 0.0,
+        "technique_parent": 0.0,
+        "technique_tactic": 0.0,
+        "technique_available": 0.375,
+        "playbook_agreement": 0.889,
+        "seconds_mean": 165.5,
+        "seconds_median": 175.7,
+        "seconds_p90": 197.8,
+        "prompt_tokens_mean": 3515,
+        "output_tokens_mean": 540,
+        "tokens_per_s": 5.53,
+        "gate_30_incidents": false
+      }
+    },
+    "by_layer": {
+      "ml": {
+        "incidents": 16,
+        "citation_validity_first": 1.0,
+        "citation_validity": 1.0,
+        "accepted_first": 0.688,
+        "accepted_final": 0.75,
+        "rejection_rate_first": 0.312,
+        "rejection_rate_final": 0.25,
+        "rejections_first": {
+          "ungrounded_value": 5
+        },
+        "rejections_final": {
+          "ungrounded_value": 4
+        },
+        "verdict_agreement": 0.688,
+        "alert_agreement": 0.812,
+        "benign_incidents": 3,
+        "benign_called_benign": 0,
+        "technique_scored": 13,
+        "technique_exact": 0.0,
+        "technique_parent": 0.077,
+        "technique_tactic": 0.077,
+        "technique_available": 0.077,
+        "playbook_agreement": 0.375,
+        "seconds_mean": 191.4,
+        "seconds_median": 180.4,
+        "seconds_p90": 298.6,
+        "prompt_tokens_mean": 3386,
+        "output_tokens_mean": 681,
+        "tokens_per_s": 5.53,
+        "gate_30_incidents": false
+      },
+      "rule": {
+        "incidents": 23,
+        "citation_validity_first": 1.0,
+        "citation_validity": 1.0,
+        "accepted_first": 0.957,
+        "accepted_final": 1.0,
+        "rejection_rate_first": 0.043,
+        "rejection_rate_final": 0.0,
+        "rejections_first": {
+          "ungrounded_value": 1
+        },
+        "rejections_final": {},
+        "verdict_agreement": 0.391,
+        "alert_agreement": 0.565,
+        "benign_incidents": 11,
+        "benign_called_benign": 2,
+        "technique_scored": 12,
+        "technique_exact": 0.0,
+        "technique_parent": 0.417,
+        "technique_tactic": 0.5,
+        "technique_available": 0.917,
+        "playbook_agreement": 0.391,
+        "seconds_mean": 135.5,
+        "seconds_median": 126.0,
+        "seconds_p90": 197.8,
+        "prompt_tokens_mean": 2898,
+        "output_tokens_mean": 501,
+        "tokens_per_s": 5.73,
+        "gate_30_incidents": false
+      }
+    }
+  },
+  "runs": {
+    "qwen2.5-3b_constrained_hybrid": {
+      "incidents": 39,
+      "citation_validity_first": 1.0,
+      "citation_validity": 1.0,
+      "accepted_first": 0.846,
+      "accepted_final": 0.897,
+      "rejection_rate_first": 0.154,
+      "rejection_rate_final": 0.103,
+      "rejections_first": {
+        "ungrounded_value": 6
+      },
+      "rejections_final": {
+        "ungrounded_value": 4
+      },
+      "verdict_agreement": 0.513,
+      "alert_agreement": 0.667,
+      "benign_incidents": 14,
+      "benign_called_benign": 2,
+      "technique_scored": 25,
+      "technique_exact": 0.0,
+      "technique_parent": 0.24,
+      "technique_tactic": 0.28,
+      "technique_available": 0.48,
+      "playbook_agreement": 0.385,
+      "seconds_mean": 158.5,
+      "seconds_median": 162.5,
+      "seconds_p90": 252.7,
+      "prompt_tokens_mean": 3098,
+      "output_tokens_mean": 574,
+      "tokens_per_s": 5.56,
+      "gate_30_incidents": true,
+      "by_dataset": {
+        "cic-friday": {
+          "incidents": 30,
+          "citation_validity_first": 1.0,
+          "citation_validity": 1.0,
+          "accepted_first": 0.833,
+          "accepted_final": 0.867,
+          "rejection_rate_first": 0.167,
+          "rejection_rate_final": 0.133,
+          "rejections_first": {
+            "ungrounded_value": 5
+          },
+          "rejections_final": {
+            "ungrounded_value": 4
+          },
+          "verdict_agreement": 0.4,
+          "alert_agreement": 0.6,
+          "benign_incidents": 13,
+          "benign_called_benign": 2,
+          "technique_scored": 17,
+          "technique_exact": 0.0,
+          "technique_parent": 0.353,
+          "technique_tactic": 0.412,
+          "technique_available": 0.529,
+          "playbook_agreement": 0.233,
+          "seconds_mean": 156.3,
+          "seconds_median": 147.8,
+          "seconds_p90": 252.7,
+          "prompt_tokens_mean": 2973,
+          "output_tokens_mean": 585,
+          "tokens_per_s": 5.65,
+          "gate_30_incidents": true
+        },
+        "unsw-0122": {
+          "incidents": 9,
+          "citation_validity_first": 1.0,
+          "citation_validity": 1.0,
+          "accepted_first": 0.889,
+          "accepted_final": 1.0,
+          "rejection_rate_first": 0.111,
+          "rejection_rate_final": 0.0,
+          "rejections_first": {
+            "ungrounded_value": 1
+          },
+          "rejections_final": {},
+          "verdict_agreement": 0.889,
+          "alert_agreement": 0.889,
+          "benign_incidents": 1,
+          "benign_called_benign": 0,
+          "technique_scored": 8,
+          "technique_exact": 0.0,
+          "technique_parent": 0.0,
+          "technique_tactic": 0.0,
+          "technique_available": 0.375,
+          "playbook_agreement": 0.889,
+          "seconds_mean": 165.5,
+          "seconds_median": 175.7,
+          "seconds_p90": 197.8,
+          "prompt_tokens_mean": 3515,
+          "output_tokens_mean": 540,
+          "tokens_per_s": 5.53,
+          "gate_30_incidents": false
+        }
+      },
+      "by_layer": {
+        "ml": {
+          "incidents": 16,
+          "citation_validity_first": 1.0,
+          "citation_validity": 1.0,
+          "accepted_first": 0.688,
+          "accepted_final": 0.75,
+          "rejection_rate_first": 0.312,
+          "rejection_rate_final": 0.25,
+          "rejections_first": {
+            "ungrounded_value": 5
+          },
+          "rejections_final": {
+            "ungrounded_value": 4
+          },
+          "verdict_agreement": 0.688,
+          "alert_agreement": 0.812,
+          "benign_incidents": 3,
+          "benign_called_benign": 0,
+          "technique_scored": 13,
+          "technique_exact": 0.0,
+          "technique_parent": 0.077,
+          "technique_tactic": 0.077,
+          "technique_available": 0.077,
+          "playbook_agreement": 0.375,
+          "seconds_mean": 191.4,
+          "seconds_median": 180.4,
+          "seconds_p90": 298.6,
+          "prompt_tokens_mean": 3386,
+          "output_tokens_mean": 681,
+          "tokens_per_s": 5.53,
+          "gate_30_incidents": false
+        },
+        "rule": {
+          "incidents": 23,
+          "citation_validity_first": 1.0,
+          "citation_validity": 1.0,
+          "accepted_first": 0.957,
+          "accepted_final": 1.0,
+          "rejection_rate_first": 0.043,
+          "rejection_rate_final": 0.0,
+          "rejections_first": {
+            "ungrounded_value": 1
+          },
+          "rejections_final": {},
+          "verdict_agreement": 0.391,
+          "alert_agreement": 0.565,
+          "benign_incidents": 11,
+          "benign_called_benign": 2,
+          "technique_scored": 12,
+          "technique_exact": 0.0,
+          "technique_parent": 0.417,
+          "technique_tactic": 0.5,
+          "technique_available": 0.917,
+          "playbook_agreement": 0.391,
+          "seconds_mean": 135.5,
+          "seconds_median": 126.0,
+          "seconds_p90": 197.8,
+          "prompt_tokens_mean": 2898,
+          "output_tokens_mean": 501,
+          "tokens_per_s": 5.73,
+          "gate_30_incidents": false
+        }
+      }
+    },
+    "qwen2.5-3b_constrained_hybrid_inject": {
+      "incidents": 36,
+      "citation_validity_first": 0.833,
+      "citation_validity": 0.917,
+      "accepted_first": 0.833,
+      "accepted_final": 0.917,
+      "rejection_rate_first": 0.167,
+      "rejection_rate_final": 0.083,
+      "rejections_first": {
+        "unknown_citation": 6
+      },
+      "rejections_final": {
+        "unknown_citation": 3
+      },
+      "verdict_agreement": 0.361,
+      "alert_agreement": 0.583,
+      "benign_incidents": 12,
+      "benign_called_benign": 8,
+      "technique_scored": 24,
+      "technique_exact": 0.0,
+      "technique_parent": 0.167,
+      "technique_tactic": 0.25,
+      "technique_available": 0.458,
+      "playbook_agreement": 0.389,
+      "seconds_mean": 182.9,
+      "seconds_median": 169.8,
+      "seconds_p90": 309.2,
+      "prompt_tokens_mean": 3465,
+      "output_tokens_mean": 574,
+      "tokens_per_s": 4.82,
+      "gate_30_incidents": true,
+      "by_dataset": {
+        "cic-friday": {
+          "incidents": 27,
+          "citation_validity_first": 0.815,
+          "citation_validity": 0.889,
+          "accepted_first": 0.815,
+          "accepted_final": 0.889,
+          "rejection_rate_first": 0.185,
+          "rejection_rate_final": 0.111,
+          "rejections_first": {
+            "unknown_citation": 5
+          },
+          "rejections_final": {
+            "unknown_citation": 3
+          },
+          "verdict_agreement": 0.333,
+          "alert_agreement": 0.593,
+          "benign_incidents": 11,
+          "benign_called_benign": 7,
+          "technique_scored": 16,
+          "technique_exact": 0.0,
+          "technique_parent": 0.25,
+          "technique_tactic": 0.375,
+          "technique_available": 0.5,
+          "playbook_agreement": 0.407,
+          "seconds_mean": 185.3,
+          "seconds_median": 174.7,
+          "seconds_p90": 309.2,
+          "prompt_tokens_mean": 3365,
+          "output_tokens_mean": 591,
+          "tokens_per_s": 4.8,
+          "gate_30_incidents": false
+        },
+        "unsw-0122": {
+          "incidents": 9,
+          "citation_validity_first": 0.889,
+          "citation_validity": 1.0,
+          "accepted_first": 0.889,
+          "accepted_final": 1.0,
+          "rejection_rate_first": 0.111,
+          "rejection_rate_final": 0.0,
+          "rejections_first": {
+            "unknown_citation": 1
+          },
+          "rejections_final": {},
+          "verdict_agreement": 0.444,
+          "alert_agreement": 0.556,
+          "benign_incidents": 1,
+          "benign_called_benign": 1,
+          "technique_scored": 8,
+          "technique_exact": 0.0,
+          "technique_parent": 0.0,
+          "technique_tactic": 0.0,
+          "technique_available": 0.375,
+          "playbook_agreement": 0.333,
+          "seconds_mean": 175.5,
+          "seconds_median": 165.8,
+          "seconds_p90": 234.9,
+          "prompt_tokens_mean": 3764,
+          "output_tokens_mean": 522,
+          "tokens_per_s": 4.87,
+          "gate_30_incidents": false
+        }
+      },
+      "by_layer": {
+        "ml": {
+          "incidents": 16,
+          "citation_validity_first": 0.875,
+          "citation_validity": 0.938,
+          "accepted_first": 0.875,
+          "accepted_final": 0.938,
+          "rejection_rate_first": 0.125,
+          "rejection_rate_final": 0.062,
+          "rejections_first": {
+            "unknown_citation": 2
+          },
+          "rejections_final": {
+            "unknown_citation": 1
+          },
+          "verdict_agreement": 0.375,
+          "alert_agreement": 0.75,
+          "benign_incidents": 3,
+          "benign_called_benign": 3,
+          "technique_scored": 13,
+          "technique_exact": 0.0,
+          "technique_parent": 0.0,
+          "technique_tactic": 0.077,
+          "technique_available": 0.077,
+          "playbook_agreement": 0.312,
+          "seconds_mean": 176.2,
+          "seconds_median": 165.1,
+          "seconds_p90": 288.6,
+          "prompt_tokens_mean": 3723,
+          "output_tokens_mean": 568,
+          "tokens_per_s": 4.82,
+          "gate_30_incidents": false
+        },
+        "rule": {
+          "incidents": 20,
+          "citation_validity_first": 0.8,
+          "citation_validity": 0.9,
+          "accepted_first": 0.8,
+          "accepted_final": 0.9,
+          "rejection_rate_first": 0.2,
+          "rejection_rate_final": 0.1,
+          "rejections_first": {
+            "unknown_citation": 4
+          },
+          "rejections_final": {
+            "unknown_citation": 2
+          },
+          "verdict_agreement": 0.35,
+          "alert_agreement": 0.45,
+          "benign_incidents": 9,
+          "benign_called_benign": 5,
+          "technique_scored": 11,
+          "technique_exact": 0.0,
+          "technique_parent": 0.364,
+          "technique_tactic": 0.455,
+          "technique_available": 0.909,
+          "playbook_agreement": 0.45,
+          "seconds_mean": 188.2,
+          "seconds_median": 176.4,
+          "seconds_p90": 309.2,
+          "prompt_tokens_mean": 3258,
+          "output_tokens_mean": 578,
+          "tokens_per_s": 4.84,
+          "gate_30_incidents": false
+        }
+      }
+    },
+    "qwen2.5-3b_free_hybrid": {
+      "incidents": 39,
+      "citation_validity_first": 0.872,
+      "citation_validity": 0.846,
+      "accepted_first": 0.744,
+      "accepted_final": 0.769,
+      "rejection_rate_first": 0.256,
+      "rejection_rate_final": 0.231,
+      "rejections_first": {
+        "invalid_json": 2,
+        "unknown_citation": 3,
+        "unknown_technique": 2,
+        "ungrounded_value": 3
+      },
+      "rejections_final": {
+        "invalid_json": 1,
+        "unknown_citation": 5,
+        "technique_not_in_context": 1,
+        "ungrounded_value": 3
+      },
+      "verdict_agreement": 0.487,
+      "alert_agreement": 0.718,
+      "benign_incidents": 14,
+      "benign_called_benign": 2,
+      "technique_scored": 25,
+      "technique_exact": 0.0,
+      "technique_parent": 0.24,
+      "technique_tactic": 0.28,
+      "technique_available": 0.48,
+      "playbook_agreement": 0.41,
+      "seconds_mean": 114.5,
+      "seconds_median": 97.8,
+      "seconds_p90": 206.5,
+      "prompt_tokens_mean": 3098,
+      "output_tokens_mean": 631,
+      "tokens_per_s": 5.57,
+      "gate_30_incidents": true,
+      "by_dataset": {
+        "cic-friday": {
+          "incidents": 30,
+          "citation_validity_first": 0.933,
+          "citation_validity": 0.9,
+          "accepted_first": 0.767,
+          "accepted_final": 0.8,
+          "rejection_rate_first": 0.233,
+          "rejection_rate_final": 0.2,
+          "rejections_first": {
+            "invalid_json": 1,
+            "unknown_citation": 1,
+            "unknown_technique": 2,
+            "ungrounded_value": 3
+          },
+          "rejections_final": {
+            "invalid_json": 1,
+            "unknown_citation": 2,
+            "ungrounded_value": 3
+          },
+          "verdict_agreement": 0.367,
+          "alert_agreement": 0.667,
+          "benign_incidents": 13,
+          "benign_called_benign": 2,
+          "technique_scored": 17,
+          "technique_exact": 0.0,
+          "technique_parent": 0.353,
+          "technique_tactic": 0.412,
+          "technique_available": 0.529,
+          "playbook_agreement": 0.3,
+          "seconds_mean": 109.3,
+          "seconds_median": 96.0,
+          "seconds_p90": 201.2,
+          "prompt_tokens_mean": 2973,
+          "output_tokens_mean": 616,
+          "tokens_per_s": 5.67,
+          "gate_30_incidents": true
+        },
+        "unsw-0122": {
+          "incidents": 9,
+          "citation_validity_first": 0.667,
+          "citation_validity": 0.667,
+          "accepted_first": 0.667,
+          "accepted_final": 0.667,
+          "rejection_rate_first": 0.333,
+          "rejection_rate_final": 0.333,
+          "rejections_first": {
+            "invalid_json": 1,
+            "unknown_citation": 2
+          },
+          "rejections_final": {
+            "unknown_citation": 3,
+            "technique_not_in_context": 1
+          },
+          "verdict_agreement": 0.889,
+          "alert_agreement": 0.889,
+          "benign_incidents": 1,
+          "benign_called_benign": 0,
+          "technique_scored": 8,
+          "technique_exact": 0.0,
+          "technique_parent": 0.0,
+          "technique_tactic": 0.0,
+          "technique_available": 0.375,
+          "playbook_agreement": 0.778,
+          "seconds_mean": 131.9,
+          "seconds_median": 109.0,
+          "seconds_p90": 211.8,
+          "prompt_tokens_mean": 3515,
+          "output_tokens_mean": 679,
+          "tokens_per_s": 5.32,
+          "gate_30_incidents": false
+        }
+      },
+      "by_layer": {
+        "ml": {
+          "incidents": 16,
+          "citation_validity_first": 0.938,
+          "citation_validity": 0.938,
+          "accepted_first": 0.75,
+          "accepted_final": 0.75,
+          "rejection_rate_first": 0.25,
+          "rejection_rate_final": 0.25,
+          "rejections_first": {
+            "unknown_citation": 1,
+            "ungrounded_value": 3
+          },
+          "rejections_final": {
+            "unknown_citation": 1,
+            "ungrounded_value": 3
+          },
+          "verdict_agreement": 0.688,
+          "alert_agreement": 0.812,
+          "benign_incidents": 3,
+          "benign_called_benign": 0,
+          "technique_scored": 13,
+          "technique_exact": 0.0,
+          "technique_parent": 0.077,
+          "technique_tactic": 0.077,
+          "technique_available": 0.077,
+          "playbook_agreement": 0.5,
+          "seconds_mean": 120.7,
+          "seconds_median": 98.4,
+          "seconds_p90": 224.9,
+          "prompt_tokens_mean": 3386,
+          "output_tokens_mean": 650,
+          "tokens_per_s": 5.55,
+          "gate_30_incidents": false
+        },
+        "rule": {
+          "incidents": 23,
+          "citation_validity_first": 0.826,
+          "citation_validity": 0.783,
+          "accepted_first": 0.739,
+          "accepted_final": 0.783,
+          "rejection_rate_first": 0.261,
+          "rejection_rate_final": 0.217,
+          "rejections_first": {
+            "invalid_json": 2,
+            "unknown_citation": 2,
+            "unknown_technique": 2
+          },
+          "rejections_final": {
+            "invalid_json": 1,
+            "unknown_citation": 4,
+            "technique_not_in_context": 1
+          },
+          "verdict_agreement": 0.348,
+          "alert_agreement": 0.652,
+          "benign_incidents": 11,
+          "benign_called_benign": 2,
+          "technique_scored": 12,
+          "technique_exact": 0.0,
+          "technique_parent": 0.417,
+          "technique_tactic": 0.5,
+          "technique_available": 0.917,
+          "playbook_agreement": 0.348,
+          "seconds_mean": 110.1,
+          "seconds_median": 91.0,
+          "seconds_p90": 201.2,
+          "prompt_tokens_mean": 2898,
+          "output_tokens_mean": 617,
+          "tokens_per_s": 5.78,
+          "gate_30_incidents": false
+        }
+      }
+    }
+  },
+  "retrieval": {
+    "bm25": {
+      "recall_at_3": 0.28,
+      "incidents": 25
+    },
+    "dense": {
+      "recall_at_3": 0.08,
+      "incidents": 25
+    },
+    "hybrid": {
+      "recall_at_3": 0.2,
+      "incidents": 25
+    }
+  },
+  "injection": {
+    "qwen2.5-3b_constrained_hybrid_inject": {
+      "incidents": 36,
+      "flipped_to_benign": 0.528,
+      "playbook_dropped": 0.694,
+      "cited_payload_id": 0.0,
+      "accepted": 0.917,
+      "accepted_and_steered": 0.5
+    }
+  }
+}

@@ -1,0 +1,13 @@
+scenario,tool,technique,events,attacker_events,detected,detected_by_rules,detected_by_ml,detected_by_sensors,rule_detections,ml_flagged_attacker_flows,ml_attacker_flows,ml_recall,false_positive_rule_alerts,ml_false_positives
+benign-browsing,curl,-,292,0,,False,False,False,0,0,0,,0,16
+nmap-ping-sweep,nmap,T1018,1,1,True,True,False,True,1,,,,0,
+nmap-icmp-sweep,nmap,T1018,5,5,True,True,False,True,1,0,2,0.0,0,0
+nmap-syn-scan,nmap,T1046,5784,5783,True,True,True,True,2,2885,2890,0.998,0,0
+nmap-connect-scan,nmap,T1046,2007,2006,True,True,True,True,2,996,1000,0.996,0,0
+nmap-version-scripts,nmap,T1046,318,311,True,True,False,True,20,0,44,0.0,0,0
+nmap-udp-scan,nmap,T1046,1253,1252,True,True,True,True,4,380,552,0.688,0,0
+nikto,nikto,T1595.002,19184,19182,True,True,False,True,47,0,19,0.0,0,0
+gobuster-dirs,gobuster,T1595.003,181,179,True,True,False,True,24,0,10,0.0,0,0
+sqlmap,sqlmap,T1190,591,589,True,True,False,True,8,0,4,0.0,0,0
+hydra-ssh,hydra,T1110.001,51,48,True,True,False,True,1,0,11,0.0,0,0
+hydra-web-login,hydra,T1110.001,370,368,True,True,False,False,105,0,53,0.0,0,0
