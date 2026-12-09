@@ -62,16 +62,17 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def context_for(bundle: dict[str, Any], index: AttackIndex, rag_mode: str) -> tuple[list[dict], set[str], dict]:
+def context_for(bundle: dict[str, Any], index: AttackIndex, rag_mode: str,
+                rag_k: int = RAG_K, max_pinned: int = PINNED) -> tuple[list[dict], set[str], dict]:
     """The ATT&CK pages shown to the model and the techniques it may answer with."""
     query = query_text(bundle)
-    hits = index.search(query, k=RAG_K, mode=rag_mode)
+    hits = index.search(query, k=rag_k, mode=rag_mode)
     tagged = Counter(t for d in bundle["detections"] for t in d.get("rule_techniques", []))
     rule_all = [t for t in bundle["incident"].get("rule_techniques", []) if t in index.kb]
     ids = [h for h, _ in hits]
     pinned: list[str] = []
     for t, _ in tagged.most_common():
-        if len(pinned) >= PINNED:
+        if len(pinned) >= max_pinned:
             break
         if t in index.kb and t not in ids:
             ids.append(t)
@@ -101,18 +102,26 @@ class _Progress:
 
 
 def triage_one(bundle: dict[str, Any], *, client: Ollama, model: str, index: AttackIndex, validator: Validator,
-               mode: str = "constrained", rag_mode: str = "hybrid", repair: bool = True) -> dict[str, Any]:
+               mode: str = "constrained", rag_mode: str = "hybrid", repair: bool = True,
+               rag_k: int = RAG_K, max_pinned: int = PINNED, options: dict[str, Any] | None = None,
+               max_cites: int | None = None, playbooks: list[str] | None = None,
+               next_steps: bool = False) -> dict[str, Any]:
     t0 = time.time()
-    pages, allowed, rag = context_for(bundle, index, rag_mode)
+    pages, allowed, rag = context_for(bundle, index, rag_mode, rag_k, max_pinned)
     rag_seconds = time.time() - t0
     ids = input_ids(bundle)
-    schema = output_schema(sorted(ids), sorted(allowed)) if mode == "constrained" else output_schema()
+    cites: dict[str, Any] = {"max_cites": max_cites} if max_cites else {}
+    if playbooks:
+        cites["playbooks"] = playbooks
+    if next_steps:
+        cites["next_steps"] = True
+    schema = output_schema(sorted(ids), sorted(allowed), **cites) if mode == "constrained" else output_schema(**cites)
     msgs = messages(bundle, pages)
     attempts = []
     for attempt in (1, 2):
         prog = _Progress()
         try:
-            res = client.chat(model, msgs, schema=schema, options=OPTIONS, on_token=prog)
+            res = client.chat(model, msgs, schema=schema, options=options or OPTIONS, on_token=prog)
         finally:
             prog.done()
         verdict = validator.check(res.content, bundle, allowed)

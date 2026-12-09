@@ -88,7 +88,14 @@ def build_params(pb: Playbook, facts: dict[str, Any], cfg: SoarConfig, env: Envi
                 raise guards.GuardError("missing_param", f"{pb.id} needs {name} ({spec.get('help', '')}) and the evidence has none")
             out[name] = spec.get("default")
             continue
-        if kind == "ip":
+        if kind == "ip" and spec.get("on_refused") == "drop":
+            # Verification-only values: one the guards refuse (a loopback client, a
+            # protected address) is left out and never used, instead of refusing the action.
+            try:
+                out[name] = guards.check_ip(value, cfg, env, field=name)
+            except guards.GuardError:
+                out[name] = None
+        elif kind == "ip":
             out[name] = guards.check_ip(value, cfg, env, field=name)
         elif kind == "user":
             out[name] = guards.check_user(value, cfg)

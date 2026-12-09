@@ -41,6 +41,7 @@ from ..console import roles as R
 from . import report
 from .auth import Accounts
 from .engine import ACTIVE, Soar, SoarError
+from .playbooks import select as pb_select
 
 STATIC = Path(__file__).with_name("static")
 SESSION_TTL = 8 * 3600
@@ -313,19 +314,13 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             return PlainTextResponse("no such case", 404)
         f, inc = c["facts"], c["incident"]
         tnt = c.get("taint") or {}
-        tri = (c.get("triage") or {}).get("output") or {}
         warn = ""
         if tnt.get("tainted"):
             warn = (f"<div class='banner bad'>Evidence talks to the model or analyst ({e(', '.join(tnt['patterns']))}). "
                     f"The LLM triage below is untrusted for this case.</div><ul class='hits'>"
                     + "".join(f"<li><code>{e(h['event_id'])}</code> {e(h['field'])}: <q>{e(h['excerpt'])}</q></li>" for h in tnt["hits"][:8])
                     + "</ul>")
-        triage = ("<p class='muted'>No LLM triage for this incident.</p>" if not tri else
-                  f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
-                  + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
-                  + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
-                    f"{e(str((tri.get('technique') or {}).get('id')))}, suggests <b>{e(str((tri.get('playbook') or {}).get('name')))}</b>. "
-                    f"It cannot approve, reject or close anything.</p></div>")
+        triage = f"<div id='triage' data-fragment='/fragment/triage/{e(case_id)}'>{triage_html(c, s)}</div>"
         folder = soar.vault.folder(case_id)
         dets = []
         if (folder / "detections.jsonl").exists():
@@ -343,11 +338,25 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                            f"<td>{e(str((ev.get('source') or {}).get('ip')))} -> {e(str((ev.get('destination') or {}).get('ip')))}:{e(str((ev.get('destination') or {}).get('port')))}</td>"
                            f"<td><code>{e(json.dumps(ev.get('details') or ev.get('message') or ev.get('raw') or '')[:240])}</code></td></tr>")
         acts = "".join(action_html(a, s, c) for a in sorted(soar.store.actions(case_id=case_id), key=lambda x: x["created_at"]))
-        opts = "".join(f"<option value='{e(p)}'>{e(p)}</option>" for p in soar.books)
+        env_c = soar.cfg.env(c["env"])
+        # only playbooks this environment has a device for; SOAR's own pick for the case comes first
+        # every playbook: SOAR's best fit first, then other fits, then the rest; one with no device here is listed but disabled
+        cand = [p for p, _ in pb_select(f, env_c)]
+        runnable = [p for p in cand if p in env_c.playbook_adapters]
+        order = runnable + [p for p in cand if p not in runnable] + sorted(p for p in soar.books if p not in cand)
+
+        def label(p: str) -> str:
+            if p not in env_c.playbook_adapters:
+                return f"{p} (no device for it in {c['env']})"
+            if runnable and p == runnable[0]:
+                return f"{p} (best fit)"
+            return f"{p} (also fits)" if p in cand else p
+        opts = "".join(f"<option value='{e(p)}'{' disabled' if p not in env_c.playbook_adapters else ''}>{e(label(p))}</option>"
+                       for p in order if p in soar.books)
         modes = "<option>dry-run</option>" + ("<option>live</option>" if R.can(s["role"], "propose_live") else "")
         propose = (f"<form method='post' action='/case/{e(case_id)}/propose' class='inline card'>"
                    f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><b>Propose containment</b> "
-                   f"<select name='playbook'><option value=''>let SOAR pick</option>{opts}</select> "
+                   f"<select name='playbook'><option value=''>let SOAR pick (the best fit)</option>{opts}</select> "
                    f"<select name='mode'>{modes}</select> <button>Propose</button></form>") if R.can(s["role"], "propose_dry_run") else ""
         kv = "".join(f"<tr><th>{e(k)}</th><td>{e(str(v))}</td></tr>" for k, v in [
             ("Status", c["status"]), ("Environment", c["env"]), ("Source", c.get("dataset")), ("Attacker", f.get("source_ip")),
@@ -405,6 +414,96 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     def run_bg(action_id: str) -> None:
         threading.Thread(target=lambda: _safe(soar.execute, action_id), daemon=True).start()
+
+    triage_jobs: dict[str, str] = {}
+
+    def triage_html(c: dict[str, Any], s: dict[str, Any]) -> str:
+        case_id = c["case_id"]
+        tnt = c.get("taint") or {}
+        tri = (c.get("triage") or {}).get("output") or {}
+        if tri:
+            pb = tri.get("playbook") or {}
+            if pb.get("source") == "soar_rules":
+                suggest = (f"<p>Playbook <b>{e(str(pb.get('name')))}</b>, picked by SOAR's rules: {e(str(pb.get('reason') or ''))}."
+                           + (f" <small>(the AI alone said {e(str(tri.get('ai_playbook')))})</small>"
+                              if tri.get("ai_playbook") and tri.get("ai_playbook") != pb.get("name") else "") + "</p>")
+            else:
+                suggest = f"<p>The AI suggests <b>{e(str(pb.get('name')))}</b>.</p>"
+            return (f"<div class='card {'untrusted' if tnt.get('tainted') else ''}'><h3>LLM triage <span class='badge info'>ai_inferred, advisory</span></h3>"
+                    + "".join(f"<p>{e(x.get('claim', ''))} <small>{e(', '.join(x.get('evidence') or []))}</small></p>" for x in tri.get("summary") or [])
+                    + f"<p>Verdict <b>{e(str(tri.get('verdict')))}</b>, confidence {e(str(tri.get('confidence')))}, technique "
+                      f"{e(str((tri.get('technique') or {}).get('id')))}.</p>{suggest}"
+                    + ("<p><b>Recommended next steps</b></p><ol class='steps'>"
+                       + "".join(f"<li>{e(str(x))}</li>" for x in tri.get("next_steps") or []) + "</ol>"
+                       if tri.get("next_steps") else "")
+                    +
+                    "<p class='muted'>Advice only: it cannot approve, reject or close anything.</p></div>")
+        job = triage_jobs.get(case_id)
+        if job == "running":
+            return ("<div data-running='1'><p class='muted'>No AI advice for this incident yet.</p>"
+                    "<p class='muted'><span class='spin'></span> The AI is reading the evidence now. "
+                    "The advice appears here by itself when it is ready, usually within a minute or two.</p></div>")
+        ask = ""
+        if R.can(s["role"], "propose_dry_run"):
+            ask = (f"<form method='post' action='/case/{e(case_id)}/triage' class='inline'>"
+                   f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Ask the AI for advice</button></form>"
+                   "<p class='muted'>The local AI reads the evidence and suggests a verdict and a playbook. "
+                   "The advice appears here by itself when it is ready.</p>")
+        if job:
+            ask = f"<p class='bad'>{e(job)}</p>" + ask
+        return f"<div><p class='muted'>No AI advice for this incident yet.</p>{ask}</div>"
+
+    @app.get("/fragment/triage/{case_id}", response_class=HTMLResponse)
+    def triage_fragment(request: Request, case_id: str):
+        s = who(request)
+        c = soar.store.case(case_id)
+        if not s or not c or not R.can(s["role"], "view_evidence"):
+            return PlainTextResponse("", 401)
+        return HTMLResponse(triage_html(c, s))
+
+    def _vault_lines(case_id: str, prefix: str) -> list[dict[str, Any]]:
+        out = []
+        for path in sorted(soar.vault.folder(case_id).glob(f"{prefix}*.jsonl")):
+            out.extend(json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        return out
+
+    def _triage_job(case_id: str, analyst: str) -> None:
+        from . import watch
+        try:
+            fn = watch.llm_triage()
+            if fn is None:
+                triage_jobs[case_id] = ("The local AI is not running. Start it with `pandemonium-blue console llm` "
+                                        "(or run-blue with the full, demo, soc or local profile), then ask again.")
+                soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason="llm_unavailable")
+                return
+            c = soar.store.case(case_id)
+            if c.get("triage"):         # the watcher got there first
+                triage_jobs.pop(case_id, None)
+                return
+            rec = fn(c["incident"], _vault_lines(case_id, "detections"), _vault_lines(case_id, "events"),
+                     **watch.playbook_options(c["facts"], soar.cfg.env(c["env"])))
+            if not (soar.store.case(case_id) or {}).get("triage"):
+                soar.set_triage(case_id, rec, actor=f"soar:triage/{analyst}")
+            triage_jobs.pop(case_id, None)
+        except Exception as exc:     # advice only: a failure is shown, never raised
+            triage_jobs[case_id] = f"The AI could not finish: {type(exc).__name__}: {str(exc)[:200]}"
+            soar._audit(f"soar:triage/{analyst}", "triage_failed", case_id, reason=type(exc).__name__)
+
+    @app.post("/case/{case_id}/triage")
+    async def ask_triage(request: Request, case_id: str):
+        s, f, err = await posted(request)
+        if err:
+            return err
+        if not R.can(s["role"], "propose_dry_run"):
+            return forbidden(s, "ask the AI for advice")
+        c = soar.store.case(case_id)
+        if c is None:
+            return PlainTextResponse("unknown case", 404)
+        if not c.get("triage") and triage_jobs.get(case_id) != "running":
+            triage_jobs[case_id] = "running"
+            soar._audit(s["analyst"], "triage_requested", case_id)
+            threading.Thread(target=_triage_job, args=(case_id, s["analyst"]), daemon=True).start()
+        return RedirectResponse(f"/case/{case_id}", 303)
 
     @app.post("/case/{case_id}/propose")
     async def propose(request: Request, case_id: str):

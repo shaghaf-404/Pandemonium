@@ -9,12 +9,14 @@ from .dockerlab import Agent, DockerNet, LinuxAccount, Netfilter
 from .fortigate import FortiGate
 from .llmapp import LlmApp
 from .opnsense import OPNsense
+from .sitelock import SiteLock
 from .switch import Switch
 from .wazuh import Wazuh
 
 REGISTRY: dict[str, type[Adapter]] = {
     "fortigate": FortiGate, "opnsense": OPNsense, "switch": Switch, "ad": ActiveDirectory, "wazuh": Wazuh,
     "llmapp": LlmApp, "netfilter": Netfilter, "dockernet": DockerNet, "linuxacct": LinuxAccount, "agent": Agent,
+    "sitelock": SiteLock,
 }
 
 

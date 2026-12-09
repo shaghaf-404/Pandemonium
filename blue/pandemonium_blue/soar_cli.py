@@ -15,6 +15,9 @@
     pandemonium-blue soar sweep                                # expire stale proposals, lift containments past their TTL
     pandemonium-blue soar abuse                                # Red-style attacks on SOAR itself
     pandemonium-blue soar results                              # experiments/p5-soar and e7-approval, results page
+    pandemonium-blue soar watch [--env lab] [--once]            # new Wazuh alerts -> cases, by itself
+    pandemonium-blue soar check [--reach]                      # ready for the range? keys, addresses, assets
+    pandemonium-blue soar assets import FILE [--check]         # GRC's inventory -> configs/assets/lab-assets.json
 """
 from __future__ import annotations
 
@@ -30,7 +33,10 @@ def _soar(args):
     from .soar import config
     from .soar.engine import Soar
 
-    cfg = config.load(var_dir=Path(args.var) if getattr(args, "var", None) else None)
+    var = Path(args.var) if getattr(args, "var", None) else None
+    config.load_secrets((var or config.VAR) / "range.env")
+    config.load_secrets(config.VAR.parent / "localsite" / "site.env")   # the test shop's admin token, if made
+    cfg = config.load(var_dir=var)
     return Soar(cfg)
 
 
@@ -282,6 +288,61 @@ def cmd_abuse(args) -> int:
     return 0 if held == len(rows) else 1
 
 
+def cmd_watch(args) -> int:
+    from .soar import watch
+    soar = _soar(args)
+    triage = None if args.no_triage else watch.llm_triage(args.model)
+    var = soar.cfg.var_dir
+    if args.source == "localsite":
+        from .localsite import site
+        fetch = watch.FileFetch(site.LOG, var / "watch-localsite.offset")
+        state, env, what = var / "watch-localsite.json", args.env if args.env != "lab" else "local", "the test shop log"
+    else:
+        fetch, state, env, what = watch.indexer_fetch(), var / "watch.json", args.env, "Wazuh"
+    w = watch.Watcher(soar, fetch, env=env, window=args.window, min_severity=args.min_severity,
+                      state_path=state, triage=triage, log=lambda m: print(m, flush=True))
+    print(f"watching {what} for {env}: every {args.interval:.0f} s, {args.window:.0f} s window, "
+          f"sensor alerts from {args.min_severity} up, LLM triage {'on' if triage else 'off'}", flush=True)
+    try:
+        w.run(interval=args.interval, once=args.once)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_check(args) -> int:
+    from .soar import lab, readiness
+    lab.export_env()                     # the Docker lab's own keys, for --env docker
+    _soar(args)                          # loads var/soar/range.env into the environment
+    rows = readiness.check(args.env, reach=args.reach)
+    for status, name, detail in rows:
+        print(f"{status:<5} {name:<30} {detail}")
+    fails = sum(1 for r in rows if r[0] == "FAIL")
+    warns = sum(1 for r in rows if r[0] == "WARN")
+    print()
+    print(f"{fails} to fix, {warns} to look at" if fails or warns else "ready")
+    return 1 if fails else 0
+
+
+def cmd_assets(args) -> int:
+    from .soar import readiness
+    r = readiness.import_assets(args.file, write=not args.check)
+    print(f"{r['assets']} assets in {r['source']}")
+    for who, errs in r["errors"].items():
+        for e in errs:
+            print(f"  ERROR {who}: {e}")
+    ch = r["changes"]
+    for k in ("added", "removed", "criticality"):
+        if ch[k]:
+            print(f"  {k}: {', '.join(ch[k])}")
+    print(f"  two approvals for: {', '.join(r['critical']) or 'none (no asset is critical)'}")
+    if r["errors"]:
+        print("nothing written: fix the errors above")
+        return 1
+    print("written to configs/assets/lab-assets.json" if r["written"] else "checked only (--check); nothing written")
+    return 0
+
+
 def cmd_results(args) -> int:
     from .soar import results
     soar = _soar(args)
@@ -365,3 +426,27 @@ def add_parsers(sub) -> None:
     ab.add_argument("--live", action="store_true", help="also run the attacks that need the Docker lab")
     ab.set_defaults(func=cmd_abuse)
     s.add_parser("results", help="write experiments/p5-soar, e7-approval and the results page").set_defaults(func=cmd_results)
+
+    wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (never proposes or approves)")
+    wt.add_argument("--env", default="lab", help="SOAR environment the alerts come from (default lab; local for the test shop)")
+    wt.add_argument("--source", default="wazuh", choices=["wazuh", "localsite"],
+                    help="wazuh (the indexer) or localsite (the test shop's request log on this PC)")
+    wt.add_argument("--interval", type=float, default=30.0, help="seconds between polls")
+    wt.add_argument("--window", type=float, default=900.0, help="seconds of events kept for correlation")
+    wt.add_argument("--min-severity", default="high", choices=["low", "medium", "high", "critical"],
+                    help="sensor alerts at this severity or above become detections on their own")
+    wt.add_argument("--no-triage", action="store_true", help="do not ask the local LLM for triage")
+    wt.add_argument("--model", help="Ollama model for triage (default qwen2.5:3b)")
+    wt.add_argument("--once", action="store_true", help="one poll, then exit")
+    wt.set_defaults(func=cmd_watch)
+
+    ck = s.add_parser("check", help="is SOAR ready for the range: keys, addresses, assets, live playbooks")
+    ck.add_argument("--env", default="lab")
+    ck.add_argument("--reach", action="store_true", help="also connect to every device and the Wazuh indexer")
+    ck.set_defaults(func=cmd_check)
+
+    asg = s.add_parser("assets", help="GRC's asset inventory")
+    asg.add_argument("action", choices=["import"])
+    asg.add_argument("file", help="GRC inventory, CSV or JSON (asset_profile fields)")
+    asg.add_argument("--check", action="store_true", help="validate and show changes, write nothing")
+    asg.set_defaults(func=cmd_assets)

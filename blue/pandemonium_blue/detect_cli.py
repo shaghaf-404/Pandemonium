@@ -6,6 +6,7 @@
     pandemonium-blue rules evtx
     pandemonium-blue ml features var/normalized/unsw-0122/labeled.jsonl --dataset unsw-0122
     pandemonium-blue ml train var/ml/features/unsw-0122.npz var/ml/features/cic-friday.npz
+    pandemonium-blue ml retune var/ml/features/<your-run>.npz     # thresholds for your own network
     pandemonium-blue results
     pandemonium-blue deception render
 
@@ -92,6 +93,25 @@ def cmd_ml_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ml_retune(args: argparse.Namespace) -> int:
+    from .detect.ml.retune import retune
+
+    src = Path(args.models) if args.models else VAR / "ml" / "models" / "pooled"
+    out = Path(args.out) if args.out else VAR / "ml" / "models" / "site"
+    r = retune(args.features, src, out)
+    print(f"tuned on {r['tune_rows']:,} flows ({r['tune_attack']:,} attack), "
+          f"reported on {r['test_rows']:,} held-out flows ({r['test_attack']:,} attack)")
+    for name, m in r["models"].items():
+        line = f"{name:<8} threshold {m['old_threshold']:.4g} -> {m['threshold']:.4g}"
+        if "test_new" in m:
+            o, n = m["test_old"], m["test_new"]
+            line += (f"   held-out recall {o['recall']:.3f} -> {n['recall']:.3f}, "
+                     f"precision {o['precision']:.3f} -> {n['precision']:.3f}, false alarms {o['fp']} -> {n['fp']}")
+        print(line)
+    print(f"-> {out} (the trained models in {src} are unchanged)")
+    return 0
+
+
 def cmd_results(args: argparse.Namespace) -> int:
     from .detect.results import run_results
 
@@ -155,6 +175,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     t.add_argument("--out", help="model folder (default var/ml/models/pooled)")
     t.add_argument("--models", nargs="+", default=["rf", "xgb", "iforest"], choices=["rf", "xgb", "iforest"])
     t.set_defaults(func=cmd_ml_train)
+    rt = msub.add_parser("retune", help="new thresholds from your own labelled traffic (models unchanged)")
+    rt.add_argument("features", nargs="+", help="feature .npz files of your own labelled traffic")
+    rt.add_argument("--models", help="trained model folder (default var/ml/models/pooled)")
+    rt.add_argument("--out", help="new model folder (default var/ml/models/site)")
+    rt.set_defaults(func=cmd_ml_retune)
 
     res = sub.add_parser("results", help="rules, features, training, evaluation, SHAP and experiment tables")
     res.add_argument("--datasets", nargs="+", default=["cic-friday", "unsw-0122"],

@@ -81,6 +81,11 @@ environments:
       disable_ad_account: ad
       kill_process_isolate_endpoint: wazuh
       rate_limit_llm_endpoint: llmapp
+    # Playbooks allowed to run live in the EVE-NG range. Empty: every
+    # playbook only renders its device call (dry-run) until the team has
+    # watched it work and adds it here, one at a time. Delete the key to
+    # allow every playbook live.
+    live_playbooks: []
 
   # The Docker containment lab (docker/soarlab): real firewall rules, real
   # network moves, real account lockout and a real rate limit, so every
@@ -113,6 +118,21 @@ environments:
       disable_ad_account: linuxacct
       kill_process_isolate_endpoint: agent
       rate_limit_llm_endpoint: llmapp
+
+  # The test shop on this PC (`pandemonium-blue localsite`), outside Docker.
+  # Attacker and shop are both 127.0.0.1, and the guards never act on a
+  # loopback address, so the only containment here is locking the account
+  # being brute-forced, through the shop's own admin API.
+  local:
+    allow_cidrs: []
+    internal_cidrs: []
+    soc_ip: 127.0.0.1
+    assets: {127.0.0.1: SHOP-01}
+    adapters:
+      sitelock: {base_url: "http://127.0.0.1:8090", token_env: LOCALSITE_ADMIN_TOKEN}
+    playbook_adapters:
+      disable_ad_account: sitelock
+    live_playbooks: [disable_ad_account]
 
   # Public-dataset incidents (CIC-IDS2017, UNSW-NB15). Their addresses are
   # not lab addresses, so SOAR only ever renders the calls for them.

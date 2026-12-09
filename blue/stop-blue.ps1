@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Stop what run-blue.ps1 started: the console, the local LLM, the containment lab and the telemetry stack.
+    Stop what run-blue.ps1 started: the console, the case watcher, the local LLM, the containment lab and the telemetry stack.
 
 .DESCRIPTION
     Containers are stopped and removed, but their volumes (Wazuh data, indexer
@@ -45,6 +45,24 @@ foreach ($id in ($ids | Select-Object -Unique)) {
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue
 if (-not $stopped) { Write-Host "   not running" }
+
+Write-Step "Case watcher"
+$wpid = Join-Path $LogDir "watch.pid"
+$wstopped = $false
+$wids = @()
+if (Test-Path $wpid) { $wids += [int](Get-Content $wpid -Raw).Trim() }
+$wids += @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match "pandemonium_blue" -and $_.CommandLine -match "soar.+watch" } | ForEach-Object { $_.ProcessId })
+foreach ($id in ($wids | Select-Object -Unique)) {
+    $cmd = Get-Cmdline $id
+    if ($cmd -and $cmd -match "pandemonium_blue" -and $cmd -match "watch") {
+        Stop-Process -Id $id -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Write-Host "   stopped PID $id"
+        $wstopped = $true
+    }
+}
+Remove-Item $wpid -ErrorAction SilentlyContinue
+if (-not $wstopped) { Write-Host "   not running" }
 
 Write-Step "Local LLM (Ollama from var\ollama)"
 $ollamaDir = Join-Path $BlueDir "var\ollama"

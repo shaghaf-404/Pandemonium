@@ -27,6 +27,8 @@ class Environment:
     internal: list[ipaddress.IPv4Network] = field(default_factory=list)
     soc_ip: str | None = None
     assets: dict[str, str] = field(default_factory=dict)
+    #: Playbooks allowed to run live here; None means every playbook (no list in soar.yaml).
+    live_playbooks: set[str] | None = None
 
     def is_internal(self, ip: str | None) -> bool:
         try:
@@ -69,6 +71,41 @@ class SoarConfig:
         return Path(self.kill_switch_file).exists()
 
 
+#: Device keys for the EVE-NG range, one KEY=value per line. Git-ignored (var/),
+#: copied from configs/soar/range.env.example and filled in by hand.
+RANGE_ENV = VAR / "range.env"
+
+
+def read_env_file(path: Path | str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+            v = v[1:-1]
+        if k.strip() and v:
+            out[k.strip()] = v
+    return out
+
+
+def load_secrets(path: Path | str | None = None) -> list[str]:
+    """Put the range keys into this process's environment (a variable already set wins). Returns the names."""
+    import os
+    loaded = []
+    for k, v in read_env_file(path or RANGE_ENV).items():
+        if k not in os.environ:
+            os.environ[k] = v
+            loaded.append(k)
+    return loaded
+
+
 def _nets(values) -> list[ipaddress.IPv4Network]:
     return [ipaddress.ip_network(str(v), strict=False) for v in values or []]
 
@@ -87,7 +124,9 @@ def load(path: Path | str | None = None, var_dir: Path | str | None = None) -> S
                                  probes={str(k): str(v) for k, v in (spec.get("probes") or {}).items()},
                                  services={str(k): str(v) for k, v in (spec.get("services") or {}).items()},
                                  internal=_nets(spec.get("internal_cidrs")), soc_ip=spec.get("soc_ip"),
-                                 assets={str(k): str(v) for k, v in (spec.get("assets") or {}).items()})
+                                 assets={str(k): str(v) for k, v in (spec.get("assets") or {}).items()},
+                                 live_playbooks=None if spec.get("live_playbooks") is None
+                                 else {str(p) for p in spec.get("live_playbooks") or []})
     kill = Path(raw.get("kill_switch_file") or "var/soar/HALT")
     if not kill.is_absolute():
         kill = (var / kill.name) if var_dir else BLUE_DIR / kill

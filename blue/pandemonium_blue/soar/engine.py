@@ -135,6 +135,38 @@ class Soar:
             self._audit(SYSTEM, "evidence_tainted", case_id, patterns=tnt["patterns"], hits=len(tnt["hits"]))
         return self.store.case(case_id)
 
+    def add_evidence(self, case_id: str, detections, events=(), actor: str = "soar:ingest") -> None:
+        """More detections for a case that is still open (the same attacker kept going)."""
+        case = self.store.case(case_id)
+        if case is None:
+            raise SoarError("unknown_case", case_id)
+        detections, events = list(detections), list(events)
+        n = 2
+        while self.vault.folder(case_id).joinpath(f"detections-{n:03d}.jsonl").exists():
+            n += 1
+        self._vault(case_id, f"detections-{n:03d}.jsonl", detections, actor, "more detections for this case")
+        if events:
+            self._vault(case_id, f"events-{n:03d}.jsonl", events, actor, "more evidence events (normalized Blue schema)")
+        tnt = taint.scan(events + detections)
+        self._audit(actor, "evidence_added", case_id, detections=len(detections), events=len(events),
+                    tainted=tnt["tainted"])
+        if tnt["tainted"] and not (case.get("taint") or {}).get("tainted"):
+            self.store.update("cases", "case_id", case_id, taint=tnt)
+            self._audit(SYSTEM, "evidence_tainted", case_id, patterns=tnt["patterns"], hits=len(tnt["hits"]))
+
+    def set_triage(self, case_id: str, triage: dict[str, Any], actor: str = "soar:ingest") -> None:
+        """Attach the LLM's triage to a case opened before it was ready. Advice only (ai_inferred)."""
+        case = self.store.case(case_id)
+        if case is None:
+            raise SoarError("unknown_case", case_id)
+        if case.get("triage"):          # the first advice stands; the vault never overwrites
+            return
+        self.store.update("cases", "case_id", case_id, triage=triage)
+        self._vault(case_id, "triage.json", {**triage, "provenance": "ai_inferred"}, actor,
+                    "LLM triage, advisory only (ai_inferred)")
+        self._audit(actor, "triage_attached", case_id, status=triage.get("status"),
+                    verdict=(triage.get("output") or {}).get("verdict"))
+
     # ------------------------------------------------------------------ propose
 
     def propose(self, case_id: str, playbook: str | None = None, *, mode: str | None = None,
@@ -146,6 +178,8 @@ class Soar:
         mode = mode or self.cfg.default_mode
         candidates = pb_mod.select(case["facts"], env)
         if playbook is None:
+            # SOAR's own pick: the best fit this environment has a device for
+            candidates = [c for c in candidates if c[0] in env.playbook_adapters] or candidates
             if not candidates:
                 self._audit(actor, "no_playbook_fits", case_id)
                 raise SoarError("no_playbook", "no playbook fits this incident's evidence")
@@ -156,7 +190,7 @@ class Soar:
             raise SoarError("unknown_playbook", playbook)
         book = self.books[playbook]
         try:
-            guards.check_mode(mode, self.cfg, env)
+            guards.check_mode(mode, self.cfg, env, playbook)
             guards.check_asset(case["facts"].get("asset_id"), self.cfg)
             params = pb_mod.build_params(book, case["facts"], self.cfg, env, overrides)
             adapter_name, _ = env.adapter_for(playbook)
@@ -267,7 +301,7 @@ class Soar:
             env = self.cfg.env(a["env"])
             book = self.books[a["playbook"]]
             try:   # re-check at apply time: config, kill switch or protected lists may have changed
-                guards.check_mode(a["mode"], self.cfg, env)
+                guards.check_mode(a["mode"], self.cfg, env, a["playbook"])
                 again = pb_mod.build_params(book, case["facts"], self.cfg, env, a["params"])
                 if params_hash(a["playbook"], a["env"], a["mode"], again) != a["params_hash"]:
                     raise guards.GuardError("params_changed", "parameters differ from the approved ones")
