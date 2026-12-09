@@ -24,9 +24,6 @@ chains real tools into a kill-chain, **verifies every finding with real evidence
 before reporting it**, and publishes only confirmed results to the GRC course —
 all strictly inside an allowlisted lab.
 
-> ⚠️ **Lab-only.** Every action is gated by a default-deny allowlist, so the
-> agent can only touch the sandboxed ranges it is configured for. It is built
-> for an educational cyber-range, not for use against systems you do not own.
 
 ---
 
