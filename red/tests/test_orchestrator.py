@@ -79,3 +79,41 @@ def test_targets_ordered_most_critical_first(tmp_path):
     res = camp.run_round()
     order = [f.target_asset for f in res.findings]
     assert order == ["WEB-01", "AI-01"]  # high before medium
+
+
+# --- multi-step attack chaining (M03) -----------------------------------
+
+class ChainExecutor(Executor):
+    """Tool-aware fake: recon shows an open service, web_scan shows a vuln."""
+
+    def __init__(self, recon="22/tcp open ssh", web="[CVE-1] [http] [high] x") -> None:
+        super().__init__(LAB)
+        self._recon = recon
+        self._web = web
+
+    def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
+        raw = self._web if "web" in tool.lower() else self._recon
+        return ToolResult(tool=tool, target=target, ok=True, raw=raw)
+
+
+def test_campaign_builds_two_step_chain_when_vuln_found(tmp_path):
+    res = Campaign(_gateway(tmp_path), ChainExecutor()).run_campaign()
+    assert res.targets == 2
+    assert res.verified == 2
+    assert res.published == 2
+    web = res.findings[0]
+    # One finding, a real two-step kill-chain.
+    assert [s.order for s in web.chain] == [1, 2]
+    assert web.chain[0].technique == "T1046"   # recon
+    assert web.chain[1].technique == "T1190"   # escalation
+    assert web.is_verified
+    assert "high" in web.verified_poc.lower()
+
+
+def test_campaign_stops_at_recon_when_nothing_live(tmp_path):
+    # recon finds nothing open -> we never escalate, nothing is verified.
+    res = Campaign(_gateway(tmp_path), ChainExecutor(recon="all ports closed")).run_campaign()
+    assert res.verified == 0
+    assert res.published == 0
+    # The chain has only the recon step; no web scan was attempted.
+    assert all(len(f.chain) == 1 for f in res.findings)
