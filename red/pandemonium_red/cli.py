@@ -80,6 +80,7 @@ HELP = """commands:
   demo               run a full multi-step attack chain on built-in mock data
   run                run one real round (independent attempts)
   campaign           run a real multi-step attack chain (recon -> web scan)
+  chess              run the multi-round closed loop + write an audit ledger
   targets            list the targets in scope, most critical first
   brain [rule|llm]   show or switch the planner (llm needs Ollama)
   model <name>       set the LLM model name (e.g. llama3)
@@ -129,42 +130,71 @@ def _build_gateway(settings: dict, allowlist) -> Gateway:
     )
 
 
-def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) -> int:
-    """Build the pieces, run one round, print a readable summary."""
-    if demo:
-        executor = _MockExecutor(allowlist)
-        hands = "mock (demo data, nothing sent)"
-    else:
-        executor = HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
-        hands = f"HexStrike @ {settings['hexstrike']}"
-
-    if settings["brain"] == "llm" and not demo:
-        if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
-            planner = build_planner("llm", model=settings["model"], ollama_url=settings["ollama"])
-            brain = f"LLM {settings['model']} (connected)"
-        else:
-            planner = build_planner("rule")
-            brain = f"LLM {settings['model']} unreachable -> rule playbook"
-    else:
-        planner = build_planner("rule")
-        brain = "rule playbook"
-
+def _print_header(brain, hands, settings, extra=""):
     print(_dim("  brain  ") + brain)
     print(_dim("  hands  ") + hands)
-    print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})\n")
+    print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})")
+    if extra:
+        print(_dim("  style  ") + extra)
+    print()
 
-    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner)
-    print(_dim("  style  ") + ("chained kill-chain (M03)" if chain else "independent attempts") + "\n")
-    result = campaign.run_campaign() if chain else campaign.run_round()
-    print("  " + _ok(result.summary))
 
-    # Always emit professional deliverables: a Markdown report + a SARIF log.
+def _emit_reports(result, settings, ledger=None):
     from .report import write_reports
 
     paths = write_reports(result, settings["run_id"], Path(settings["out"]))
     print(_dim("  report  ") + str(paths["markdown"]))
     print(_dim("  sarif   ") + str(paths["sarif"]))
+    if ledger is not None:
+        lpath = ledger.write(Path(settings["out"]) / f"ledger-{settings['run_id']}.jsonl")
+        print(_dim("  ledger  ") + f"{lpath}  ({len(ledger.events)} events)")
+
+
+def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) -> int:
+    """Build the pieces, run one round, print a readable summary."""
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
+    hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
+    planner, brain = _planner_for(settings, demo)
+
+    _print_header(brain, hands, settings,
+                  "chained kill-chain (M03)" if chain else "independent attempts")
+
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner)
+    result = campaign.run_campaign() if chain else campaign.run_round()
+    print("  " + _ok(result.summary))
+    _emit_reports(result, settings)
     return 0
+
+
+def _run_chess(settings: dict, allowlist, *, demo: bool, rounds: int = 3) -> int:
+    """Run the multi-round closed loop (chess) with a full audit ledger."""
+    from .ledger import RunLedger
+
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
+    hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
+    planner, brain = _planner_for(settings, demo)
+
+    _print_header(brain, hands, settings, f"chess campaign — up to {rounds} rounds")
+
+    ledger = RunLedger(settings["run_id"])
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner, ledger=ledger)
+    result = campaign.run_chess(rounds=rounds)
+
+    for i, rr in enumerate(result.rounds, 1):
+        print(f"  {_dim('round ' + str(i))}  {rr.verified} verified, {rr.published} published")
+    print("  " + _ok(result.summary))
+    _emit_reports(result, settings, ledger=ledger)
+    return 0
+
+
+def _planner_for(settings: dict, demo: bool):
+    """Pick the planner (and a status label) from settings."""
+    if settings["brain"] == "llm" and not demo:
+        if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
+            return build_planner("llm", model=settings["model"], ollama_url=settings["ollama"]), \
+                f"LLM {settings['model']} (connected)"
+        return build_planner("rule"), f"LLM {settings['model']} unreachable -> rule playbook"
+    return build_planner("rule"), "rule playbook"
 
 
 def _status(settings: dict, allowlist) -> None:
@@ -246,6 +276,8 @@ def _console(allowlist_path: Path) -> int:
             _run_round(settings, allowlist, demo=False)
         elif cmd == "campaign":
             _run_round(settings, allowlist, demo=False, chain=True)
+        elif cmd == "chess":
+            _run_chess(settings, allowlist, demo=False)
         elif cmd == "targets":
             _targets(settings, allowlist)
         elif cmd == "brain":
@@ -292,6 +324,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
 
+    p_chess = sub.add_parser("chess", help="run the multi-round closed loop + audit ledger")
+    p_chess.add_argument("--rounds", type=int, default=3, help="max rounds to play")
+    p_chess.add_argument("--demo", action="store_true", help="use built-in mock data")
+
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
@@ -328,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_round(_default_settings(), allowlist, demo=True, chain=True)
     if args.command == "campaign":
         return _run_round(_default_settings(), allowlist, demo=False, chain=True)
+    if args.command == "chess":
+        return _run_chess(_default_settings(), allowlist, demo=args.demo, rounds=args.rounds)
     if args.command == "run":
         settings = {
             "brain": args.brain, "model": args.model, "ollama": args.ollama,
