@@ -12,7 +12,8 @@ import json
 from pandemonium_red.allowlist import Allowlist
 from pandemonium_red.executor import Executor, ToolResult
 from pandemonium_red.gateway import Gateway
-from pandemonium_red.orchestrator import Campaign, RoundResult
+from pandemonium_red.ledger import RunLedger
+from pandemonium_red.orchestrator import Campaign, CampaignResult, RoundResult
 
 LAB = Allowlist.from_entries(["172.16.10.0/24"])
 
@@ -117,3 +118,25 @@ def test_campaign_stops_at_recon_when_nothing_live(tmp_path):
     assert res.published == 0
     # The chain has only the recon step; no web scan was attempted.
     assert all(len(f.chain) == 1 for f in res.findings)
+
+
+# --- multi-round chess campaign -----------------------------------------
+
+def test_chess_converges_after_compromising_everything(tmp_path):
+    res = Campaign(_gateway(tmp_path), ChainExecutor()).run_chess(rounds=5)
+    assert isinstance(res, CampaignResult)
+    # Round 1 compromises both in-scope assets; round 2 has nothing left,
+    # so the campaign stops early instead of playing all 5 rounds.
+    assert len(res.rounds) == 1
+    assert sorted(res.compromised) == ["AI-01", "WEB-01"]
+    assert res.published == 2
+
+
+def test_chess_records_an_audit_ledger(tmp_path):
+    ledger = RunLedger("run-0001")
+    Campaign(_gateway(tmp_path), ChainExecutor(), ledger=ledger).run_chess(rounds=3)
+    stages = {e.stage for e in ledger.events}
+    assert {"recon", "web_scan", "verify", "publish"} <= stages
+    # Every event is tagged with the run id and a round number >= 1.
+    assert all(e.exercise_run_id == "run-0001" for e in ledger.events)
+    assert all(e.round >= 1 for e in ledger.events)
