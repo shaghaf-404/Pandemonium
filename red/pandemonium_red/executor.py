@@ -81,6 +81,32 @@ class DryRunExecutor(Executor):
         return result
 
 
+#: substrings that mean a WAF (or the app) blocked the request.
+WAF_SIGNATURES = (
+    "403 forbidden",
+    "406 not acceptable",
+    "access denied",
+    "request blocked",
+    "blocked by",
+    "web application firewall",
+    "cloudflare",
+    "incapsula",
+    "mod_security",
+)
+
+#: extra args that make a retried scan harder for a WAF to fingerprint.
+_EVASION_ARGS = {
+    "/api/tools/nmap": "-f -T2 --data-length 16",
+    "/api/tools/nuclei": "-rl 10 -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)'",
+}
+
+
+def looks_blocked(raw: str) -> bool:
+    """True if a tool's output looks like it was stopped by a WAF/filter."""
+    low = (raw or "").lower()
+    return any(sig in low for sig in WAF_SIGNATURES)
+
+
 class HexStrikeExecutor(Executor):
     """Run real kali tools by calling HexStrike's Flask API over HTTP.
 
@@ -108,10 +134,12 @@ class HexStrikeExecutor(Executor):
         allowlist: Allowlist,
         base_url: str = "http://127.0.0.1:8888",
         timeout: int = 180,
+        evasion: bool = False,
     ) -> None:
         super().__init__(allowlist)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.evasion = evasion
 
     # -- public helpers ----------------------------------------------------
 
@@ -134,7 +162,19 @@ class HexStrikeExecutor(Executor):
 
         body = self._build_body(key, target, **kwargs)
         data = self._send(endpoint, body)
-        return self._parse(tool, target, endpoint, body, data)
+        result = self._parse(tool, target, endpoint, body, data)
+
+        # E01 — WAF evasion: if the scan looks blocked, retry once with
+        # evasion args (fragmentation / rate-limit / UA spoof) before giving up.
+        if self.evasion and looks_blocked(result.raw):
+            ev_body = dict(body)
+            extra = _EVASION_ARGS.get(endpoint, "")
+            ev_body["additional_args"] = f"{ev_body.get('additional_args', '')} {extra}".strip()
+            ev_data = self._send(endpoint, ev_body)
+            result = self._parse(tool, target, endpoint, ev_body, ev_data)
+            result.structured["evasion_applied"] = True
+            result.structured["evaded_block"] = not looks_blocked(result.raw)
+        return result
 
     def _build_body(self, key: str, target: str, **kwargs) -> dict:
         """Translate (tool, target, kwargs) into HexStrike's JSON body."""
