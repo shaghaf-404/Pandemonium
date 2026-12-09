@@ -1,0 +1,19 @@
+positive:
+  - name: ten different parser errors in 20 seconds (nmap -sV)
+    repeat: 10
+    every: 2
+    vary: {source.port: 40000}
+    sequence:
+      message: [REQUEST_LINE_INCOMPLETE, REQUEST_LINE_UNKNOWN_METHOD, REQUEST_LINE_MISSING_PROTOCOL, bad_HTTP_request, UNABLE_TO_MATCH_RESPONSE_TO_REQUEST, APPLAYER_MISMATCH_PROTOCOL_BOTH_DIRECTIONS, invalid_http_09_request_method, SSH_version_mismatch, REQUEST_FIELD_MISSING_COLON, REQUEST_URI_HOST_INVALID]
+    event: {category: protocol_anomaly, source: {ip: 203.0.113.10}, destination: {ip: 10.20.0.10, port: 3000}}
+negative:
+  - name: one broken client repeating the same error 40 times
+    repeat: 40
+    every: 1
+    event: {category: protocol_anomaly, source: {ip: 203.0.113.10}, destination: {ip: 10.20.0.10, port: 3000}, message: MIME_LONG_LINE}
+  - name: three kinds of error in a minute
+    repeat: 3
+    every: 10
+    sequence:
+      message: [MIME_LONG_LINE, REQUEST_FIELD_TOO_LONG, bad_HTTP_request]
+    event: {category: protocol_anomaly, source: {ip: 203.0.113.10}, destination: {ip: 10.20.0.10, port: 3000}}

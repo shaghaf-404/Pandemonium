@@ -1,0 +1,18 @@
+id: block_ip_edge
+title: Block an outside address at the edge firewall
+summary: >-
+  Adds the attacker's address to the edge firewall's deny group, so every new
+  and open connection from it to the DMZ is dropped.
+contract_action: block_ip_edge
+scenarios: [S1, S2, S6]
+when: The source is outside the lab (simulated internet) and attacks a DMZ service.
+params:
+  ip: {kind: ip, from: source_ip, help: attacker address}
+approvals: by_asset_criticality
+rollback: {supported: true, note: Removes exactly the address object SOAR added.}
+ttl_hours: 24
+verify:
+  - The attacker's reconnect to the target fails.
+  - The deny rule counts packets from the attacker.
+attack_mitigations: [M1037 Filter Network Traffic]
+nist_csf: [RS.MI-01 Incidents are contained]

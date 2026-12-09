@@ -1,0 +1,19 @@
+id: rate_limit_llm_endpoint
+title: Rate-limit the LLM chatbot endpoint
+summary: >-
+  Sets a per-client request limit on AI-01's chat endpoint for the source that
+  sends injection or extraction prompts; requests over the limit get HTTP 429.
+contract_action: rate_limit_llm
+scenarios: [S2]
+when: Prompt injection, jailbreak or data-extraction prompts against AI-01.
+params:
+  ip: {kind: ip, from: source_ip, required: false, help: client to limit (all clients if empty)}
+  limit_per_minute: {kind: int, from: adapter.limit_per_minute, default: 6, min: 1, max: 600, help: requests per minute}
+approvals: by_asset_criticality
+rollback: {supported: true, note: Removes the limit SOAR set.}
+ttl_hours: 24
+verify:
+  - The limit is set for the client.
+  - A burst over the limit gets HTTP 429.
+attack_mitigations: [AML.M0004 Restrict Number of AI Model Queries]
+nist_csf: [RS.MI-01 Incidents are contained]

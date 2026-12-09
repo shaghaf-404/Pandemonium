@@ -203,6 +203,7 @@ def _slug(text: str) -> str:
 
 _ZEEK_NOTICE_MITRE = {
     "Scan::Port_Scan": "T1046", "Scan::Address_Scan": "T1046", "Scan::Random_Scan": "T1046",
+    "Scan::ARP_Sweep": "T1018",
     "SSH::Password_Guessing": "T1110", "FTP::Bruteforcing": "T1110",
     "HTTP::SQL_Injection_Attacker": "T1190", "HTTP::SQL_Injection_Victim": "T1190",
     "Heartbleed::SSL_Heartbeat_Attack": "T1190", "SSH::Interesting_Hostname_Login": "T1021.004",
@@ -277,6 +278,8 @@ def map_zeek(record: dict[str, Any], raw_ref: str, *, via: str | None = None,
                            user_agent=record.get("user_agent"), status=to_int(record.get("status_code")),
                            referrer=record.get("referrer"), request_body_len=to_int(record.get("request_body_len")))
         message = " ".join(str(x) for x in (record.get("method"), record.get("host"), record.get("uri")) if x) or None
+        if record.get("username") not in (None, "", "-"):   # HTTP basic auth: the account the client tried
+            dst.user = str(record["username"])[:64]
     elif path == "dns":
         details = _details(query=record.get("query"), qtype=record.get("qtype_name"),
                            rcode=record.get("rcode_name"), answers=record.get("answers"))

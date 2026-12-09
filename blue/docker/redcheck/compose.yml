@@ -1,0 +1,48 @@
+# Red tools vs Blue: real attack tools against a real web app in a network
+# with no route out (internal: true). `pandemonium-blue redcheck run`
+# drives it; nothing here is reachable from or to the outside.
+name: pandemonium-redcheck
+
+networks:
+  redcheck:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.99.0/24
+
+services:
+  web:
+    image: bkimminich/juice-shop:v20.5.0
+    networks:
+      redcheck:
+        ipv4_address: 172.30.99.10
+
+  ssh:
+    build: {context: ., dockerfile: ssh-target.Dockerfile}
+    image: pandemonium-blue/redcheck-ssh:1
+    network_mode: "service:web"
+    depends_on: [web]
+
+  capture:
+    image: pandemonium-blue/sensor-tools:1
+    network_mode: "service:web"
+    entrypoint: ["tcpdump", "-i", "eth0", "-U", "-s", "0", "-w"]
+    command: ["/pcaps/capture.pcap"]
+    volumes:
+      - ${REDCHECK_PCAPS:-../../var/redcheck/pcaps}:/pcaps
+    profiles: ["capture"]
+
+  attacker:
+    build: {context: ., dockerfile: attacker.Dockerfile}
+    image: pandemonium-blue/redcheck-attacker:1
+    networks:
+      redcheck:
+        ipv4_address: 172.30.99.66
+    profiles: ["attack"]
+
+  visitor:
+    image: pandemonium-blue/redcheck-attacker:1
+    networks:
+      redcheck:
+        ipv4_address: 172.30.99.30
+    profiles: ["attack"]

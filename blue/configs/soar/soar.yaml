@@ -1,0 +1,157 @@
+# SOAR settings (Phase 5). Read by pandemonium_blue/soar/config.py.
+#
+# Safety rails live here and in the adapters, not in the UI: every adapter
+# call goes through soar/guards.py, which refuses a target outside the
+# environment's allowlist, any protected address or asset, anything wider than
+# one host, and any value that does not match its strict pattern.
+
+# dry-run renders the exact API call and sends nothing. live talks to devices.
+default_mode: dry-run
+
+# A proposal must be approved within this many minutes, or it expires and a
+# new one has to be raised from fresh evidence.
+proposal_ttl_minutes: 30
+
+approvals:
+  default: 1
+  # Two different analysts for a critical asset (DC-01, APP-01).
+  critical: 2
+  # Rollback lifts a containment, so it needs one analyst too.
+  rollback: 1
+
+limits:
+  # At most this many containments active at once per environment; a flood
+  # of proposals (Red spraying from many spoofed sources) cannot turn SOAR
+  # into a denial of service against the lab.
+  max_active_actions: 25
+  # Only single hosts are ever blocked (IPv4 /32).
+  min_prefix_v4: 32
+
+# Create this file to stop every apply at once (any environment). Rollbacks
+# still run.
+kill_switch_file: var/soar/HALT
+
+# Addresses and assets SOAR must never act against, whatever the evidence
+# says: the SOC, management and control plane, plus gateways and DNS/NTP.
+protected:
+  cidrs:
+    - 10.10.40.0/24      # SOC: SIEM, IDS, SOAR
+    - 10.10.99.0/24      # management: JUMP-01 (NTP)
+    - 192.168.100.0/24   # out-of-band control plane: ORCH-01, GRC, CTRL-BLUE
+    - 172.16.10.1/32     # DMZ gateway
+    - 10.10.20.1/32      # users gateway
+    - 10.10.30.1/32      # servers gateway
+    - 172.30.95.0/24     # docker lab SOC
+    - 172.30.98.254/32   # docker lab firewall legs
+    - 172.30.97.254/32
+    - 172.30.96.254/32
+    - 172.30.94.254/32
+    - 172.30.93.0/24     # docker lab quarantine VLAN
+  assets: [JUMP-01, SIEM-01, IDS-01, SOAR-01, ORCH-01, CTRL-BLUE]
+  users: [administrator, krbtgt, soar-svc, blue-admin, root]
+
+environments:
+  # The EVE-NG range. Device addresses and the secret names below are
+  # placeholders until the lab split is settled; secrets come from
+  # environment variables, never from this file.
+  lab:
+    allow_cidrs:
+      - 203.0.113.0/24   # simulated internet (RED-01, SIM-EXT)
+      - 198.51.100.0/24  # second simulated internet range used by Red's tests
+      - 172.16.10.0/24   # DMZ
+      - 10.10.20.0/24    # users VLAN
+      - 10.10.30.0/24    # servers VLAN
+    # inside the lab (anything else allowlisted is the simulated internet)
+    internal_cidrs: [172.16.10.0/24, 10.10.20.0/24, 10.10.30.0/24]
+    soc_ip: 10.10.40.10
+    adapters:
+      fortigate: {base_url: "https://10.10.99.2", vdom: root, block_group: PANDEMO-BLOCK, policy_id: 10, token_env: FORTIGATE_TOKEN, verify_tls: false}
+      opnsense: {base_url: "https://10.10.99.3", alias: PANDEMO_ISOLATE, key_env: OPNSENSE_KEY, secret_env: OPNSENSE_SECRET, verify_tls: false}
+      switch: {host: 10.10.99.4, device_type: cisco_ios, username_env: SWITCH_USER, password_env: SWITCH_PASSWORD, quarantine_vlan: 999,
+               # host address -> access port, until a MAC table lookup is wired in
+               ports: {10.10.20.21: GigabitEthernet0/1, 10.10.20.22: GigabitEthernet0/2, 10.10.30.20: GigabitEthernet1/1}}
+      ad: {host: 10.10.30.10, transport: winrm, username_env: AD_USER, password_env: AD_PASSWORD, port: 5986}
+      wazuh: {base_url: "https://10.10.40.10:55000", username_env: WAZUH_API_USER, password_env: WAZUH_API_PASSWORD, verify_tls: false,
+              agents: {10.10.20.21: "001", 10.10.20.22: "002", 10.10.30.20: "003", 172.16.10.10: "004", 172.16.10.20: "005"}}
+      llmapp: {base_url: "http://172.16.10.20:8080", token_env: AI01_ADMIN_TOKEN, limit_per_minute: 6}
+    playbook_adapters:
+      block_ip_edge: fortigate
+      isolate_host_core: opnsense
+      quarantine_switchport: switch
+      disable_ad_account: ad
+      kill_process_isolate_endpoint: wazuh
+      rate_limit_llm_endpoint: llmapp
+    # Playbooks allowed to run live in the EVE-NG range. Empty: every
+    # playbook only renders its device call (dry-run) until the team has
+    # watched it work and adds it here, one at a time. Delete the key to
+    # allow every playbook live.
+    live_playbooks: []
+
+  # The Docker containment lab (docker/soarlab): real firewall rules, real
+  # network moves, real account lockout and a real rate limit, so every
+  # playbook can be applied, verified and rolled back on this PC.
+  docker:
+    allow_cidrs: [172.30.98.0/24, 172.30.97.0/24, 172.30.96.0/24, 172.30.94.0/24]
+    internal_cidrs: [172.30.97.0/24, 172.30.96.0/24, 172.30.94.0/24]
+    soc_ip: 172.30.95.10
+    adapters:
+      netfilter: {firewall: pandemonium-soarlab-fw-1, edge_chain: PANDEMO_EDGE, core_chain: PANDEMO_CORE}
+      dockernet: {project: pandemonium-soarlab, users_network: pandemonium-soarlab_users, quarantine_network: pandemonium-soarlab_quarantine,
+                  containers: {172.30.96.21: pandemonium-soarlab-ws01-1, 172.30.96.22: pandemonium-soarlab-ws02-1}}
+      linuxacct: {container: pandemonium-soarlab-dc01-1}
+      agent: {containers: {172.30.96.21: pandemonium-soarlab-ws01-1, 172.30.96.22: pandemonium-soarlab-ws02-1}}
+      # the lab networks are internal, so SOAR reaches AI-01 through the lab's SOC box
+      llmapp: {base_url: "http://172.30.97.20:8080", via_container: pandemonium-soarlab-soc-1, token_env: SOARLAB_AI_TOKEN, limit_per_minute: 6}
+    # Containers the verifier runs its reconnect tests from (address -> container),
+    # and the services those tests reach.
+    probes:
+      172.30.98.66: pandemonium-soarlab-attacker-1
+      172.30.96.21: pandemonium-soarlab-ws01-1
+      172.30.96.22: pandemonium-soarlab-ws02-1
+    services: {web: "172.30.97.10:80", ai: "172.30.97.20:8080", ssh: "172.30.94.10:22", soc: "172.30.95.10:80"}
+    # lab address -> asset (criticality comes from configs/assets/lab-assets.json)
+    assets: {172.30.97.10: WEB-01, 172.30.97.20: AI-01, 172.30.96.21: WS-01, 172.30.96.22: WS-02, 172.30.94.10: DC-01}
+    playbook_adapters:
+      block_ip_edge: netfilter
+      isolate_host_core: netfilter
+      quarantine_switchport: dockernet
+      disable_ad_account: linuxacct
+      kill_process_isolate_endpoint: agent
+      rate_limit_llm_endpoint: llmapp
+
+  # The test shop on this PC (`pandemonium-blue localsite`), outside Docker.
+  # Attacker and shop are both 127.0.0.1, and the guards never act on a
+  # loopback address, so the only containment here is locking the account
+  # being brute-forced, through the shop's own admin API.
+  local:
+    allow_cidrs: []
+    internal_cidrs: []
+    soc_ip: 127.0.0.1
+    assets: {127.0.0.1: SHOP-01}
+    adapters:
+      sitelock: {base_url: "http://127.0.0.1:8090", token_env: LOCALSITE_ADMIN_TOKEN}
+    playbook_adapters:
+      disable_ad_account: sitelock
+    live_playbooks: [disable_ad_account]
+
+  # Public-dataset incidents (CIC-IDS2017, UNSW-NB15). Their addresses are
+  # not lab addresses, so SOAR only ever renders the calls for them.
+  datasets:
+    dry_run_only: true
+    allow_cidrs: [192.168.10.0/24, 205.174.165.0/24, 175.45.176.0/24, 149.171.126.0/24]
+    internal_cidrs: [192.168.10.0/24, 149.171.126.0/24]
+    soc_ip: 10.10.40.10
+    playbook_adapters:
+      block_ip_edge: fortigate
+      isolate_host_core: opnsense
+      quarantine_switchport: switch
+      disable_ad_account: ad
+      kill_process_isolate_endpoint: wazuh
+      rate_limit_llm_endpoint: llmapp
+    adapters:
+      fortigate: {base_url: "https://fortigate.example.invalid", vdom: root, block_group: PANDEMO-BLOCK, policy_id: 10, token_env: FORTIGATE_TOKEN}
+      opnsense: {base_url: "https://opnsense.example.invalid", alias: PANDEMO_ISOLATE, key_env: OPNSENSE_KEY, secret_env: OPNSENSE_SECRET}
+      switch: {host: switch.example.invalid, device_type: cisco_ios, quarantine_vlan: 999, ports: {}}
+      ad: {host: dc.example.invalid, transport: winrm, port: 5986}
+      wazuh: {base_url: "https://wazuh.example.invalid:55000", agents: {}}
+      llmapp: {base_url: "http://ai.example.invalid:8080", limit_per_minute: 6}

@@ -8,7 +8,101 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 
 > Lab-only. Containment adapters refuse any target outside the lab subnets, and no AI output can trigger an action on its own.
 
-## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label, Phase 3 detection)
+## Run the whole Blue system
+
+One command starts every part in order, checks each one before the next, and
+opens the Blue console. Windows, PowerShell, from this `blue` folder:
+
+```powershell
+.\run-blue.ps1                    # or double-click run-blue.bat
+```
+
+| Step | What starts | Health check before going on |
+|------|-------------|------------------------------|
+| 1 | Python package (`pip install -e ".[soar]"` the first time) | imports work |
+| 2 | Docker Desktop (started if it is not running) | `docker info` answers |
+| 3 | Telemetry: Wazuh manager, indexer, dashboard, sensor tap, Suricata, Zeek | every container running, indexer cluster green, dashboard port open |
+| 4 | Local LLM: Ollama with qwen2.5:3b (CPU build fetched once) | Ollama answers and has the model |
+| 5 | Containment lab: 8 containers, no internet | every lab path and the no-internet check pass |
+| 6 | First accounts (`admin`, `lead`) if none exist | passwords written to `var\soar\analysts-initial.txt` |
+| 7 | Blue console on http://127.0.0.1:8765 | `/healthz` answers |
+
+Profiles, because Docker Desktop has about 8 GB on a 16 GB PC:
+
+```powershell
+.\run-blue.ps1 -Profile full      # everything (default)
+.\run-blue.ps1 -Profile demo      # LLM + containment lab + console, no Wazuh (lightest live demo)
+.\run-blue.ps1 -Profile soc       # telemetry + LLM + console, no lab
+.\run-blue.ps1 -Profile console   # console only; every results page reads files, no Docker
+.\run-blue.ps1 -Profile local     # console + local AI, no Docker (for the test shop: localsite demo)
+.\run-blue.ps1 -Port 8780 -NoBrowser
+```
+
+Stop everything (containers are removed, their data volumes kept):
+
+```powershell
+.\stop-blue.ps1                   # or stop-blue.bat; -KeepDocker leaves the containers running
+```
+
+Notes:
+
+* Docker Desktop and EVE-NG (VMware) cannot run at the same time on this PC. The launcher warns when a VMware VM is running; quit Docker Desktop from the tray before starting EVE-NG.
+* Everything the launcher prints is kept in `var\launcher\run-<time>.log`; the console's own log is `var\launcher\console.log`.
+* An older approval UI still running on port 8765 is replaced. If it was started from an administrator window, press Ctrl+C there first.
+* If PowerShell refuses to run the script (execution policy), use the `.bat` files; they run it for this one call only.
+* `pandemonium-blue console health` prints the same checks at any time.
+
+### The Blue console
+
+Sign in with an account from `var\soar\analysts-initial.txt`. The `admin`
+account makes the others (Admin, Accounts), each with a generated password
+shown once. Every number on the console is read from files the pipeline
+wrote on this machine; a page whose data is missing names the command that
+produces it.
+
+| Area | Pages |
+|------|-------|
+| Monitor | Overview (all six stages), System health (every container, Wazuh, Ollama, lab), Telemetry (sensors, normalized streams, latest Suricata alerts) |
+| Detect | Incidents with the detections behind them, Sigma rules with tests and hits, ML models (E1, E4, SHAP figures, model cards), Honeytokens, Red tool check |
+| Triage | LLM triage results (E6, prompt injection, retrieval) and each incident's cited claims |
+| Respond | Approval queue, Cases (Approve, Reject, Roll back, live progress), Playbooks, Evidence vault (re-hashed on every view), NIST 800-61r3 Reports, SOAR results (drills, attacks on SOAR, E7) |
+| Test | Outcomes (what each layer caught, missed, flagged by mistake and let through; what SOAR contained and what the guards refused), Rule lab, ML lab, Containment lab |
+| Admin | Audit log with the kill switch, Accounts |
+
+The three labs are for testing by hand:
+
+- **Rule lab**: pick any of the rules' own test cases or write events in the
+  same YAML format, run them through every Sigma rule, and see what fires.
+- **ML lab**: 761 real flows from the held-out test blocks (every attack
+  family, benign traffic, and XGBoost's own misses and false alarms), scored
+  live by the three models against their frozen thresholds, with SHAP for
+  each one. Change feature values and score again. The flows come from
+  `pandemonium-blue console samples`, which the launcher runs once.
+- **Containment lab**: pick a playbook and a target; SOAR runs its guards and
+  renders the exact apply, verify and rollback commands without sending
+  anything. Buttons try the classic tricks (block 0.0.0.0/0, isolate the SOC,
+  disable `administrator`, command injection). On the Docker lab a tier 2
+  analyst or above can raise a live test case: a second analyst approves it
+  in the queue, SOAR applies it to the lab containers and verifies it, and it
+  is rolled back from the case page.
+
+Roles (`pandemonium_blue/console/roles.py`):
+
+| Role | Can |
+|------|-----|
+| Viewer | read every metrics page (for GRC, teachers, management); no evidence, no actions |
+| SOC analyst, tier 1 | also incidents, cases, evidence and triage claims; propose dry-run containment |
+| SOC analyst, tier 2 | also approve or reject, propose live containment, read the audit log |
+| Incident responder | also roll back and pull the kill switch |
+| SOC lead | everything above, and resume after a halt |
+| Administrator | accounts and system health, audit log, kill switch; cannot propose, approve or roll back (separation of duties) |
+
+The SOAR engine still enforces its own rules under the roles: two different
+analysts for a critical asset, the parameter hash the analyst saw, expiry,
+and the allowlist guards. Accounts from the CLI:
+`pandemonium-blue soar analyst add NAME --role tier1` (also `list`, `role`, `disable`, `enable`, `reset`).
+
+## What's here so far (Phase 0 foundation, Phase 1 telemetry, Phase 2 normalize and label, Phase 3 detection, Phase 4 triage, Phase 5 containment)
 
 | Path | What it is | Status |
 |------|------------|--------|
@@ -34,7 +128,16 @@ Collect › Normalize › Detect + Explain › Triage › Approve + Contain › 
 | `configs/assets/lab-assets.json` | asset inventory in GRC's format | placeholder until GRC publishes theirs |
 | `docs/normalize-label.md` | field mapping, normalizer rules, labeling rules | done |
 | `../contracts/` | shared schemas with Red and GRC (asset profile, incident, treatment, Red step log, run window) | draft, needs Red and GRC sign-off |
-| `triage/`, `soar/`, `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `pandemonium_blue/triage/` | local LLM triage: Ollama client (CPU-only fetch for slow links), ATT&CK v20.1 knowledge base, BM25 + embedding RAG index, evidence bundles, fixed prompt and JSON schema, citation validator with one repair turn, prompt-injection check | done |
+| `experiments/e6-llm-triage/`, `docs/triage.md` | E6: citation validity, agreement, rejection rate, latency and retrieval recall on the Phase 3 incidents | done |
+| `pandemonium_blue/redcheck.py`, `docker/redcheck/`, `docs/redcheck.md` | Red's tool classes (nmap, nikto, gobuster, sqlmap, hydra from Kali) against Juice Shop and OpenSSH on an isolated network, scored through Blue's sensors, rules and ML | done |
+| `experiments/red-tools/` | which Blue layer catches each Red tool, and false positives on a benign visitor (`pandemonium-blue redcheck run`) | done |
+| `pandemonium_blue/soar/` | SOAR: 6 playbooks, guards (allowlist, protected ranges, strict parameter patterns, kill switch), approval engine (N analysts, parameter hash, expiry), adapters with dry-run (FortiGate, OPNsense, Cisco IOS, AD, Wazuh active response, AI-01 admin API) and Docker-lab adapters, verify and rollback, hash-chained audit log, evidence vault, NIST SP 800-61r3 reports | done; device adapters run dry-run until the EVE-NG lab is up |
+| `pandemonium_blue/soar/web.py`, `pandemonium_blue/console/` | the Blue console: one role-based site over every stage, with the approval UI (FastAPI, CSP, CSRF, live progress over Server-Sent Events), health checks and account admin | done |
+| `run-blue.ps1`, `stop-blue.ps1` (and `.bat`) | start and stop the whole Blue system in order, with health checks | done |
+| `docker/soarlab/`, `configs/wazuh/active-response/` | containment lab: firewall, DMZ, users, servers, SOC and quarantine networks, no internet; endpoint containment script | done |
+| `experiments/p5-soar/`, `experiments/e7-approval/`, `docs/soar.md` | drills of every playbook, attacks on SOAR itself, dataset dry-run, E7 human vs. automatic approval | done |
+| `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
 
 ## Run the telemetry stack
 
@@ -79,6 +182,107 @@ pandemonium-blue deception render                             # honeytoken scrip
 `results` needs the labeled CIC-IDS2017 Friday and UNSW-NB15 22-1-2015
 replays from Phase 2 and writes everything under `experiments/`. Full guide:
 [docs/detection.md](docs/detection.md).
+
+## Triage with a local LLM
+
+```powershell
+pandemonium-blue triage setup                       # Ollama, qwen2.5:3b, ATT&CK v20.1, RAG index
+pandemonium-blue triage bundle                      # evidence bundles from the Phase 3 incidents
+python -u -m pandemonium_blue triage run            # streams one line per incident
+pandemonium-blue triage eval                        # experiments/e6-llm-triage/
+pandemonium-blue triage show <incident-id>
+```
+
+Every claim must cite the event, detection or incident ids it rests on; the
+validator rejects uncited claims, ids that are not in the input, techniques
+outside the retrieved ATT&CK pages and addresses or ports that the cited
+evidence does not contain. Output stays `ai_inferred`. Full guide:
+[docs/triage.md](docs/triage.md).
+
+## Contain with analyst approval
+
+```powershell
+python -m pip install -e ".[soar]"
+pandemonium-blue soar analyst add kareem --role lead   # asks for a password (--generate prints one)
+pandemonium-blue soar lab up                           # Docker containment lab
+pandemonium-blue soar drill                            # every playbook: attack, detect, approve, apply, verify, roll back
+pandemonium-blue console serve                         # Blue console (approval UI included) on http://127.0.0.1:8765
+pandemonium-blue soar abuse --live                     # Red-style attacks on SOAR itself
+pandemonium-blue soar results                          # experiments/p5-soar/ and experiments/e7-approval/
+```
+
+Nothing is applied without a named analyst's approval (two for critical
+assets), and the LLM verdict never acts on its own. Every target passes the
+lab allowlist and protected-range guards, every step is in a hash-chained
+audit log, and every case gets an evidence vault and a NIST SP 800-61r3
+report. Full guide: [docs/soar.md](docs/soar.md).
+
+## Live test on this PC, outside Docker
+
+A small test shop runs on `http://127.0.0.1:8090` (three accounts, a search
+box, an admin API), gets attacked from this PC, and Blue reacts end to end:
+
+```powershell
+.\run-blue.bat -Profile local            # the Blue console and the local AI, no Docker
+pandemonium-blue localsite demo           # shop + case watcher + attack; leave it open
+```
+
+The attack is a password brute force on `alice`, SQL injection in the search
+box and probing for `/.env` and `/.git/config`. The shop writes its request
+log in Zeek's `http.log` layout (Zeek does not run on Windows outside
+Docker), the watcher runs the Sigma rules over it and opens a case. In the
+console, propose `disable_ad_account` (dry-run first, then live), approve it
+as a second analyst, and SOAR locks `alice` through the shop's admin API and
+checks that a sign-in now gets HTTP 423. Roll back unlocks her.
+`pandemonium-blue localsite status` shows the lock. Attacker and shop are
+both 127.0.0.1, and SOAR never blocks a loopback address, so locking the
+account is the containment here. Everything stays on this PC.
+
+## Go live in the EVE-NG range
+
+The console you see on this PC is filled with experiment data (public
+datasets, Red tool runs, Docker lab drills). For the range, start with a
+clean case store and follow these steps in order.
+
+1. **Keep the experiments as evidence and start empty.** Stop Blue, move the
+   case store aside (it holds the hash-chained audit log the project report
+   cites), start again: the launcher makes new admin and lead accounts.
+
+   ```powershell
+   .\stop-blue.ps1
+   Move-Item var\soar var\archive-soar-experiments
+   ```
+
+2. **Device keys.** Copy `configs\soar\range.env.example` to
+   `var\soar\range.env` (git-ignored) and fill in the keys. Put the real
+   device addresses in `configs\soar\soar.yaml` under `environments: lab`.
+3. **GRC's asset list.** `pandemonium-blue soar assets import grc-assets.csv --check`
+   shows what changes, then run it without `--check`. A critical asset
+   (DC-01, APP-01 today) needs two different analysts to approve.
+4. **Check.** `pandemonium-blue soar check --reach` says PASS, WARN or FAIL
+   for every key, address, device and the Wazuh indexer. Fix every FAIL.
+5. **Start.** `.\run-blue.ps1 -Profile soc`. With the telemetry stack up,
+   the case watcher starts too (`soar watch --env lab`): it reads new Wazuh
+   alerts every 30 seconds, runs the Sigma rules over the last 15 minutes,
+   and opens a case per attacker and asset, with LLM triage as advice. It
+   never proposes, approves or applies anything. Its log is
+   `var\launcher\watch.log`, and the Health page shows its last poll.
+6. **Dry-run first.** Every range playbook starts dry-run only
+   (`live_playbooks: []` in `soar.yaml`): analysts propose and approve, and
+   SOAR shows the exact device call without sending it. When the team has
+   watched a playbook do the right thing, add its name to `live_playbooks`.
+7. **Retune the ML on the range's traffic.** Label a Red run with its step
+   log, build its features, and retune:
+
+   ```powershell
+   pandemonium-blue label var\normalized\range-run-01\events.jsonl --steplog <red step log>
+   pandemonium-blue ml features var\normalized\range-run-01\labeled.jsonl --dataset range-run-01
+   pandemonium-blue ml retune var\ml\features\range-run-01.npz
+   ```
+
+   The trained models stay as they are; the new thresholds go to
+   `var\ml\models\site`, with the before and after recall, precision and
+   false alarms on held-out flows.
 
 ## Run the tests
 

@@ -1,0 +1,14 @@
+positive:
+  - name: Nmap -sV HTTP probe as Suricata sees it
+    event: {category: http, app_protocol: http, details: {method: GET, url: "/nice%20ports%2C/Tri%6Eity.txt%2ebak"}}
+  - name: the same probe decoded by Zeek
+    event: {category: http, app_protocol: http, details: {method: GET, url: "/nice ports,/Trinity.txt.bak"}}
+  - name: Nmap NSE SSH host-key script
+    event: {category: ssh, app_protocol: ssh, details: {client: "SSH-2.0-Nmap-SSH2-Hostkey", server: "SSH-2.0-OpenSSH_10.0"}}
+  - name: RDP cookie probe parsed as a broken HTTP request
+    event: {category: protocol_anomaly, app_protocol: http, details: {url: "mstshash=nmap", status: 400}}
+negative:
+  - name: an ordinary page
+    event: {category: http, app_protocol: http, details: {method: GET, url: "/rest/products/search?q=apple"}}
+  - name: an OpenSSH client
+    event: {category: ssh, app_protocol: ssh, details: {client: "SSH-2.0-OpenSSH_9.6", server: "SSH-2.0-OpenSSH_10.0"}}

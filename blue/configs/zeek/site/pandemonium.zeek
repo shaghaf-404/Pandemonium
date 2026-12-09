@@ -44,5 +44,6 @@ redef LogAscii::json_timestamps = JSON::TS_ISO8601;
 @load ./pandemonium/json-ext
 @load ./pandemonium/run-id
 @load ./pandemonium/networks
+@load ./pandemonium/arp-sweep
 
 redef digest_salt = "pandemonium-blue";
