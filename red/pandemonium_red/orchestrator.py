@@ -14,11 +14,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .exceptions import PandemoniumRedError
 from .executor import Executor
-from .findings import Finding
+from .findings import ChainStep, Finding
 from .gateway import AssetProfile, Gateway, GatewayError
 from .planner import AttackAction, Planner, RulePlanner
-from .verify import VerifierRegistry, default_registry
+from .verify import VerifierRegistry, default_registry, recon_confirms, web_vuln_hits
+
+_MAX_EVIDENCE = 600  # keep chain-step evidence readable
 
 
 @dataclass
@@ -112,6 +115,77 @@ class Campaign:
             exercise_run_id=self.gateway.exercise_run_id,
             exploit_status="unverified",
         )
+
+    # -- advanced: multi-step attack chaining (M03) ------------------------
+
+    def run_campaign(self) -> RoundResult:
+        """Build a real multi-step attack chain per target, then publish.
+
+        Unlike :meth:`run_round` (independent attempts), each step here depends
+        on the one before it: we only escalate to a web scan once recon has
+        confirmed a live service. The result is a single finding whose ``chain``
+        is a genuine kill-chain, with real evidence at every step.
+        """
+        result = RoundResult()
+        for asset in self.gateway.prioritized_targets():
+            result.targets += 1
+            finding = self._chain_attack(asset)
+            result.findings.append(finding)
+            result.attempts += len(finding.chain)
+
+            if finding.is_verified:
+                result.verified += 1
+                try:
+                    self.gateway.publish_finding(finding)
+                    result.published += 1
+                except GatewayError:
+                    pass
+            else:
+                result.rejected += 1
+        return result
+
+    def _chain_attack(self, asset: AssetProfile) -> Finding:
+        """Run recon -> (escalate to) web scan as one dependent chain."""
+        target = asset.ip_or_url
+        finding = Finding(
+            target_asset=asset.asset_id,
+            title=f"Attack chain on {asset.asset_id}",
+            exercise_run_id=self.gateway.exercise_run_id,
+            mitre_technique_id="T1046",
+            stride_category="Information Disclosure",
+            exploit_status="unverified",
+        )
+
+        # Step 1 — recon (service discovery).
+        recon_raw = self._safe_run("recon", target)
+        finding.chain.append(
+            ChainStep(order=1, target=target, technique="T1046",
+                      description="Service discovery", evidence=recon_raw[:_MAX_EVIDENCE])
+        )
+        if not recon_confirms(recon_raw):
+            return finding  # dead end: nothing live to escalate against
+
+        # Step 2 — web vulnerability scan (reached only because a service is live).
+        web_raw = self._safe_run("web_scan", target)
+        finding.chain.append(
+            ChainStep(order=2, target=target, technique="T1190",
+                      description="Web vulnerability scan", evidence=web_raw[:_MAX_EVIDENCE])
+        )
+        hits = web_vuln_hits(web_raw)
+        if hits:
+            finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
+            finding.mitre_technique_id = "T1190"
+            finding.stride_category = "Tampering"
+            finding.exploit_status = "verified"
+            finding.verified_poc = "\n".join(hits)
+        return finding
+
+    def _safe_run(self, tool: str, target: str) -> str:
+        """Run a tool, returning its raw output ('' if blocked or unreachable)."""
+        try:
+            return self.executor.run(tool, target).raw or ""
+        except PandemoniumRedError:
+            return ""
 
 
 def _demo() -> None:
