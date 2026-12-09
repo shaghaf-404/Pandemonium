@@ -194,4 +194,4 @@ pytest -q               # 58 passing
 
 ## License
 
-MIT. Built for the Pandemonium cyber-range capstone (CNC 418), E-JUST.
+MIT.  
