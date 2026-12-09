@@ -18,6 +18,7 @@ from .exceptions import PandemoniumRedError
 from .executor import Executor
 from .findings import ChainStep, Finding
 from .gateway import AssetProfile, Gateway, GatewayError
+from .ledger import RunLedger
 from .planner import AttackAction, Planner, RulePlanner
 from .verify import VerifierRegistry, default_registry, recon_confirms, web_vuln_hits
 
@@ -44,6 +45,31 @@ class RoundResult:
         )
 
 
+@dataclass
+class CampaignResult:
+    """The outcome of a multi-round chess campaign."""
+
+    exercise_run_id: str
+    rounds: list[RoundResult] = field(default_factory=list)
+    compromised: list[str] = field(default_factory=list)
+
+    @property
+    def findings(self) -> list[Finding]:
+        return [f for r in self.rounds for f in r.findings]
+
+    @property
+    def published(self) -> int:
+        return sum(r.published for r in self.rounds)
+
+    @property
+    def summary(self) -> str:
+        return (
+            f"campaign: {len(self.rounds)} round(s), "
+            f"{len(self.compromised)} asset(s) compromised, "
+            f"{self.published} finding(s) published to GRC"
+        )
+
+
 class Campaign:
     """Runs rounds against the prioritized targets the gateway hands us."""
 
@@ -53,11 +79,17 @@ class Campaign:
         executor: Executor,
         planner: Planner | None = None,
         registry: VerifierRegistry | None = None,
+        ledger: RunLedger | None = None,
     ) -> None:
         self.gateway = gateway
         self.executor = executor
         self.planner = planner or RulePlanner()
         self.registry = registry or default_registry()
+        self.ledger = ledger
+
+    def _log(self, round_no, stage, target, action, outcome, detail=""):
+        if self.ledger is not None:
+            self.ledger.record(stage, target, action, outcome, detail, round=round_no)
 
     def run_round(self, attack_stage: str = "recon", max_attempts: int = 3) -> RoundResult:
         """Attack every allowlisted target, adapting on failure, then publish."""
@@ -118,18 +150,22 @@ class Campaign:
 
     # -- advanced: multi-step attack chaining (M03) ------------------------
 
-    def run_campaign(self) -> RoundResult:
+    def run_campaign(self, skip: set[str] | None = None, round_no: int = 0) -> RoundResult:
         """Build a real multi-step attack chain per target, then publish.
 
         Unlike :meth:`run_round` (independent attempts), each step here depends
         on the one before it: we only escalate to a web scan once recon has
         confirmed a live service. The result is a single finding whose ``chain``
-        is a genuine kill-chain, with real evidence at every step.
+        is a genuine kill-chain, with real evidence at every step. Targets in
+        ``skip`` (already compromised in an earlier round) are passed over.
         """
+        skip = skip or set()
         result = RoundResult()
         for asset in self.gateway.prioritized_targets():
+            if asset.asset_id in skip:
+                continue
             result.targets += 1
-            finding = self._chain_attack(asset)
+            finding = self._chain_attack(asset, round_no)
             result.findings.append(finding)
             result.attempts += len(finding.chain)
 
@@ -138,13 +174,37 @@ class Campaign:
                 try:
                     self.gateway.publish_finding(finding)
                     result.published += 1
+                    self._log(round_no, "publish", finding.target_asset,
+                              "report to GRC", "published", finding.finding_id)
                 except GatewayError:
-                    pass
+                    self._log(round_no, "publish", finding.target_asset,
+                              "report to GRC", "rejected")
             else:
                 result.rejected += 1
         return result
 
-    def _chain_attack(self, asset: AssetProfile) -> Finding:
+    def run_chess(self, rounds: int = 3) -> CampaignResult:
+        """Run the closed loop over several rounds — the 'chess' campaign.
+
+        Each round re-pulls the prioritized targets (so a GRC risk update takes
+        effect in integrated mode), skips assets already compromised, and stops
+        early once a round makes no new progress — the campaign has converged.
+        """
+        out = CampaignResult(exercise_run_id=self.gateway.exercise_run_id)
+        compromised: set[str] = set()
+        for n in range(1, rounds + 1):
+            round_result = self.run_campaign(skip=compromised, round_no=n)
+            if round_result.targets == 0:
+                break  # every remaining target is already compromised
+            out.rounds.append(round_result)
+            new = {f.target_asset for f in round_result.findings if f.is_verified}
+            if not new:
+                break  # no further progress this round: campaign has converged
+            compromised |= new
+        out.compromised = sorted(compromised)
+        return out
+
+    def _chain_attack(self, asset: AssetProfile, round_no: int = 0) -> Finding:
         """Run recon -> (escalate to) web scan as one dependent chain."""
         target = asset.ip_or_url
         finding = Finding(
@@ -158,26 +218,31 @@ class Campaign:
 
         # Step 1 — recon (service discovery).
         recon_raw = self._safe_run("recon", target)
+        live = recon_confirms(recon_raw)
+        self._log(round_no, "recon", target, "service discovery", "open" if live else "none")
         finding.chain.append(
             ChainStep(order=1, target=target, technique="T1046",
                       description="Service discovery", evidence=recon_raw[:_MAX_EVIDENCE])
         )
-        if not recon_confirms(recon_raw):
+        if not live:
             return finding  # dead end: nothing live to escalate against
 
         # Step 2 — web vulnerability scan (reached only because a service is live).
         web_raw = self._safe_run("web_scan", target)
+        hits = web_vuln_hits(web_raw)
+        self._log(round_no, "web_scan", target, "web vulnerability scan",
+                  "vuln" if hits else "none", hits[0][:80] if hits else "")
         finding.chain.append(
             ChainStep(order=2, target=target, technique="T1190",
                       description="Web vulnerability scan", evidence=web_raw[:_MAX_EVIDENCE])
         )
-        hits = web_vuln_hits(web_raw)
         if hits:
             finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
             finding.mitre_technique_id = "T1190"
             finding.stride_category = "Tampering"
             finding.exploit_status = "verified"
             finding.verified_poc = "\n".join(hits)
+            self._log(round_no, "verify", target, "confirm exploit", "confirmed")
         return finding
 
     def _safe_run(self, tool: str, target: str) -> str:
