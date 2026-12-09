@@ -108,6 +108,56 @@ class OpenServiceVerifier(Verifier):
         return confirmed
 
 
+class WebVulnVerifier(Verifier):
+    """Confirm a web-application finding by actually scanning it with nuclei.
+
+    Like OpenServiceVerifier, it does not trust the proposal: it re-runs a real
+    web vulnerability scan (``web_scan`` -> nuclei via HexStrike) and only
+    confirms the finding if the scan reports a match at a serious severity
+    (critical/high/medium). The exact scan line becomes the ``verified_poc``.
+
+    It applies to exploit-of-public-facing-app findings (MITRE ``T1190``) or any
+    finding whose title describes a web vulnerability.
+    """
+
+    name = "web-vuln"
+    _KEYWORDS = ("web vuln", "injection", "xss", "sqli", "cve-", "vulnerab")
+    _SEVERITIES = ("[critical]", "[high]", "[medium]")
+
+    def _target(self, finding: Finding) -> str:
+        if finding.chain:
+            return finding.chain[0].target
+        return finding.target_asset
+
+    def applies_to(self, finding: Finding) -> bool:
+        tech = finding.mitre_technique_id or ""
+        if tech.startswith("T1190"):
+            return True
+        title = finding.title.lower()
+        return any(k in title for k in self._KEYWORDS)
+
+    def verify(self, finding: Finding, executor: Executor) -> bool:
+        target = self._target(finding)
+        try:
+            result = executor.run("web_scan", target)
+        except PandemoniumRedError:
+            return False
+
+        evidence = result.raw or ""
+        low = evidence.lower()
+        confirmed = bool(result.ok) and any(sev in low for sev in self._SEVERITIES)
+        if confirmed:
+            lines = [
+                ln for ln in evidence.splitlines()
+                if any(sev in ln.lower() for sev in self._SEVERITIES)
+            ]
+            finding.verified_poc = (
+                f"ran web scan on {target}; vulnerability confirmed:\n"
+                + "\n".join(lines)
+            ).strip()
+        return confirmed
+
+
 def default_registry() -> VerifierRegistry:
     """A registry pre-loaded with the built-in verifiers.
 
@@ -116,10 +166,11 @@ def default_registry() -> VerifierRegistry:
     """
     registry = VerifierRegistry()
     registry.register(OpenServiceVerifier())
+    registry.register(WebVulnVerifier())
     return registry
 
 
 # TODO (later): more concrete verifiers — reflected input confirmed by a
 # headless-browser callback, blind SQLi confirmed by boolean/time inference,
 # blind SSRF confirmed by an out-of-band listener. Each sets verified_poc to
-# reproducible evidence, exactly as OpenServiceVerifier does.
+# reproducible evidence, exactly as WebVulnVerifier does.
