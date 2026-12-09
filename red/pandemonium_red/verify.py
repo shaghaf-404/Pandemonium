@@ -16,6 +16,23 @@ from .exceptions import PandemoniumRedError
 from .executor import Executor
 from .findings import Finding
 
+# Severity markers nuclei prints for a match, e.g. "[high]".
+SERIOUS_SEVERITIES = ("[critical]", "[high]", "[medium]")
+
+
+def recon_confirms(raw: str) -> bool:
+    """True when a recon scan's output shows at least one open service."""
+    return "open" in (raw or "").lower()
+
+
+def web_vuln_hits(raw: str) -> list[str]:
+    """The lines of a web scan that report a serious-severity vulnerability."""
+    return [
+        line
+        for line in (raw or "").splitlines()
+        if any(sev in line.lower() for sev in SERIOUS_SEVERITIES)
+    ]
+
 
 class Verifier(ABC):
     """Confirms (or rejects) one class of finding with deterministic evidence."""
