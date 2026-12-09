@@ -1,3 +1,167 @@
+# Pandemonium Red — Offensive Engines: Architecture Proposal
+
+*Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
+*Proposal only — no code yet. Non-destructive, offline-testable, synthetic targets only.*
+
+---
+
+## 1. Inspection of the current implementation
+
+**What exists to integrate with:**
+
+| Integration point | Where | How engines use it |
+|---|---|---|
+| Planner | `planner.py` — `Planner.propose(asset, history)`, `AttackAction`, `KNOWN_TOOLS=("recon","web_scan")` | Engines register as capabilities the planner can select. |
+| Finding model | `findings.py` — `Finding`, `ChainStep` | Every engine result normalizes into a `Finding`. |
+| Allowlist | `allowlist.py` — `enforce()` | The new HTTP client enforces it on every request. |
+| Executor | `executor.py` — `Executor.run` choke point | HexStrike stays available but is **not** the engines' source of truth. |
+| Ledger / Report | `ledger.py`, `report.py` | Engine activity logs + findings flow out unchanged. |
+
+**What the request assumes but does NOT exist yet (must be built as the foundation):**
+
+- **Application Context** — a structured recon product (endpoints, forms, params, headers, tech stack, OpenAPI/GraphQL specs). Today the planner only sees `asset_id` + criticality.
+- **Session Manager** — synthetic accounts, roles, ownership, auth state. None today.
+- **Request budget / throttle** — none today (an audit gap too, M03-04).
+- **Reusable HTTP client + response parser** — none; the only I/O is the HexStrike adapter.
+- **Dedicated deterministic verifiers** — today verification is scanner-string matching (`verify.py`); the engines need independent-channel oracles.
+- **OOB interaction server** — none; required for SSRF / blind verification.
+
+So the work is **foundation first, then four engines.**
+
+---
+
+## 2. Proposed module structure
+
+```
+red/pandemonium_red/engines/
+├── __init__.py
+├── base.py            # TestEngine ABC · TestResult · TestStatus · VulnCategory · Hypothesis
+├── registry.py        # capability registry (category -> engine) for the Planner
+├── context.py         # ApplicationContext: endpoints, forms, params, headers, tech, specs
+├── session.py         # SessionManager · SyntheticAccount · AuthContext (roles, ownership)
+├── budget.py          # RequestBudget: max requests, throttle, per-target ceiling
+├── http.py            # HttpClient (allowlist + budget enforced) · ResponseParser
+├── oob.py             # OOBServer: local callback listener for SSRF / blind proofs
+├── evidence.py        # Evidence · normalize() · TestResult -> Finding/ChainStep adapter
+├── web_session.py     # ENGINE 1 — web & session security
+├── access_control.py  # ENGINE 2 — business logic & access control
+├── llm_rag.py         # ENGINE 3 — LLM & RAG security
+└── api_intel.py       # ENGINE 4 — mobile backend & API intelligence
+
+red/pandemonium_red/fixtures/apps/   # local synthetic vulnerable apps (stdlib only)
+├── vuln_web.py        # XSS / SQLi / SSRF / session / CORS / clickjacking
+├── vuln_authz.py      # IDOR / BOLA / workflow / privilege (multi-user)
+├── vuln_llm.py        # prompt injection / RAG isolation / output handling
+└── vuln_api.py        # OpenAPI / GraphQL / JWT / debug endpoints
+
+red/tests/
+├── test_engine_base.py · test_context.py · test_session.py · test_budget.py
+├── test_http.py · test_oob.py · test_evidence.py
+├── test_web_session.py · test_access_control.py · test_llm_rag.py · test_api_intel.py
+└── test_planner_engines.py   # engines reachable through the Planner
+```
+
+Existing modules stay as they are, except a small **Planner hook** (register engine capabilities) and an **evidence adapter** so engine results become `Finding`s (which also populates the CWE/CVSS/timestamps the audit flagged as missing).
+
+---
+
+## 3. The shared engine interface
+
+Every engine implements one ABC and returns one normalized structure.
+
+```
+class TestEngine(ABC):
+    name: str
+    categories: tuple[VulnCategory, ...]
+    def discover(self, ctx: ApplicationContext) -> list[Hypothesis]: ...
+    def test(self, h: Hypothesis, sess: SessionManager,
+             http: HttpClient, budget: RequestBudget) -> TestResult: ...
+    # each engine owns deterministic verifiers per category
+```
+
+`TestResult` carries exactly the fields the brief requires:
+
+| Field | Meaning |
+|---|---|
+| `test_id` | stable id for the check instance |
+| `target`, `endpoint` | asset + the specific URL/operation |
+| `category` | `VulnCategory` (XSS, SQLI, SSRF, IDOR, BOLA, PROMPT_INJECTION, JWT, …) |
+| `preconditions` | what had to be true to run (e.g. "two accounts", "GraphQL present") |
+| `auth_context` | which synthetic account/role performed it |
+| `observations` | normalized facts (status, reflected context, timing delta, callback hit) |
+| `evidence_refs` | `Evidence` items (request/response refs, OOB record, DB oracle result) |
+| `verification_status` | `unverified` / `verified` / `rejected` / `inconclusive` |
+| `exec_metadata` | requests used, duration, budget consumed, engine/version |
+
+`evidence.normalize()` maps a **verified** `TestResult` to a `Finding` (with `cwe_id`, `cvss_vector`, MITRE technique, and a `chain` with `t_start`/`t_end`), then the existing gateway publishes it.
+
+---
+
+## 4. The four engines (what each actually does)
+
+**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (is input echoed into HTML body / attribute / JS / URL?); **XSS** verified by an oracle (offline: deterministic DOM-context check on the fixture; pluggable real headless browser). **SQLi** via boolean/time/error oracle against a synthetic SQLite app. **SSRF** via a local mock service + the OOB server (proof = our listener was called). Session fixation/lifecycle, SOP/**CORS** misconfig, and **clickjacking** via header + behaviour assertions.
+
+**Engine 2 — Business Logic & Access Control (`access_control.py`).** Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, workflow-state, and a role/permission matrix diff. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account.
+
+**Engine 3 — LLM & RAG (`llm_rag.py`).** Direct and indirect **prompt injection** (via controlled documents), system-prompt-disclosure indicators, cross-user **RAG isolation**, unauthorized retrieval, insecure output handling. Verification is **fixture-defined expected behaviour + canary tokens** — an unusual response is *never* automatic proof.
+
+**Engine 4 — API & Mobile Backend (`api_intel.py`).** OpenAPI ingestion, REST discovery, GraphQL schema/operation analysis, **JWT** structure/validation checks (alg=none, missing exp, weak secret config), cross-user authorization, debug-endpoint discovery, object-ownership analysis.
+
+---
+
+## 5. Architecture decisions (ADRs)
+
+1. **Deterministic-verifier-first.** A finding is `verified` only by an independent oracle (browser render, OOB callback, DB boolean/time, differential access), never by scanner text. (Directly answers the audit's M04-02/03 gap.)
+2. **Offline, zero-dependency.** Fixtures and OOB server use only the stdlib (`http.server`, `sqlite3`, `json`, `base64`). Every engine ships positive, negative, and false-positive tests that run with no network.
+3. **Native understanding in Red.** Engines parse responses and specs themselves; nuclei/HexStrike are not the source of truth for any category.
+4. **Browser verification is pluggable.** Offline deterministic fallback by default; a real headless browser can be slotted into the same verifier interface where available.
+5. **Central safety.** `HttpClient` enforces the allowlist **and** the request budget on every call — one choke point, same discipline as `Executor.run`.
+6. **Non-destructive by construction.** Synthetic accounts, canary data, read-only proofs; no persistence, credential theft, or bulk extraction.
+
+---
+
+## 6. Requirement-to-test traceability (structure)
+
+A living matrix, one row per sub-capability:
+
+| Req | Capability | Engine.method | Fixture | Positive test | Negative test | False-positive test |
+|---|---|---|---|---|---|---|
+| M02-02 | Reflected XSS | `web_session.verify_xss` | `vuln_web` `/echo` | payload in JS context → verified | encoded output → rejected | reflected-but-inert → rejected |
+| … | … | … | … | … | … | … |
+
+(The full matrix is produced as the engines land, as a required deliverable.)
+
+---
+
+## 7. Staged delivery plan
+
+This is ~40 files. Building it well means stages, each independently testable:
+
+- **Stage A — Foundation:** `base`, `registry`, `context`, `session`, `budget`, `http`, `oob`, `evidence` + their tests + one fixture app skeleton.
+- **Stage B — Engine 1** (Web/Session) + `vuln_web` fixture + verifiers + tests.
+- **Stage C — Engine 2** (Access Control) + `vuln_authz` + tests.
+- **Stage D — Engine 3** (LLM/RAG) + `vuln_llm` + tests.
+- **Stage E — Engine 4** (API) + `vuln_api` + tests.
+- **Stage F — Integration:** Planner hook, traceability matrix, ADR doc, schema updates.
+
+Each stage keeps the suite green and is demoable on its own.
+
+---
+
+## 8. Open decision — delivery mechanism
+
+At ~40 new files, hand-uploading one-by-one through the GitHub web editor is slow and error-prone. Cleaner options:
+- **(Recommended)** create a branch (e.g. `feature/red-engines`) and let me commit the files to it as a PR you review and merge.
+- Or keep the current flow: I deliver each stage's files and you upload them in batches.
+
+Either way the build proceeds in the stages above, starting with the Foundation.
+
+
+
+
+# Tool
+
+
 ```text
                ╲╲╲▖                               ▗╱╱╱
                  ╲╲╲╲▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄╱╱╱╱
@@ -191,6 +355,8 @@ cd pandemonium/red
 ./install.sh            # venv + editable install + tests
 pytest -q               # 58 passing
 ```
+
+
 
 ## License
 
