@@ -99,6 +99,8 @@ class HexStrikeExecutor(Executor):
     _TOOL_ROUTES: dict[str, str] = {
         "recon": "/api/tools/nmap",
         "nmap": "/api/tools/nmap",
+        "web_scan": "/api/tools/nuclei",
+        "nuclei": "/api/tools/nuclei",
     }
 
     def __init__(
@@ -136,6 +138,15 @@ class HexStrikeExecutor(Executor):
 
     def _build_body(self, key: str, target: str, **kwargs) -> dict:
         """Translate (tool, target, kwargs) into HexStrike's JSON body."""
+        if self._TOOL_ROUTES[key].endswith("/nuclei"):
+            # nuclei scans a web URL directly; keep only serious findings and
+            # run quietly so the output is just the matches.
+            return {
+                "target": target,
+                "severity": kwargs.get("severity", "critical,high,medium"),
+                "tags": kwargs.get("tags", ""),
+                "additional_args": kwargs.get("additional_args", "-silent"),
+            }
         # nmap wants a bare host/IP, never a URL, so normalise it.
         host = extract_host(target)
         return {
