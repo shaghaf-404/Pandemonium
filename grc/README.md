@@ -1,6 +1,28 @@
 # Pandemonium GRC
 
-This local service implements the CNC 419 data exchange and governance demos. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates a risk report. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
+This local service implements CNC 419: the Red–Blue–GRC data exchange, a standard-neutral compliance engine, pluggable risk scoring, treatment governance, BIA and resilience checks, and a live dashboard. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates the risk register. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
+
+| Handout pillar | Where it lives | Endpoints |
+|---|---|---|
+| I. Standard-neutral ingestion, cross-framework mapping (section 3) | `standards/`, `standards_engine.py`, `llm.py` | `/compliance/map`, `/compliance/reviews`, `/compliance/gaps`, `/frameworks`, `/crosswalk` |
+| I. Policy hierarchy, ISO 42001 AI governance | `policies.py` | `/policies/generate`, `/ai-systems/assess` |
+| II. Pluggable ISRM, threat modelling, live risk | `governance.py`, `resilience.py` | `/risk`, `/risk-register`, `/risk-history`, `/threat-model` |
+| III. Budget optimizer, four treatments, CISO sign-off | `optimizer.py`, `server.py` | `/treatments/optimize`, `/treatments` |
+| IV. BIA, resumption sites, SLAs, breach notice, AAR | `governance.py`, `resilience.py` | `/bia`, `/recovery`, `/continuity`, `/after-action` |
+| Red–Blue–GRC bridge | `server.py` | `/assets/profile`, `/findings`, `/incidents` |
+| Dashboard | `dashboard.html` | `GET /` |
+
+All paths start with `/api/v1` except the dashboard.
+
+## 0. Run with Docker
+
+From the repository root:
+
+```bash
+docker compose -f grc/docker-compose.yml up --build
+```
+
+The port is published on `127.0.0.1:8765` only. Open <http://127.0.0.1:8765/> for the dashboard. Data persists in the `grc-data` volume. The LLM variables in the compose file are optional (section 14).
 
 ## 1. Start GRC
 
@@ -13,7 +35,7 @@ mkdir -p grc/var
 grc/.venv/bin/python grc/server.py --db grc/var/demo.sqlite3
 ```
 
-Leave this terminal running. Run the commands below in a second terminal from the repository root. To repeat the demo from an empty database, stop the server and restart it with a fresh database path.
+Open <http://127.0.0.1:8765/> for the live dashboard: risk score per event, the risk register, treatments and approvals, the detail for one asset with compliance drift, and a form to map a pasted regulation. Leave this terminal running. Run the commands below in a second terminal from the repository root. To repeat the demo from an empty database, stop the server and restart it with a fresh database path.
 
 ## 2. Publish the asset profile
 
@@ -32,7 +54,7 @@ curl --fail-with-body -sS -H 'Content-Type: application/json' \
 curl --fail-with-body -sS 'http://127.0.0.1:8765/api/v1/risk?asset_id=WEB-01&exercise_run_id=run-0042'
 ```
 
-The example asset starts at a baseline of **8**. After the verified finding, its finding-level inherent and residual scores are both **16**. GRC validates the Red finding contract and retains governance metadata, including every step of a multi-step `chain` (sorted by `order`; duplicate orders are rejected). It drops `verified_poc` so no executable exploit is stored. Keep underlying evidence with the producing team and use the finding ID and chain step `evidence` IDs to trace it.
+The example asset starts at a baseline of **8**. The example is a verified two-step chain, so its finding-level inherent and residual scores are both **20**. A single-step verified finding scores **16**. GRC validates the Red finding contract and retains governance metadata, including every step of a multi-step `chain` (sorted by `order`; duplicate orders are rejected). It drops `verified_poc` so no executable exploit is stored. Keep underlying evidence with the producing team and use the finding ID and chain step `evidence` IDs to trace it.
 
 ## 4. Send a Blue incident export
 
@@ -43,9 +65,9 @@ curl --fail-with-body -sS -H 'Content-Type: application/json' \
 curl --fail-with-body -sS 'http://127.0.0.1:8765/api/v1/risk?asset_id=WEB-01&exercise_run_id=run-0042'
 ```
 
-Check that inherent risk remains **16**, residual risk falls to **8**, and the report links the finding, incident and Blue evidence IDs. The sample timeline yields MTTD **30 s**, MTTC **90 s**, and MTTR **240 s**. Capture this before-and-after result for the demo and use the timeline and evidence IDs as inputs to the after-action review.
+Check that inherent risk remains **20**, residual risk falls to **8**, and the report links the finding, incident and Blue evidence IDs. The sample timeline yields MTTD **30 s**, MTTC **90 s**, and MTTR **240 s**. Capture this before-and-after result for the demo and use the timeline and evidence IDs as inputs to the after-action review.
 
-The demo scoring model multiplies impact by likelihood. Criticality maps to impact from 1 to 5. Baseline likelihood is 2, a verified finding uses 4 for inherent risk, and consistent verified containment uses 2 for residual risk. Treat these values as team assumptions to review. A detection alone, an AI-inferred incident, or conflicting verified containment reports leaves residual risk at the finding level.
+The default scoring model multiplies impact by likelihood. Criticality maps to impact from 1 to 5. Baseline likelihood is 2, a verified finding uses 4, a verified multi-step chain uses 5, and consistent verified containment uses 2 for residual risk. Treat these values as team assumptions to review. A detection alone, an AI-inferred incident, or conflicting verified containment reports leaves residual risk at the finding level.
 
 ## 5. Verify the two BIA limits
 
@@ -77,6 +99,7 @@ curl --fail-with-body -sS 'http://127.0.0.1:8765/api/v1/treatments?exercise_run_
 The guardrails are as follows:
 
 - An `ai_inferred` record cannot approve a treatment.
+- Approving `accept`, `transfer` or `avoid`, or a policy exception, always needs a configured reviewer token.
 - A treatment cannot skip approval.
 - `accept` and `transfer` decisions must use `action: none`.
 - Blue's `applied` report needs `applied_at` and `verification`.
@@ -101,6 +124,8 @@ The suite starts the API on a free loopback port with a temporary database. It c
 - the risk change before and after containment;
 - the treatment lifecycle guardrails;
 - the two independent BIA limits.
+
+`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. The suite has 41 tests.
 
 ## 8. Connect the team exports
 
@@ -165,7 +190,16 @@ curl --fail-with-body -sS -H 'Content-Type: application/json' \
   --data-binary @grc/examples/recovery_options.json http://127.0.0.1:8765/api/v1/recovery
 ```
 
-The default risk method remains the original demo product. The qualitative method uses a local likelihood and impact matrix inspired by NIST SP 800-30. The after-action endpoint builds a draft from stored Blue evidence, response KPIs and available timestamps. The recovery example recommends the **warm** site because it meets RTO, MTD and RPO within budget.
+Choose the scoring model with `method`:
+
+| `method` | Model | Notes |
+|---|---|---|
+| `product` (default) | likelihood × impact, 1–25 | levels low / medium / high / very_high |
+| `qualitative` | 5×5 matrix adapted from NIST SP 800-30 | levels very_low … very_high |
+| `iso27005` | consequence × likelihood with a risk acceptance criterion | set `&acceptance_threshold=` (default 6); result says `acceptable` |
+| `octave_allegro` | relative risk score over prioritized impact areas, then mitigation pool | set `impact_areas` and optional `impact_priorities` on the asset (see `DB-01`) |
+
+Each finding also carries `compliance_drift`: the controls in the asset's `applicable_standards` that the verified finding shows are not working, and `notification_review` when the asset holds personal data and the finding allows unauthorized access. `GET /api/v1/risk-register` lists every risk with its status (open, contained, treated, accepted, transferred, avoided) and linked treatments. `GET /api/v1/risk-history` records the scores after every finding, incident and treatment change; the dashboard chart reads it. The after-action endpoint builds a draft from stored evidence: ordered timeline, KPIs against targets (override with `&mttd_sec=`, `&mttc_sec=`, `&mttr_sec=`), what went well and what to improve, root-cause hypotheses, policy update proposals for the failed controls and breach-notice review. Add `&narrate=1` with an LLM configured for a plain-language summary labelled `ai_inferred`. The recovery example recommends the **warm** site because it meets RTO, MTD and RPO within budget.
 
 ## 13. Review dependencies, SLAs, and notification deadlines
 
@@ -176,9 +210,63 @@ curl --fail-with-body -sS -H 'Content-Type: application/json' \
   --data-binary @grc/examples/continuity_review.json http://127.0.0.1:8765/api/v1/continuity
 ```
 
-The threat report shows which services depend on each asset and links analyst-supplied STRIDE scenarios to evidence. Model required dependencies in `depends_on`. The continuity report flags missing or insufficient measurable SLA terms and computes draft deadlines from the supplied awareness time, approved reporting window, rule reference and CSIRT owner. Verify the applicable reporting window before using the draft. These endpoints are local calculations and send no notifications.
+The threat report shows which services depend on each asset, lists single points of failure (non-redundant assets whose loss reaches a high or critical service), links analyst-supplied STRIDE scenarios to evidence, and suggests further STRIDE threats from service attributes for an analyst to confirm. The continuity report checks SLA figures against RTO and RPO and, when an SLA has `text`, flags vague wording ("commercially reasonable", "as soon as possible"), missing figures, missing remedies and missing measurement periods. A notification with `regime: "GDPR"` or `"PDPL"` fills the authority, rule and 72-hour window and drafts the data-subject notice (PDPL: three working days with a Friday–Saturday weekend). Add `severity` and `declared_at` to get the escalation matrix and CSIRT roles. Verify regulatory windows before relying on a draft. These endpoints are local calculations and send no notifications.
 
-## Remaining capstone work
+## 14. Map an unseen regulatory document (graded engineering challenge)
 
-- Add an approved framework corpus, persistent mapping reviews, and a model-backed mapping pipeline with citations and reviewer evaluation. The current document workflow extracts text, retrieves candidate controls, and evaluates structured links.
-- Add policy hierarchy and an AI governance register. Extend the dependency and continuity drafts with persisted reviews and CSIRT follow-through. Complete live Blue delivery, shared deployment authentication, and the integrated demo.
+Six frameworks are pre-loaded in `standards/` as control catalogs with team-written one-line summaries (not the licensed text): ISO/IEC 27001:2022, ISO/IEC 42001:2023, PCI DSS v4.0.1, GDPR, NIST SP 800-53 Rev. 5 and Egypt PDPL. `standards/crosswalk.json` holds reviewed links between frameworks, each with a relationship and rationale.
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/compliance_map.json http://127.0.0.1:8765/api/v1/compliance/map
+```
+
+The body takes `text`, `pdf_base64` or pre-split `clauses`, and optional `frameworks`. The engine:
+
+1. Splits the document into clauses and extracts measurable obligations (retention minimums and maximums, notice windows, patch windows, erasure, transfer and portability duties).
+2. Retrieves candidate controls from every selected framework (TF-IDF index plus a concept vocabulary: RAG retrieval).
+3. Proposes `equivalent`, `overlapping` or `partial` links. A link needs a shared regulated concept, not only shared words, and the rationale compares parameters ("clause 730 days vs control 365 days; the new clause is stricter").
+4. Marks each clause `mapped`, `partially_mapped`, `gap` or `not_a_requirement`, and lists the frameworks with no match.
+5. Flags conflicts for a human reviewer: `conflict` (same records, incompatible bounds), `tension` (for example a retention minimum against GDPR or PDPL erasure, or PDPL transfer licensing against GDPR portability) and `harmonize` (different notice windows; plan for the stricter one).
+
+The example directive yields gaps (phishing training), partial mappings (2-year log retention vs PCI 10.5.1; 14-day patching vs PCI 6.3.3; 48-hour breach notice vs GDPR Art. 33 / PDPL Art. 7), and retention-vs-erasure tensions. Reports are stored and returned by `GET /api/v1/compliance/reports?report_id=…`.
+
+**Optional LLM.** Set `GRC_LLM_BASE_URL` and `GRC_LLM_MODEL` for any OpenAI-compatible endpoint (for example Ollama at `http://127.0.0.1:11434/v1`). The model only sees the clause and the retrieved candidates. GRC rejects any output that names a control outside the candidates, uses an invalid relationship, lacks a rationale, or quotes text that is not in the clause; rejections appear in `rejected_model_output`. Non-loopback endpoints are refused unless `GRC_LLM_ALLOW_REMOTE=1`, so synthetic-data rules are not broken by accident. Without an LLM the deterministic engine runs and every link is still labelled `ai_inferred` and `needs_human_review`.
+
+**Human review.** Record a decision on a proposed link, or add a reviewed link between two frameworks:
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' -d '{"report_id":"<id>","clause_id":"p1-3","control_id":"PCIDSS:10.5.1","decision":"accept","relationship":"partial","rationale":"Directive needs 2 years; PCI needs 12 months.","reviewer":"grc-analyst","provenance":"human_approved"}' http://127.0.0.1:8765/api/v1/compliance/reviews
+```
+
+With `--reviewers`, the reviewer comes from the bearer token. Reviewed crosswalk links survive restarts.
+
+**Gap analysis.** `POST /api/v1/compliance/gaps` with `grc/examples/org_controls.json` reports coverage per framework with traceability (requirement → organizational control → policy → evidence → risk) and the controls that satisfy one framework but not another (for example MFA that meets ISO A.8.5 but only partly PCI 8.4.2).
+
+## 15. Generate a policy hierarchy
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/policy_request.json http://127.0.0.1:8765/api/v1/policies/generate
+```
+
+The result has three tiers: the **policy** (executive mandate, approver, review cycle), the **standard** (measurable requirements, using the strictest applicable parameter, for example 365-day log retention from PCI 10.5.1) and the **procedures** (owner and steps). Every statement traces to framework controls, and open conflicts for the topic are listed. Topics: access_control, authentication, logging, incident_response, vulnerability_management, continuity, data_protection, cryptography, supplier, ai_governance. With `expand_with_llm: true` and an LLM configured, procedure steps are expanded and labelled `ai_inferred`.
+
+## 16. Govern the Red and Blue AI systems (ISO/IEC 42001)
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/ai_systems.json http://127.0.0.1:8765/api/v1/ai-systems/assess
+```
+
+Each registered AI system is checked for an owner, an offensive scope allowlist, autonomous disruptive actions on high-criticality assets without human oversight, personal data sent to a remote model, lawful basis and minimization, evaluation metrics, decision logging and an impact assessment. Findings cite ISO 42001, GDPR and PDPL controls; a system with a high or critical finding is marked not deployable. In the example the Blue SOAR fails because it can disable accounts and isolate high-criticality hosts autonomously without a human approval step.
+
+## 17. Change asset criticality
+
+POST a full profile to `/api/v1/assets/profile` to publish a new version (`profile_version` increments, `updated_at` is set). With `--reviewers`, a reviewer token is required. Red and Blue can compare `profile_version` to detect stale context. Risk recalculates with the new criticality, and versions survive restarts.
+
+## Limits
+
+- The catalogs are paraphrased summaries for the lab. Verify references against the official or licensed texts before relying on them; PDPL timelines follow the 2020 law and its Executive Regulations.
+- The deterministic engine is retrieval plus rules. Its proposals are a starting point for a reviewer, not a compliance opinion.
+- Shared deployment needs organizational identity, TLS and authenticated producers before submitted provenance can be trusted.

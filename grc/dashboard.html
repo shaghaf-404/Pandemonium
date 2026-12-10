@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pandemonium GRC</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --series-1: #257de0; --series-2: #f47230;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --series-1: #338ced; --series-2: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; padding: 20px 24px 40px; }
+h1 { font-size: 20px; margin: 0 0 2px; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+.sub { color: var(--text-secondary); font-size: 12px; }
+.filters { display: flex; gap: 12px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+select, input, textarea, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; }
+button { cursor: pointer; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 12px 14px; }
+.tile .v { font-size: 26px; font-weight: 650; }
+.tile .l { color: var(--text-secondary); font-size: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
+td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.chart { position: relative; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; min-width: 150px; }
+.tooltip b { font-size: 14px; }
+.muted { color: var(--text-secondary); }
+textarea { width: 100%; min-height: 110px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.stale { opacity: .55; transition: opacity .2s; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1>Pandemonium GRC</h1>
+  <div class="sub" id="engine">Governance view of the live exercise. Refreshes every 3 seconds.</div>
+
+  <div class="filters">
+    <label>Asset <select id="asset"></select></label>
+    <label>Run <select id="run"><option value="">All runs</option></select></label>
+    <label>Risk method
+      <select id="method">
+        <option value="product">Likelihood × impact</option>
+        <option value="qualitative">Qualitative (NIST 800-30)</option>
+        <option value="iso27005">ISO 27005</option>
+        <option value="octave_allegro">OCTAVE Allegro</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Risk score per recorded event</h2>
+      <div class="sub" id="history-sub">Likelihood × impact, 1–25. Each point is a finding, incident or treatment GRC received.</div>
+      <div class="legend"><span><i style="background:repeating-linear-gradient(90deg,var(--series-1) 0 6px,transparent 6px 9px)"></i>Inherent (dashed)</span><span><i style="background:var(--series-2)"></i>Residual</span></div>
+      <div class="chart" id="chart"><div class="tooltip" id="tip"></div></div>
+    </div>
+    <div class="card">
+      <h2>Risk register</h2>
+      <table><thead><tr><th>Risk</th><th>Asset</th><th>Inherent</th><th>Residual</th><th>Status</th><th>Basis</th></tr></thead><tbody id="register"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Selected asset: risk detail</h2>
+      <div id="detail" class="muted">Select an asset and run.</div>
+    </div>
+    <div class="card">
+      <h2>Treatments and approvals</h2>
+      <table><thead><tr><th>Treatment</th><th>Decision</th><th>Action</th><th>Status</th><th>By</th></tr></thead><tbody id="treatments"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Map a new regulatory document</h2>
+      <div class="sub">Paste clause text (blank lines separate clauses). Synthetic text only.</div>
+      <input id="docsource" placeholder="Document title" style="width:100%;margin:8px 0">
+      <textarea id="doctext" placeholder="Article 1. ..."></textarea>
+      <div style="margin-top:8px"><button id="mapbtn">Map against pre-loaded frameworks</button> <span id="mapstatus" class="muted"></span></div>
+      <div id="mapresult"></div>
+    </div>
+    <div class="card">
+      <h2>Event history (table view)</h2>
+      <table><thead><tr><th>Time (UTC)</th><th>Asset</th><th>Run</th><th>Event</th><th>Inherent</th><th>Residual</th></tr></thead><tbody id="historytable"></tbody></table>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = async (path, body) => {
+  const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.status);
+  return data;
+};
+function el(tag, text, attrs) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+function row(cells) {
+  const tr = document.createElement("tr");
+  for (const cell of cells) {
+    const td = document.createElement("td");
+    if (cell instanceof Node) td.appendChild(cell); else td.textContent = cell ?? "";
+    tr.appendChild(td);
+  }
+  return tr;
+}
+const STATUS = {
+  open: ["critical", "Open"], contained: ["serious", "Contained, not fixed"], treated: ["good", "Treated"],
+  accepted: ["warning", "Accepted"], transferred: ["warning", "Transferred"], avoided: ["good", "Avoided"],
+  proposed: ["warning", "Awaiting approval"], approved: ["serious", "Approved"], applied: ["good", "Applied"],
+  failed: ["critical", "Failed"], rolled_back: ["serious", "Rolled back"],
+};
+function badge(status) {
+  const [tone, label] = STATUS[status] || ["serious", status];
+  const span = el("span", null, { class: "badge" });
+  span.appendChild(el("span", null, { class: "dot", style: `background:var(--${tone})` }));
+  span.appendChild(document.createTextNode(label));
+  return span;
+}
+function fill(tbody, rows, empty) {
+  tbody.replaceChildren(...(rows.length ? rows : [row([empty])]));
+}
+const state = { asset: "", run: "", method: "product", assets: [] };
+
+async function loadAssets() {
+  const assets = await api("/api/v1/assets/profile");
+  state.assets = assets;
+  const select = $("asset");
+  if (!select.options.length) {
+    for (const a of assets) select.appendChild(el("option", `${a.asset_id} (${a.criticality_tier})`, { value: a.asset_id }));
+    state.asset = assets[0]?.asset_id || "";
+  }
+}
+
+function drawChart(points) {
+  const box = $("chart");
+  box.querySelector("svg")?.remove();
+  const W = Math.max(360, box.clientWidth || 480), H = 230, m = { l: 34, r: 70, t: 12, b: 28 };
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Inherent and residual risk score after each recorded event");
+  const mk = (tag, attrs, text) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; svg.appendChild(n); return n; };
+  const maxY = 25;
+  const x = (i) => m.l + (points.length < 2 ? (W - m.l - m.r) / 2 : i * (W - m.l - m.r) / (points.length - 1));
+  const y = (v) => m.t + (1 - v / maxY) * (H - m.t - m.b);
+  for (const v of [0, 5, 10, 15, 20, 25]) {
+    mk("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 });
+    mk("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", fill: "var(--text-secondary)", "font-size": 11 }, v);
+  }
+  if (!points.length) {
+    mk("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: "var(--text-secondary)", "font-size": 12 }, "No events yet for this selection");
+    box.appendChild(svg); return;
+  }
+  mk("text", { x: m.l, y: H - 8, fill: "var(--text-secondary)", "font-size": 11 }, "first event");
+  mk("text", { x: W - m.r, y: H - 8, "text-anchor": "end", fill: "var(--text-secondary)", "font-size": 11 }, "latest");
+  for (const [key, color] of [["residual", "var(--series-2)"], ["inherent", "var(--series-1)"]]) {
+    const d = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p[key])}`).join("");
+    mk("path", { d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", ...(key === "inherent" ? { "stroke-dasharray": "6 4" } : {}) });
+    points.forEach((p, i) => mk("circle", { cx: x(i), cy: y(p[key]), r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }));
+    const last = points[points.length - 1];
+    mk("text", { x: x(points.length - 1) + 8, y: y(last[key]) + (key === "inherent" ? -4 : 12), fill: "var(--text-primary)", "font-size": 12 }, `${key === "inherent" ? "Inherent" : "Residual"} ${last[key]}`);
+  }
+  const hair = mk("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" });
+  const hit = mk("rect", { x: m.l - 10, y: 0, width: W - m.l - m.r + 20, height: H, fill: "transparent", tabindex: 0 });
+  const tip = $("tip");
+  const show = (i) => {
+    const p = points[i];
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
+    tip.replaceChildren();
+    for (const [key, color, label] of [["inherent", "var(--series-1)", "Inherent"], ["residual", "var(--series-2)", "Residual"]]) {
+      const line = el("div");
+      line.appendChild(el("span", null, { style: `display:inline-block;width:12px;height:2px;background:${color};vertical-align:middle;margin-right:6px` }));
+      line.appendChild(el("b", p[key])); line.appendChild(document.createTextNode(" " + label));
+      tip.appendChild(line);
+    }
+    tip.appendChild(el("div", `${p.trigger} · ${p.asset_id} · ${p.exercise_run_id}`, { class: "muted" }));
+    tip.appendChild(el("div", p.recorded_at.replace("T", " ").slice(0, 19), { class: "muted" }));
+    tip.style.display = "block";
+    tip.style.left = Math.min(x(i) + 12, W - 190) + "px"; tip.style.top = "10px";
+  };
+  const nearest = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    let best = 0, dist = Infinity;
+    points.forEach((_, i) => { const d = Math.abs(x(i) - (clientX - r.left)); if (d < dist) { dist = d; best = i; } });
+    return best;
+  };
+  let focused = points.length - 1;
+  hit.addEventListener("pointermove", (e) => show(nearest(e.clientX)));
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
+  hit.addEventListener("focus", () => show(focused));
+  hit.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") focused = Math.max(0, focused - 1);
+    else if (e.key === "ArrowRight") focused = Math.min(points.length - 1, focused + 1);
+    else return;
+    show(focused);
+  });
+  hit.addEventListener("blur", () => { tip.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
+  box.appendChild(svg);
+}
+
+async function refresh() {
+  document.querySelector(".grid").classList.add("stale");
+  try {
+    await loadAssets();
+    const [register, history] = await Promise.all([api("/api/v1/risk-register"), api("/api/v1/risk-history")]);
+    const runs = [...new Set(history.map((h) => h.exercise_run_id))].sort();
+    const runSelect = $("run");
+    for (const r of runs) if (![...runSelect.options].some((o) => o.value === r)) runSelect.appendChild(el("option", r, { value: r }));
+    if (!state.run && runs.length) { state.run = runs[runs.length - 1]; runSelect.value = state.run; }
+
+    const risks = register.risks;
+    const open = risks.filter((r) => r.status === "open" || r.status === "contained");
+    const tiles = [
+      [risks.length, "risks in register"],
+      [open.length, "open or only contained"],
+      [risks.length ? Math.max(...risks.map((r) => r.residual_score)) : "–", "highest residual (1–25)"],
+      [risks.filter((r) => r.notification_review).length, "need breach-notice review"],
+    ];
+    $("tiles").replaceChildren(...tiles.map(([v, l]) => { const t = el("div", null, { class: "tile" }); t.appendChild(el("div", v, { class: "v" })); t.appendChild(el("div", l, { class: "l" })); return t; }));
+
+    fill($("register"), risks.map((r) => row([el("span", r.risk_id, { class: "mono" }), r.asset_id, r.inherent_score, r.residual_score, badge(r.status), r.likelihood_basis])), "No verified findings yet.");
+
+    const points = history.filter((h) => h.asset_id === state.asset && (!state.run || h.exercise_run_id === state.run));
+    drawChart(points);
+    fill($("historytable"), history.slice().reverse().map((h) => row([h.recorded_at.replace("T", " ").slice(0, 19), h.asset_id, h.exercise_run_id, h.trigger, h.inherent, h.residual])), "No events yet.");
+
+    if (state.run) {
+      const treatments = await api(`/api/v1/treatments?exercise_run_id=${encodeURIComponent(state.run)}`);
+      fill($("treatments"), treatments.map((t) => row([el("span", t.treatment_id, { class: "mono" }), t.current.decision || "–", t.current.action, badge(t.current.status), t.current.approved_by || ""])), "No treatments for this run.");
+      const detail = await api(`/api/v1/risk?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}&method=${state.method}`);
+      const box = el("div");
+      box.appendChild(el("div", detail.method, { class: "sub" }));
+      if (!detail.findings.length) box.appendChild(el("p", `Baseline score ${detail.baseline_score}. No verified findings for this asset in ${state.run}.`, { class: "muted" }));
+      for (const f of detail.findings) {
+        box.appendChild(el("p", `${f.finding_id}: ${f.inherent.score} (${f.inherent.level}) → ${f.residual.score} (${f.residual.level}) · ${f.likelihood_basis}${f.verified_containment ? " · verified containment" : ""}`));
+        if (f.compliance_drift.controls.length) box.appendChild(el("p", "Controls in question: " + f.compliance_drift.controls.map((c) => c.control_id).join(", "), { class: "muted" }));
+        if (f.compliance_drift.notification_review.length) box.appendChild(el("p", "Breach-notice review: " + f.compliance_drift.notification_review.map((c) => c.control_id).join(", ")));
+      }
+      for (const i of detail.incidents) box.appendChild(el("p", `${i.incident_id}: MTTD ${i.mttd_sec ?? "?"}s · MTTC ${i.mttc_sec ?? "?"}s · MTTR ${i.mttr_sec ?? "?"}s · ${i.residual_status ?? "status unknown"}`, { class: "muted" }));
+      $("detail").replaceChildren(box);
+    }
+  } catch (error) {
+    $("engine").textContent = "Could not reach the GRC API: " + error.message;
+  } finally {
+    document.querySelector(".grid").classList.remove("stale");
+  }
+}
+
+$("asset").addEventListener("change", (e) => { state.asset = e.target.value; refresh(); });
+$("run").addEventListener("change", (e) => { state.run = e.target.value; refresh(); });
+$("method").addEventListener("change", (e) => { state.method = e.target.value; refresh(); });
+$("mapbtn").addEventListener("click", async () => {
+  $("mapstatus").textContent = "Mapping…";
+  try {
+    const report = await api("/api/v1/compliance/map", { source: $("docsource").value || "Uploaded document", text: $("doctext").value });
+    $("mapstatus").textContent = `${report.report_id} · ${report.engine.mode} engine · needs human review`;
+    const out = el("div");
+    const s = report.summary;
+    out.appendChild(el("p", `${s.clauses} clauses: ${s.mapped || 0} mapped, ${s.partially_mapped || 0} partial, ${s.gap || 0} gaps; ${s.conflicts} conflicts, ${s.tensions} tensions.`));
+    const table = el("table"); const head = el("tr");
+    for (const h of ["Clause", "Status", "Proposed mappings"]) head.appendChild(el("th", h));
+    table.appendChild(head);
+    for (const r of report.requirements) table.appendChild(row([r.clause.text.slice(0, 90), r.status, r.mappings.map((m) => `${m.control_id} (${m.relationship})`).join(", ") || "none: new control needed"]));
+    out.appendChild(table);
+    for (const c of report.conflicts.filter((c) => c.kind !== "harmonize")) {
+      const who = [c.first, ...c.with].map((x) => x.control_id || `${x.source} ${x.clause_id}`).join(" ↔ ");
+      out.appendChild(el("p", `${c.kind.toUpperCase()}: ${who}. ${c.explanation}`));
+    }
+    $("mapresult").replaceChildren(out);
+  } catch (error) {
+    $("mapstatus").textContent = "Error: " + error.message;
+  }
+});
+
+api("/api/v1/engine").then((e) => {
+  $("engine").textContent = `Mapping engine: ${e.llm.mode}${e.llm.model ? " (" + e.llm.model + ")" : ""} · ${e.frameworks.length} frameworks pre-loaded · refreshes every 3 seconds.`;
+}).catch(() => {});
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

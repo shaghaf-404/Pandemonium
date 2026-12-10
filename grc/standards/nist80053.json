@@ -1,0 +1,211 @@
+{
+ "framework_id": "NIST80053",
+ "name": "NIST SP 800-53 Rev. 5",
+ "aliases": [
+  "NIST SP 800-53",
+  "NIST 800-53",
+  "NIST SP 800",
+  "NIST",
+  "NIST80053"
+ ],
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it.",
+ "controls": [
+  {
+   "control_id": "NIST80053:AC-2",
+   "ref": "AC-2",
+   "title": "Account management",
+   "summary": "Define, create, review and remove system accounts.",
+   "concepts": [
+    "access_control"
+   ]
+  },
+  {
+   "control_id": "NIST80053:AC-6",
+   "ref": "AC-6",
+   "title": "Least privilege",
+   "summary": "Allow only the access users and processes need for their tasks.",
+   "concepts": [
+    "privileged_access",
+    "access_control"
+   ]
+  },
+  {
+   "control_id": "NIST80053:AU-2",
+   "ref": "AU-2",
+   "title": "Event logging",
+   "summary": "Identify the event types the system logs.",
+   "concepts": [
+    "logging"
+   ]
+  },
+  {
+   "control_id": "NIST80053:AU-6",
+   "ref": "AU-6",
+   "title": "Audit record review, analysis and reporting",
+   "summary": "Review and analyse audit records for unusual activity and report findings.",
+   "concepts": [
+    "monitoring",
+    "logging"
+   ]
+  },
+  {
+   "control_id": "NIST80053:AU-11",
+   "ref": "AU-11",
+   "title": "Audit record retention",
+   "summary": "Retain audit records for an organization-defined period that supports investigations and record retention requirements.",
+   "concepts": [
+    "retention",
+    "logging"
+   ]
+  },
+  {
+   "control_id": "NIST80053:CA-8",
+   "ref": "CA-8",
+   "title": "Penetration testing",
+   "summary": "Conduct penetration testing at a defined frequency on defined systems.",
+   "concepts": [
+    "security_testing"
+   ]
+  },
+  {
+   "control_id": "NIST80053:CP-2",
+   "ref": "CP-2",
+   "title": "Contingency plan",
+   "summary": "Develop a contingency plan with recovery objectives, roles and restoration priorities.",
+   "concepts": [
+    "continuity"
+   ]
+  },
+  {
+   "control_id": "NIST80053:CP-9",
+   "ref": "CP-9",
+   "title": "System backup",
+   "summary": "Back up user and system information and protect backups.",
+   "concepts": [
+    "backup",
+    "continuity"
+   ]
+  },
+  {
+   "control_id": "NIST80053:CP-10",
+   "ref": "CP-10",
+   "title": "System recovery and reconstitution",
+   "summary": "Recover and reconstitute the system to a known state after disruption.",
+   "concepts": [
+    "continuity"
+   ]
+  },
+  {
+   "control_id": "NIST80053:IA-2",
+   "ref": "IA-2",
+   "title": "Identification and authentication",
+   "summary": "Uniquely identify and authenticate organizational users, with MFA where required.",
+   "concepts": [
+    "authentication"
+   ]
+  },
+  {
+   "control_id": "NIST80053:IR-4",
+   "ref": "IR-4",
+   "title": "Incident handling",
+   "summary": "Handle incidents through preparation, detection and analysis, containment, eradication and recovery.",
+   "concepts": [
+    "incident_response"
+   ]
+  },
+  {
+   "control_id": "NIST80053:IR-6",
+   "ref": "IR-6",
+   "title": "Incident reporting",
+   "summary": "Report incidents to designated authorities within an organization-defined time.",
+   "concepts": [
+    "breach_notification",
+    "incident_response"
+   ]
+  },
+  {
+   "control_id": "NIST80053:IR-8",
+   "ref": "IR-8",
+   "title": "Incident response plan",
+   "summary": "Develop and maintain an incident response plan.",
+   "concepts": [
+    "incident_response",
+    "lessons_learned"
+   ]
+  },
+  {
+   "control_id": "NIST80053:PM-9",
+   "ref": "PM-9",
+   "title": "Risk management strategy",
+   "summary": "Define an organization-wide risk management strategy, including risk tolerance.",
+   "concepts": [
+    "risk_treatment",
+    "governance"
+   ]
+  },
+  {
+   "control_id": "NIST80053:RA-3",
+   "ref": "RA-3",
+   "title": "Risk assessment",
+   "summary": "Assess risk, including likelihood and impact, and update the assessment.",
+   "concepts": [
+    "risk_assessment"
+   ]
+  },
+  {
+   "control_id": "NIST80053:RA-5",
+   "ref": "RA-5",
+   "title": "Vulnerability monitoring and scanning",
+   "summary": "Scan for vulnerabilities and remediate them within defined response times.",
+   "concepts": [
+    "vulnerability_management"
+   ]
+  },
+  {
+   "control_id": "NIST80053:SA-11",
+   "ref": "SA-11",
+   "title": "Developer testing and evaluation",
+   "summary": "Require developers to test and evaluate security of the system.",
+   "concepts": [
+    "security_testing",
+    "secure_development"
+   ]
+  },
+  {
+   "control_id": "NIST80053:SC-7",
+   "ref": "SC-7",
+   "title": "Boundary protection",
+   "summary": "Monitor and control communications at external and key internal boundaries.",
+   "concepts": [
+    "network_security"
+   ]
+  },
+  {
+   "control_id": "NIST80053:SC-8",
+   "ref": "SC-8",
+   "title": "Transmission confidentiality and integrity",
+   "summary": "Protect transmitted information.",
+   "concepts": [
+    "cryptography"
+   ]
+  },
+  {
+   "control_id": "NIST80053:SI-4",
+   "ref": "SI-4",
+   "title": "System monitoring",
+   "summary": "Monitor the system to detect attacks and indicators of potential attacks.",
+   "concepts": [
+    "monitoring"
+   ]
+  },
+  {
+   "control_id": "NIST80053:SR-3",
+   "ref": "SR-3",
+   "title": "Supply chain controls and processes",
+   "summary": "Establish processes to manage supply chain risks.",
+   "concepts": [
+    "supplier"
+   ]
+  }
+ ]
+}

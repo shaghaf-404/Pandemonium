@@ -1,0 +1,242 @@
+{
+ "framework_id": "ISO27001",
+ "name": "ISO/IEC 27001:2022",
+ "aliases": [
+  "ISO/IEC 27001",
+  "ISO 27001",
+  "ISO27001:2022",
+  "ISO27001"
+ ],
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it.",
+ "controls": [
+  {
+   "control_id": "ISO27001:6.1.2",
+   "ref": "6.1.2",
+   "title": "Information security risk assessment",
+   "summary": "Define and apply a repeatable risk assessment process with acceptance criteria and named risk owners.",
+   "concepts": [
+    "risk_assessment"
+   ]
+  },
+  {
+   "control_id": "ISO27001:6.1.3",
+   "ref": "6.1.3",
+   "title": "Information security risk treatment",
+   "summary": "Select treatment options, compare controls with Annex A, produce a Statement of Applicability and get risk-owner approval of residual risk.",
+   "concepts": [
+    "risk_treatment"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.1",
+   "ref": "A.5.1",
+   "title": "Policies for information security",
+   "summary": "Approve, publish and periodically review an information security policy and topic-specific policies.",
+   "concepts": [
+    "governance"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.9",
+   "ref": "A.5.9",
+   "title": "Inventory of information and other associated assets",
+   "summary": "Maintain an inventory of assets with owners.",
+   "concepts": [
+    "asset_management"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.15",
+   "ref": "A.5.15",
+   "title": "Access control",
+   "summary": "Set rules for physical and logical access based on business and security requirements.",
+   "concepts": [
+    "access_control"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.19",
+   "ref": "A.5.19",
+   "title": "Information security in supplier relationships",
+   "summary": "Manage security risks from suppliers' products and services.",
+   "concepts": [
+    "supplier"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.24",
+   "ref": "A.5.24",
+   "title": "Incident management planning and preparation",
+   "summary": "Define incident management roles, responsibilities and procedures.",
+   "concepts": [
+    "incident_response"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.26",
+   "ref": "A.5.26",
+   "title": "Response to information security incidents",
+   "summary": "Respond to incidents according to documented procedures.",
+   "concepts": [
+    "incident_response"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.27",
+   "ref": "A.5.27",
+   "title": "Learning from information security incidents",
+   "summary": "Use knowledge from incidents to strengthen controls.",
+   "concepts": [
+    "lessons_learned"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.28",
+   "ref": "A.5.28",
+   "title": "Collection of evidence",
+   "summary": "Identify, collect and preserve evidence about security events.",
+   "concepts": [
+    "evidence"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.30",
+   "ref": "A.5.30",
+   "title": "ICT readiness for business continuity",
+   "summary": "Plan, implement and test ICT readiness against continuity objectives.",
+   "concepts": [
+    "continuity"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.31",
+   "ref": "A.5.31",
+   "title": "Legal, statutory, regulatory and contractual requirements",
+   "summary": "Identify and meet legal, regulatory and contractual security requirements.",
+   "concepts": [
+    "legal_compliance"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.33",
+   "ref": "A.5.33",
+   "title": "Protection of records",
+   "summary": "Protect records from loss, destruction, falsification and unauthorized access or release.",
+   "concepts": [
+    "retention",
+    "evidence"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.5.34",
+   "ref": "A.5.34",
+   "title": "Privacy and protection of PII",
+   "summary": "Identify and meet requirements for preserving privacy and protecting personal data.",
+   "concepts": [
+    "personal_data"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.2",
+   "ref": "A.8.2",
+   "title": "Privileged access rights",
+   "summary": "Restrict and manage the allocation and use of privileged access rights.",
+   "concepts": [
+    "privileged_access",
+    "access_control"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.5",
+   "ref": "A.8.5",
+   "title": "Secure authentication",
+   "summary": "Implement secure authentication technologies and procedures.",
+   "concepts": [
+    "authentication"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.8",
+   "ref": "A.8.8",
+   "title": "Management of technical vulnerabilities",
+   "summary": "Obtain vulnerability information, evaluate exposure and take timely measures.",
+   "concepts": [
+    "vulnerability_management"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.10",
+   "ref": "A.8.10",
+   "title": "Information deletion",
+   "summary": "Delete information in systems and devices when it is no longer required.",
+   "concepts": [
+    "deletion",
+    "retention"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.13",
+   "ref": "A.8.13",
+   "title": "Information backup",
+   "summary": "Maintain and regularly test backup copies according to an agreed backup policy.",
+   "concepts": [
+    "backup",
+    "continuity"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.15",
+   "ref": "A.8.15",
+   "title": "Logging",
+   "summary": "Produce, store, protect and analyse logs that record activities, exceptions and events.",
+   "concepts": [
+    "logging"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.16",
+   "ref": "A.8.16",
+   "title": "Monitoring activities",
+   "summary": "Monitor networks, systems and applications for anomalous behaviour and evaluate potential incidents.",
+   "concepts": [
+    "monitoring"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.20",
+   "ref": "A.8.20",
+   "title": "Networks security",
+   "summary": "Secure, manage and control networks and network devices.",
+   "concepts": [
+    "network_security"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.24",
+   "ref": "A.8.24",
+   "title": "Use of cryptography",
+   "summary": "Define and implement rules for effective use of cryptography, including key management.",
+   "concepts": [
+    "cryptography"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.28",
+   "ref": "A.8.28",
+   "title": "Secure coding",
+   "summary": "Apply secure coding principles to software development.",
+   "concepts": [
+    "secure_development"
+   ]
+  },
+  {
+   "control_id": "ISO27001:A.8.29",
+   "ref": "A.8.29",
+   "title": "Security testing in development and acceptance",
+   "summary": "Define and implement security testing in the development life cycle.",
+   "concepts": [
+    "security_testing"
+   ]
+  }
+ ]
+}

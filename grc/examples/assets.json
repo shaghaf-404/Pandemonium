@@ -7,7 +7,62 @@
     "wrt_minutes": 15,
     "mtd_minutes": 60,
     "rpo_minutes": 10,
-    "applicable_standards": ["ISO/IEC 27001", "Egypt PDPL"],
-    "owner": "Synthetic Web Service Owner"
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "Egypt PDPL",
+      "GDPR",
+      "PCI-DSS"
+    ],
+    "owner": "Synthetic Web Service Owner",
+    "data_classes": [
+      "pii",
+      "credentials"
+    ],
+    "zone": "dmz"
+  },
+  {
+    "asset_id": "DB-01",
+    "ip_or_url": "10.10.20.11",
+    "zone": "servers",
+    "criticality_tier": "critical",
+    "data_classes": [
+      "pii",
+      "account_data"
+    ],
+    "rto_minutes": 20,
+    "wrt_minutes": 10,
+    "mtd_minutes": 45,
+    "rpo_minutes": 5,
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "PCI-DSS",
+      "Egypt PDPL"
+    ],
+    "owner": "Synthetic Data Platform Owner",
+    "impact_areas": {
+      "reputation": "high",
+      "financial": "high",
+      "productivity": "high",
+      "safety_health": "low",
+      "fines_legal": "high"
+    }
+  },
+  {
+    "asset_id": "DC-01",
+    "ip_or_url": "10.10.20.5",
+    "zone": "servers",
+    "criticality_tier": "critical",
+    "data_classes": [
+      "credentials"
+    ],
+    "rto_minutes": 30,
+    "wrt_minutes": 20,
+    "mtd_minutes": 60,
+    "rpo_minutes": 15,
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "NIST SP 800-53"
+    ],
+    "owner": "Synthetic Identity Owner"
   }
 ]

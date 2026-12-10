@@ -25,7 +25,9 @@ def example(name):
     return json.loads((EXAMPLES / name).read_text())
 
 
-class GrcApiTest(unittest.TestCase):
+class GrcFixture(unittest.TestCase):
+    """Starts the API on a free loopback port with a temporary database."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.database = Path(self.tmp.name) / "grc.sqlite3"
@@ -56,6 +58,9 @@ class GrcApiTest(unittest.TestCase):
 
     def risk(self):
         return self.call("/api/v1/risk?asset_id=WEB-01&exercise_run_id=run-0042")[1]
+
+
+class GrcApiTest(GrcFixture):
 
     # Assets -----------------------------------------------------------------
 
@@ -100,11 +105,12 @@ class GrcApiTest(unittest.TestCase):
     # Incidents and risk -----------------------------------------------------
 
     def test_risk_drops_after_verified_containment(self):
+        # The example finding is a verified two-step chain: likelihood 5, impact 4.
         self.call("/api/v1/findings", example("finding.json"))
-        self.assertEqual(self.risk()["findings"][0]["residual_score"], 16)
+        self.assertEqual(self.risk()["findings"][0]["residual_score"], 20)
         self.call("/api/v1/incidents", example("incident.json"))
         report = self.risk()
-        self.assertEqual(report["findings"][0]["inherent_score"], 16)
+        self.assertEqual(report["findings"][0]["inherent_score"], 20)
         self.assertEqual(report["findings"][0]["residual_score"], 8)
         metrics = report["incidents"][0]
         self.assertEqual((metrics["mttd_sec"], metrics["mttc_sec"], metrics["mttr_sec"]), (30, 90, 240))
