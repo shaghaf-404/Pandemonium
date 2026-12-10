@@ -1,16 +1,45 @@
 {
   "asset_id": "WEB-01",
   "slas": [
-    {"clause_ref": "Synthetic vendor SLA §4.2", "recovery_minutes": 45},
-    {"clause_ref": "Synthetic vendor SLA §4.3", "recovery_minutes": 25, "data_loss_minutes": 8}
+    {
+      "clause_ref": "Synthetic vendor SLA \u00a74.2",
+      "recovery_minutes": 45
+    },
+    {
+      "clause_ref": "Synthetic vendor SLA \u00a74.3",
+      "recovery_minutes": 25,
+      "data_loss_minutes": 8
+    },
+    {
+      "clause_ref": "Synthetic hosting SLA \u00a72",
+      "text": "The provider will use commercially reasonable efforts to restore service as soon as possible."
+    },
+    {
+      "clause_ref": "Synthetic hosting SLA \u00a73",
+      "recovery_minutes": 20,
+      "data_loss_minutes": 5,
+      "text": "Service is restored within 20 minutes, measured per calendar month; each miss earns a 10% service credit."
+    }
   ],
   "notifications": [
     {
       "authority": "Synthetic exercise authority",
-      "rule_ref": "Synthetic incident response plan §3",
+      "rule_ref": "Synthetic incident response plan \u00a73",
       "owner": "CSIRT lead",
       "awareness_at": "2026-12-05T10:00:00Z",
       "window_hours": 24
+    },
+    {
+      "regime": "PDPL",
+      "owner": "Data protection officer",
+      "awareness_at": "2026-12-10T08:00:00Z"
+    },
+    {
+      "regime": "GDPR",
+      "owner": "Data protection officer",
+      "awareness_at": "2026-12-10T08:00:00Z"
     }
-  ]
+  ],
+  "severity": "high",
+  "declared_at": "2026-12-10T08:05:00Z"
 }

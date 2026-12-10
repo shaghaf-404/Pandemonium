@@ -1,0 +1,122 @@
+{
+ "framework_id": "ISO42001",
+ "name": "ISO/IEC 42001:2023",
+ "aliases": [
+  "ISO/IEC 42001",
+  "ISO 42001",
+  "ISO42001"
+ ],
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it.",
+ "controls": [
+  {
+   "control_id": "ISO42001:6.1.2",
+   "ref": "6.1.2",
+   "title": "AI risk assessment",
+   "summary": "Assess risks of AI systems against defined criteria, including risks to individuals and society.",
+   "concepts": [
+    "risk_assessment",
+    "ai_governance"
+   ]
+  },
+  {
+   "control_id": "ISO42001:6.1.3",
+   "ref": "6.1.3",
+   "title": "AI risk treatment",
+   "summary": "Select AI risk treatments and record them with justification.",
+   "concepts": [
+    "risk_treatment",
+    "ai_governance"
+   ]
+  },
+  {
+   "control_id": "ISO42001:6.1.4",
+   "ref": "6.1.4",
+   "title": "AI system impact assessment",
+   "summary": "Assess potential consequences of AI systems for individuals, groups and society.",
+   "concepts": [
+    "ai_governance",
+    "personal_data"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.2",
+   "ref": "A.2",
+   "title": "Policies related to AI",
+   "summary": "Document an AI policy aligned with other organizational policies.",
+   "concepts": [
+    "governance",
+    "ai_governance"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.3",
+   "ref": "A.3",
+   "title": "Internal organization",
+   "summary": "Assign roles and responsibilities for AI and a way to report concerns.",
+   "concepts": [
+    "governance",
+    "ai_governance"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.5",
+   "ref": "A.5",
+   "title": "Assessing impacts of AI systems",
+   "summary": "Run and document impact assessments throughout the AI system life cycle.",
+   "concepts": [
+    "ai_governance"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.6",
+   "ref": "A.6",
+   "title": "AI system life cycle",
+   "summary": "Define requirements, design, verification, validation, deployment, monitoring and logging for AI systems.",
+   "concepts": [
+    "ai_governance",
+    "security_testing",
+    "logging"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.7",
+   "ref": "A.7",
+   "title": "Data for AI systems",
+   "summary": "Govern data acquisition, quality, provenance and preparation for AI systems.",
+   "concepts": [
+    "ai_governance",
+    "personal_data"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.8",
+   "ref": "A.8",
+   "title": "Information for interested parties",
+   "summary": "Give users and affected parties appropriate information about the AI system, including incidents.",
+   "concepts": [
+    "ai_governance",
+    "breach_notification"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.9",
+   "ref": "A.9",
+   "title": "Use of AI systems",
+   "summary": "Use AI systems within their intended purpose, with defined human oversight.",
+   "concepts": [
+    "ai_governance",
+    "access_control"
+   ]
+  },
+  {
+   "control_id": "ISO42001:A.10",
+   "ref": "A.10",
+   "title": "Third-party and customer relationships",
+   "summary": "Allocate AI responsibilities across suppliers, partners and customers.",
+   "concepts": [
+    "ai_governance",
+    "supplier"
+   ]
+  }
+ ]
+}

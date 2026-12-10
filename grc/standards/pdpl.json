@@ -1,0 +1,119 @@
+{
+ "framework_id": "PDPL",
+ "name": "Egypt Personal Data Protection Law No. 151 of 2020",
+ "aliases": [
+  "Egypt PDPL",
+  "PDPL",
+  "Law 151/2020"
+ ],
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it. PDPL article numbers follow the 2020 law; check them and the timelines against the official Arabic text and the Executive Regulations (Ministerial Decision 816/2025).",
+ "controls": [
+  {
+   "control_id": "PDPL:Art.2",
+   "ref": "Art.2",
+   "title": "Consent and data subject rights",
+   "summary": "Collect and process personal data only with the data subject's explicit consent or as the law permits; data subjects can know, correct, withdraw consent and request erasure.",
+   "concepts": [
+    "personal_data",
+    "legal_compliance",
+    "deletion"
+   ],
+   "obligations": [
+    {
+     "type": "erase_on_request",
+     "scope": [
+      "personal_data"
+     ]
+    }
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.3",
+   "ref": "Art.3",
+   "title": "Conditions for collection and processing",
+   "summary": "Collect for specific, legitimate purposes, keep data accurate and keep it no longer than needed for the purpose.",
+   "concepts": [
+    "personal_data",
+    "retention"
+   ],
+   "obligations": [
+    {
+     "type": "minimize_retention",
+     "scope": [
+      "personal_data"
+     ]
+    }
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.4",
+   "ref": "Art.4",
+   "title": "Controller obligations",
+   "summary": "Controllers apply technical and organisational protection and erase data once the purpose ends.",
+   "concepts": [
+    "personal_data",
+    "deletion",
+    "cryptography"
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.7",
+   "ref": "Art.7",
+   "title": "Breach notification",
+   "summary": "Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach; the Executive Regulations add notice to affected individuals within three working days.",
+   "concepts": [
+    "breach_notification",
+    "incident_response",
+    "personal_data"
+   ],
+   "obligations": [
+    {
+     "type": "notify_within_hours",
+     "hours": 72,
+     "audience": "PDPC",
+     "scope": [
+      "personal_data"
+     ]
+    }
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.8",
+   "ref": "Art.8",
+   "title": "Data protection officer",
+   "summary": "Controllers and processors designate a data protection officer.",
+   "concepts": [
+    "governance",
+    "personal_data"
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.12",
+   "ref": "Art.12",
+   "title": "Sensitive personal data",
+   "summary": "Process sensitive personal data only with explicit written consent and a licence, except where the law allows.",
+   "concepts": [
+    "personal_data",
+    "legal_compliance"
+   ]
+  },
+  {
+   "control_id": "PDPL:Art.14",
+   "ref": "Art.14",
+   "title": "Cross-border transfer",
+   "summary": "Transfer personal data abroad only with a licence from the Centre and to a country with an equivalent level of protection.",
+   "concepts": [
+    "data_transfer",
+    "personal_data"
+   ],
+   "obligations": [
+    {
+     "type": "transfer_restricted",
+     "scope": [
+      "personal_data"
+     ]
+    }
+   ]
+  }
+ ]
+}

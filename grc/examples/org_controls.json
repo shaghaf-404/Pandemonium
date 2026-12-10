@@ -1,0 +1,101 @@
+{
+  "frameworks": [
+    "ISO27001",
+    "PCIDSS",
+    "GDPR",
+    "PDPL"
+  ],
+  "org_controls": [
+    {
+      "control_id": "LOG-01",
+      "description": "Central SIEM collects audit logs from all servers and keeps them for 90 days.",
+      "policy_ref": "POL-LOG/2",
+      "evidence_ref": "LAB-RETENTION-TEST-42",
+      "risk_ref": "RISK-AUDIT-COVERAGE",
+      "implements": [
+        {
+          "control_id": "ISO27001:A.8.15",
+          "coverage": "full"
+        },
+        {
+          "control_id": "PCIDSS:10.2.1",
+          "coverage": "full"
+        },
+        {
+          "control_id": "PCIDSS:10.5.1",
+          "coverage": "partial",
+          "note": "90 days retained; PCI needs 12 months"
+        },
+        {
+          "control_id": "ISO27001:A.8.16",
+          "coverage": "full"
+        }
+      ]
+    },
+    {
+      "control_id": "IAM-02",
+      "description": "MFA for VPN and admin consoles; quarterly privileged access review.",
+      "policy_ref": "POL-IAM/1",
+      "evidence_ref": "LAB-MFA-AUDIT-7",
+      "risk_ref": "RISK-ACCOUNT-TAKEOVER",
+      "implements": [
+        {
+          "control_id": "ISO27001:A.8.5",
+          "coverage": "full"
+        },
+        {
+          "control_id": "ISO27001:A.8.2",
+          "coverage": "full"
+        },
+        {
+          "control_id": "PCIDSS:8.4.2",
+          "coverage": "partial",
+          "note": "Not yet on all CDE access paths"
+        }
+      ]
+    },
+    {
+      "control_id": "IR-01",
+      "description": "Incident response plan with PDPC and supervisory-authority notice templates.",
+      "policy_ref": "POL-IR/1",
+      "evidence_ref": "LAB-TABLETOP-3",
+      "risk_ref": "RISK-LATE-NOTICE",
+      "implements": [
+        {
+          "control_id": "ISO27001:A.5.24",
+          "coverage": "full"
+        },
+        {
+          "control_id": "ISO27001:A.5.26",
+          "coverage": "full"
+        },
+        {
+          "control_id": "PDPL:Art.7",
+          "coverage": "full"
+        },
+        {
+          "control_id": "GDPR:Art.33",
+          "coverage": "partial",
+          "note": "Lead authority not yet identified"
+        }
+      ]
+    },
+    {
+      "control_id": "BCK-01",
+      "description": "Nightly encrypted backups with a quarterly restore test.",
+      "policy_ref": "POL-BC/1",
+      "evidence_ref": "LAB-RESTORE-11",
+      "risk_ref": "RISK-DATA-LOSS",
+      "implements": [
+        {
+          "control_id": "ISO27001:A.8.13",
+          "coverage": "full"
+        },
+        {
+          "control_id": "ISO27001:A.5.30",
+          "coverage": "partial"
+        }
+      ]
+    }
+  ]
+}
