@@ -36,12 +36,14 @@ def banded(score, bands):
 def product_method(profile, likelihood, options):
     score = IMPACTS[profile["criticality_tier"]] * likelihood
     return {"score": score, "scale_max": 25,
-            "level": banded(score, ((4, "low"), (9, "medium"), (16, "high"), (25, "very_high")))}
+            "level": banded(score, ((4, "low"), (9, "medium"), (16, "high"), (25, "very_high"))),
+            "parameters": {"impact": IMPACTS[profile["criticality_tier"]], "likelihood": likelihood}}
 
 
 def qualitative_method(profile, likelihood, options):
     score = QUALITATIVE_MATRIX[IMPACTS[profile["criticality_tier"]] - 1][likelihood - 1]
-    return {"score": score, "scale_max": 5, "level": QUALITATIVE_LEVELS[score - 1]}
+    return {"score": score, "scale_max": 5, "level": QUALITATIVE_LEVELS[score - 1],
+            "parameters": {"impact": IMPACTS[profile["criticality_tier"]], "likelihood": likelihood}}
 
 
 def iso27005_method(profile, likelihood, options):
@@ -76,12 +78,82 @@ def octave_allegro_method(profile, likelihood, options):
             "level": pool, "impact_areas": areas}
 
 
+CRAMM_ASSET_VALUE = {"low": 2, "medium": 5, "high": 8, "critical": 10}
+MEHARI_IMPACT = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+MEHARI_GRID = {  # seriousness by impact (rows) and potentiality (columns 1-4)
+    4: (2, 3, 4, 4), 3: (2, 3, 3, 4), 2: (1, 2, 2, 3), 1: (1, 1, 1, 2),
+}
+EBIOS_SEVERITY = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def potentiality(likelihood):
+    """Map the shared 1-5 likelihood to a 1-4 scale (MEHARI potentiality, EBIOS likelihood)."""
+    return {1: 1, 2: 2, 3: 3, 4: 4, 5: 4}[likelihood]
+
+
+def cramm_method(profile, likelihood, options):
+    """Asset value (1-10) x threat (1-5) x vulnerability (1-3), banded to the CRAMM 1-7 measure scale."""
+    value = CRAMM_ASSET_VALUE[profile["criticality_tier"]]
+    threat = likelihood
+    vulnerability = 3 if likelihood >= 4 else 2 if likelihood == 3 else 1
+    raw = value * threat * vulnerability
+    measure = banded(raw, ((5, 1), (12, 2), (24, 3), (40, 4), (64, 5), (100, 6), (150, 7)))
+    return {"score": measure, "scale_max": 7, "level": f"measure_{measure}",
+            "parameters": {"asset_value": value, "threat": threat, "vulnerability": vulnerability,
+                           "raw_product": raw, "formula": "asset_value x threat x vulnerability -> band 1-7"}}
+
+
+def mehari_method(profile, likelihood, options):
+    """Seriousness from the MEHARI impact x potentiality grid (1-4)."""
+    impact = MEHARI_IMPACT[profile["criticality_tier"]]
+    pot = potentiality(likelihood)
+    seriousness = MEHARI_GRID[impact][pot - 1]
+    return {"score": seriousness, "scale_max": 4,
+            "level": ("acceptable", "tolerable", "unacceptable_plan", "unacceptable_now")[seriousness - 1],
+            "parameters": {"impact": impact, "potentiality": pot, "formula": "MEHARI seriousness grid (adapted)"}}
+
+
+def ebios_method(profile, likelihood, options):
+    """EBIOS RM risk map: severity (G1-G4) x likelihood (V1-V4) with acceptance zones."""
+    severity = EBIOS_SEVERITY[profile["criticality_tier"]]
+    pot = potentiality(likelihood)
+    score = severity * pot
+    zone = "acceptable" if score <= 3 else "tolerable_under_control" if score <= 8 else "unacceptable"
+    return {"score": score, "scale_max": 16, "level": zone,
+            "parameters": {"severity": f"G{severity}", "likelihood": f"V{pot}", "formula": "G x V, zones <=3 / <=8 / >8"}}
+
+
 RISK_METHODS = {
     "product": ("demo likelihood x impact (1-25)", product_method),
     "qualitative": ("qualitative matrix adapted from NIST SP 800-30 (1-5)", qualitative_method),
     "iso27005": ("ISO/IEC 27005-style consequence x likelihood with acceptance criterion", iso27005_method),
     "octave_allegro": ("OCTAVE Allegro relative risk score with mitigation pools (adapted)", octave_allegro_method),
+    "cramm": ("CRAMM-style asset value x threat x vulnerability, measure 1-7 (adapted)", cramm_method),
+    "mehari": ("MEHARI seriousness from impact x potentiality (adapted)", mehari_method),
+    "ebios": ("EBIOS RM severity x likelihood risk map (adapted)", ebios_method),
 }
+
+
+def describe_methods():
+    """Transparent description of every scoring method and its parameter tables."""
+    return {
+        "likelihood_levels": LIKELIHOOD,
+        "methods": {
+            "product": {"name": RISK_METHODS["product"][0], "impact": IMPACTS, "formula": "impact x likelihood"},
+            "qualitative": {"name": RISK_METHODS["qualitative"][0], "impact": IMPACTS, "matrix": QUALITATIVE_MATRIX,
+                            "levels": QUALITATIVE_LEVELS},
+            "iso27005": {"name": RISK_METHODS["iso27005"][0], "consequence": IMPACTS,
+                         "options": {"acceptance_threshold": "integer 1-25, default 6"}},
+            "octave_allegro": {"name": RISK_METHODS["octave_allegro"][0], "impact_values": IMPACT_VALUES,
+                               "default_priorities": OCTAVE_PRIORITIES, "default_impact_areas": DEFAULT_IMPACT_AREAS},
+            "cramm": {"name": RISK_METHODS["cramm"][0], "asset_value": CRAMM_ASSET_VALUE,
+                      "vulnerability": "3 if likelihood >= 4, 2 if 3, else 1"},
+            "mehari": {"name": RISK_METHODS["mehari"][0], "impact": MEHARI_IMPACT, "grid": MEHARI_GRID},
+            "ebios": {"name": RISK_METHODS["ebios"][0], "severity": EBIOS_SEVERITY},
+        },
+        "note": "CRAMM, MEHARI, EBIOS and OCTAVE are simplified adaptations for the lab, not certified implementations.",
+    }
+
 
 # Which control concepts a verified finding puts in question.
 STRIDE_CONCEPTS = {

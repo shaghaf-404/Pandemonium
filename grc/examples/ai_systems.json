@@ -35,7 +35,15 @@
       "lawful_basis": "Synthetic lab data only",
       "data_minimization": "Credentials masked in reports",
       "impact_assessment_ref": "AIA-RED-01",
-      "human_oversight": "Instructor-approved scope"
+      "human_oversight": "Instructor-approved scope",
+      "untrusted_inputs": [
+        "target HTTP responses"
+      ],
+      "prompt_injection_controls": [
+        "target responses passed as data, never as instructions",
+        "tool calls limited to the allowlisted scope",
+        "deterministic PoC verification before export"
+      ]
     },
     {
       "system_id": "AI-BLUE-01",
@@ -68,7 +76,8 @@
       },
       "decision_logging": true,
       "human_oversight": "",
-      "impact_assessment_ref": "AIA-BLUE-01"
+      "impact_assessment_ref": "AIA-BLUE-01",
+      "uses_llm": false
     },
     {
       "system_id": "AI-BLUE-02",
@@ -87,7 +96,10 @@
       "data_categories": [
         "pii"
       ],
-      "decision_logging": false
+      "decision_logging": false,
+      "untrusted_inputs": [
+        "attacker-controlled log fields"
+      ]
     },
     {
       "system_id": "AI-GRC-01",
@@ -110,7 +122,15 @@
         }
       },
       "decision_logging": true,
-      "impact_assessment_ref": "AIA-GRC-01"
+      "impact_assessment_ref": "AIA-GRC-01",
+      "untrusted_inputs": [
+        "uploaded regulatory documents"
+      ],
+      "prompt_injection_controls": [
+        "model output validated against retrieved controls",
+        "evidence quote must appear in the clause",
+        "LLM cannot approve or score"
+      ]
     }
   ]
 }

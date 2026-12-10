@@ -14,6 +14,34 @@ This local service implements CNC 419: the Red–Blue–GRC data exchange, a sta
 
 All paths start with `/api/v1` except the dashboard.
 
+### Enterprise SRS traceability (GRC features)
+
+| SRS feature | Implementation | Evidence (test) |
+|---|---|---|
+| M01-01 asset & identity registry, tiers 1–4 | `examples/assets.json` (web app, DB, AD, LLM chatbot, firewall, Linux host); `criticality_level` 1 = most critical, derived from `criticality_tier` | `test_srs.test_profiles_publish_hostname_and_numeric_tier` |
+| M01-02 API-01 asset profile | `GET /assets/profile` with `hostname`, `ip_or_url`, `criticality_tier`, `criticality_level`, `mtd_minutes`, `rpo_minutes`, `applicable_standards`, `profile_version` | same |
+| M01-04 API-03 findings (JSON + SARIF 2.1.0) | `POST /findings` takes a finding or Red's SARIF log; anything not `verified` is rejected with 422 | `test_sarif_findings_are_ingested_and_unverified_rejected` |
+| M01-05 API-04 incidents | `POST /incidents`, timestamps recomputed into MTTD/MTTC/MTTR | `test_server` |
+| M01-06 role workspaces + audited actions | dashboard tabs CISO / Compliance / Risk analyst / Admin; hash-chained `GET /audit-log` | `test_dashboard_has_role_workspaces`, `test_audit_log_is_hash_chained_and_detects_tampering` |
+| M08-01 pre-loaded knowledge base | `standards/` (ISO 27001, ISO 42001, PCI DSS, GDPR, NIST 800-53, PDPL) | `test_capstone` |
+| M08-02 unseen PDF ingestion with citations | `POST /compliance/map`; each clause gets `citation` (for example "Article 2 (page 1)") and joins the retrieval index for later uploads (`related_documents`, cross-document conflicts) | `test_article_citations_and_uploads_join_the_index` |
+| M08-03 policy hierarchy | `POST /policies/generate` | `test_capstone` |
+| M08-04 AI model governance | `POST/GET /ai-systems`, including prompt-injection controls | `test_prompt_injection_controls_are_required_for_llm_systems` |
+| M09-01/02 many-to-many mapping with rationale | `standards_engine.py`, `crosswalk.json` | `test_capstone` |
+| M09-03 gap & drift | `POST /compliance/gaps`; `compliance_drift` on every risk | `test_capstone` |
+| M09-04 traceability graph | `GET /traceability`: clause → requirement → org control → policy → Red/Blue evidence → risk → AAR, as items and as nodes/edges | `test_end_to_end_traceability` |
+| M10-01 selectable ISRM | `method=` product, qualitative (NIST 800-30), iso27005, octave_allegro, cramm, mehari, ebios; `GET /risk-methods` lists every weight | `test_cramm_mehari_ebios_with_transparent_parameters` |
+| M10-02 SPOF & STRIDE | `POST /threat-model` | `test_capstone` |
+| M10-03/04 live inherent/residual risk | `GET /risk`, `/risk-register`, `/risk-history` | `test_server`, `test_capstone` |
+| M11-01/02 four strategies, knapsack | `POST /treatments`, `/treatments/optimize` | `test_server` |
+| M11-03 CISO sign-off | `workflow_state` `PENDING_CISO_APPROVAL`; approval needs a reviewer token and is stored with an HMAC `approval_signature` | `test_pending_ciso_approval_and_signed_rationale` |
+| M12-01/02 BIA, sites, SLA audit | `POST /bia`, `/recovery`, `/continuity` | `test_server`, `test_capstone` |
+| M12-03 CSIRT escalation & breach clocks | clocks start automatically (`GET/POST /breach-clocks`), live countdown on the CISO tab; escalation matrix in `/continuity` | `test_breach_clocks_start_and_close` |
+| M12-04 automated AAR | `GET /after-action` | `test_capstone` |
+| E03-01 regulatory conflicts | conflicts and tensions in `/compliance/map`, across frameworks and earlier uploads | `test_capstone`, `test_srs` |
+| E07-01 trace timeline (bonus) | `timeline` in `/traceability`, Risk analyst tab | `test_end_to_end_traceability` |
+| E08-01 malformed JSON → 422, idempotency (bonus) | every validation error on POST returns 422; duplicates return 200, changed duplicates 409 | `test_malformed_json_is_422`, `test_server` |
+
 ## 0. Run with Docker
 
 From the repository root:
@@ -125,7 +153,7 @@ The suite starts the API on a free loopback port with a temporary database. It c
 - the treatment lifecycle guardrails;
 - the two independent BIA limits.
 
-`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. The suite has 41 tests.
+`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). The suite has 53 tests.
 
 ## 8. Connect the team exports
 
@@ -264,6 +292,19 @@ Each registered AI system is checked for an owner, an offensive scope allowlist,
 ## 17. Change asset criticality
 
 POST a full profile to `/api/v1/assets/profile` to publish a new version (`profile_version` increments, `updated_at` is set). With `--reviewers`, a reviewer token is required. Red and Blue can compare `profile_version` to detect stale context. Risk recalculates with the new criticality, and versions survive restarts.
+
+## 18. Breach clocks, traceability and audit log
+
+- **Breach clocks.** When a verified finding on an asset that holds personal data has a matching Blue incident with a detection time, GRC starts a clock for each applicable regime (GDPR Art. 33, PDPL Art. 7): authority deadline, data-subject deadline and time left. The CISO tab counts down live. Close a clock with `POST /api/v1/breach-clocks` and `{"clock_id", "action": "notified" | "not_reportable", "notified_at", "rationale"}`; create one by hand with `incident_id`, `asset_id`, `regime` and `awareness_at`.
+- **Traceability.** `GET /api/v1/traceability?asset_id=WEB-01&exercise_run_id=run-0042` returns, for each risk, the requirements the finding contradicts, the organizational controls and policies behind them, reviewed regulatory clauses, Red and Blue evidence, treatments and an ordered timeline. Organizational controls live in `POST/GET /api/v1/org-controls`.
+- **Audit log.** Every accepted write is appended to a SHA-256 hash chain. `GET /api/v1/audit-log` reports `chain_valid`; editing any stored entry breaks it.
+- **Seed data.** On first start GRC loads `examples/org_controls.json` and `examples/ai_systems.json` (synthetic). Start with `--no-seed` to skip this.
+
+## Notes for Red and Blue
+
+- Validation errors on POST now return **422** (was 400). Treat any non-2xx as a failure.
+- `POST /findings` rejects findings that are not `verified`. Red already sends only verified findings; SARIF logs from `report.to_sarif` are accepted as they are.
+- Asset profiles gained `hostname`, `asset_type` and `criticality_level` (1 = most critical). `criticality_tier` is unchanged.
 
 ## Limits
 

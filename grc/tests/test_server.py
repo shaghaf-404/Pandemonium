@@ -34,7 +34,9 @@ class GrcFixture(unittest.TestCase):
         server.init_db(self.database)
         assets = server.load_assets(EXAMPLES / "assets.json")
         self.reviewers = {}
-        handler = partial(server.Handler, assets=assets, database=self.database, reviewers=self.reviewers)
+        self.corpus = server.Corpus()  # fresh catalog, crosswalk and document index per test
+        handler = partial(server.Handler, assets=assets, database=self.database, reviewers=self.reviewers,
+                          corpus=self.corpus)
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_port}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -93,7 +95,7 @@ class GrcApiTest(GrcFixture):
     def test_duplicate_chain_order_is_rejected(self):
         finding = example("finding.json")
         finding["chain"][1]["order"] = 1
-        self.assertEqual(self.call("/api/v1/findings", finding)[0], 400)
+        self.assertEqual(self.call("/api/v1/findings", finding)[0], 422)
 
     def test_resubmission_is_idempotent_and_change_conflicts(self):
         finding = example("finding.json")
@@ -130,15 +132,15 @@ class GrcApiTest(GrcFixture):
     def test_incident_alias_disagreement_is_rejected(self):
         incident = example("incident.json")
         incident["target_asset"] = "DB-01"
-        self.assertEqual(self.call("/api/v1/incidents", incident)[0], 400)
+        self.assertEqual(self.call("/api/v1/incidents", incident)[0], 422)
 
     def test_out_of_order_timestamps_are_rejected(self):
         incident = example("incident.json")
         incident["t_contain"] = "2026-12-05T09:00:00Z"
-        self.assertEqual(self.call("/api/v1/incidents", incident)[0], 400)
+        self.assertEqual(self.call("/api/v1/incidents", incident)[0], 422)
 
     def test_malformed_body_is_rejected(self):
-        self.assertEqual(self.call("/api/v1/findings", ["not", "an", "object"])[0], 400)
+        self.assertEqual(self.call("/api/v1/findings", ["not", "an", "object"])[0], 422)
 
     # Treatments -------------------------------------------------------------
 
@@ -164,7 +166,7 @@ class GrcApiTest(GrcFixture):
         treatment = example("treatment.json")
         self.call("/api/v1/treatments", treatment)
         approved = {**treatment, "status": "approved"}  # still ai_inferred
-        self.assertEqual(self.call("/api/v1/treatments", approved)[0], 400)
+        self.assertEqual(self.call("/api/v1/treatments", approved)[0], 422)
 
     def test_treatment_cannot_skip_approval(self):
         treatment = example("treatment.json")
@@ -178,11 +180,11 @@ class GrcApiTest(GrcFixture):
         self.call("/api/v1/treatments", treatment)
         approved = {**treatment, "status": "approved", "provenance": "human_approved",
                     "action": "disable_account"}
-        self.assertEqual(self.call("/api/v1/treatments", approved)[0], 400)
+        self.assertEqual(self.call("/api/v1/treatments", approved)[0], 422)
 
     def test_accept_requires_action_none(self):
         treatment = {**example("treatment.json"), "decision": "accept"}
-        self.assertEqual(self.call("/api/v1/treatments", treatment)[0], 400)
+        self.assertEqual(self.call("/api/v1/treatments", treatment)[0], 422)
 
     def test_budget_portfolio_and_alternative_for_same_risk(self):
         path = "/api/v1/treatments/optimize"
@@ -195,7 +197,7 @@ class GrcApiTest(GrcFixture):
         portfolio["options"][1]["risk_id"] = "same"
         portfolio["options"][2]["risk_id"] = "same"
         self.assertEqual(self.call(path, portfolio)[1]["selected_option_ids"], ["A"])
-        self.assertEqual(self.call(path, {**portfolio, "budget": -1})[0], 400)
+        self.assertEqual(self.call(path, {**portfolio, "budget": -1})[0], 422)
         self.assertEqual(self.call(path, {**portfolio, "budget": 0})[1]["selected_option_ids"], [])
 
     def test_risk_acceptance_uses_authenticated_reviewer(self):

@@ -64,6 +64,22 @@ SCOPE_WORDS = {
     "account_data": ["cardholder", "account data", "pan"],
 }
 UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
+CITATION = re.compile(
+    r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Rule|Regulation|Chapter|Paragraph|Requirement|§|المادة)\s*"
+    r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
+
+
+def citation(clause):
+    """A human citation such as 'Article 2 (page 1)', falling back to page and paragraph."""
+    match = CITATION.match(clause.get("text", ""))
+    page = clause.get("page")
+    where = f"page {page}" if page else None
+    if match:
+        word = match[1].rstrip(".")
+        word = {"art": "Article", "sec": "Section", "§": "Section", "المادة": "المادة"}.get(word.casefold(), word.title())
+        label = f"{word} {match[2].rstrip('.')}"
+        return f"{label} ({where})" if where else label
+    return f"{where}, paragraph {clause['clause_id'].split('-')[-1]}" if where else clause["clause_id"]
 
 
 def stem(word):
@@ -162,6 +178,36 @@ class Corpus:
         self.links = [item for item in self.links if {item["source"], item["target"]} != {source, target}]
         self.links.append(link)
         return link
+
+    def index_document(self, report):
+        """Add a mapped document's clauses to the retrieval store so later uploads see them."""
+        self.documents = [d for d in getattr(self, "documents", []) if d["report_id"] != report["report_id"]]
+        for item in report["requirements"]:
+            clause = item["clause"]
+            if item["status"] == "not_a_requirement":
+                continue
+            self.documents.append({
+                "report_id": report["report_id"], "source": report["source"], "clause_id": clause["clause_id"],
+                "citation": clause.get("citation"), "text": clause["text"], "concepts": item["concepts"],
+                "obligations": item["obligations"], "vector": self.weigh(Counter(tokens(clause["text"]))),
+            })
+
+    def related_documents(self, text, exclude_source, top_k=3):
+        query = self.weigh(Counter(tokens(text)))
+        wanted = set(concepts_in(text))
+        scored = []
+        for doc in getattr(self, "documents", []):
+            if doc["source"] == exclude_source:
+                continue
+            shared = sorted(wanted & set(doc["concepts"]))
+            if not shared:
+                continue
+            similarity = sum(w * doc["vector"].get(t, 0) for t, w in query.items())
+            scored.append((similarity + 0.15 * len(shared), shared, doc))
+        scored.sort(key=lambda item: -item[0])
+        return [{"report_id": d["report_id"], "source": d["source"], "clause_id": d["clause_id"],
+                 "citation": d["citation"], "text": d["text"][:300], "shared_concepts": shared, "score": round(score, 3)}
+                for score, shared, d in scored[:top_k]]
 
     def build_index(self):
         self.ids = list(self.controls)
@@ -398,7 +444,8 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
     requirements, sources, llm_errors = [], [], []
     for clause in clauses:
         obligations = extract_obligations(clause["text"])
-        clause_ref = {"source": source, "clause_id": clause["clause_id"], "page": clause.get("page")}
+        clause_ref = {"source": source, "clause_id": clause["clause_id"], "page": clause.get("page"),
+                      "citation": citation(clause)}
         if obligations:
             sources.append((clause_ref, obligations))
         candidates = corpus.retrieve(clause["text"], frameworks, top_k)
@@ -435,8 +482,23 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
             "status": status,
             "gaps": gaps,
             "frameworks_without_match": missing,
+            "related_documents": corpus.related_documents(clause["text"], source),
         })
-    conflicts = detect_conflicts(corpus, sources + framework_sources(corpus, frameworks))
+    prior = [
+        ({"source": d["source"], "clause_id": d["clause_id"], "citation": d["citation"], "report_id": d["report_id"]},
+         d["obligations"])
+        for d in getattr(corpus, "documents", []) if d["source"] != source and d["obligations"]
+    ]
+    conflicts = detect_conflicts(corpus, sources + framework_sources(corpus, frameworks) + prior)
+
+    def involves_prior(party):
+        return "source" in party and party["source"] != source
+
+    conflicts = [
+        c for c in conflicts
+        if not any(involves_prior(p) for p in [c["first"], *c["with"]])
+        or any(p.get("source") == source for p in [c["first"], *c["with"]])
+    ]
     summary = Counter(item["status"] for item in requirements)
     return {
         "source": source,

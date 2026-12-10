@@ -74,7 +74,7 @@ class CapstoneTest(GrcFixture):
                   "control_id": "PCIDSS:10.5.1", "decision": "accept", "relationship": "partial",
                   "rationale": "Directive needs 2 years; PCI needs 1 year.", "reviewer": "grc-analyst",
                   "provenance": "ai_inferred"}
-        self.assertEqual(self.call("/api/v1/compliance/reviews", review)[0], 400)
+        self.assertEqual(self.call("/api/v1/compliance/reviews", review)[0], 422)
         review["provenance"] = "human_approved"
         self.assertEqual(self.call("/api/v1/compliance/reviews", review)[0], 201)
         stored = self.get(f"/api/v1/compliance/reports?report_id={report['report_id']}")[1]
@@ -144,6 +144,9 @@ class CapstoneTest(GrcFixture):
     def test_asset_update_publishes_new_version_and_changes_risk(self):
         self.call("/api/v1/findings", example("finding.json"))
         profile = {**self.get("/api/v1/assets/profile?asset_id=WEB-01")[1], "criticality_tier": "critical"}
+        self.assertEqual(profile["criticality_level"], 2)
+        self.assertEqual(self.call("/api/v1/assets/profile", profile)[0], 422)  # tier and level disagree
+        profile["criticality_level"] = 1
         status, updated = self.call("/api/v1/assets/profile", profile)
         self.assertEqual((status, updated["profile_version"]), (200, 2))
         self.assertEqual(self.risk()["findings"][0]["inherent_score"], 25)
@@ -165,7 +168,7 @@ class CapstoneTest(GrcFixture):
         requirement = next(r for r in policy["hierarchy"][1]["requirements"] if "365 days" in r["text"])
         self.assertEqual(requirement["traces_to"], ["PCIDSS:10.5.1"])
         self.assertTrue(policy["open_conflicts"])
-        self.assertEqual(self.call("/api/v1/policies/generate", {"topic": "astrology"})[0], 400)
+        self.assertEqual(self.call("/api/v1/policies/generate", {"topic": "astrology"})[0], 422)
 
     def test_ai_register_flags_iso42001_issues(self):
         status, result = self.call("/api/v1/ai-systems/assess", example("ai_systems.json"))

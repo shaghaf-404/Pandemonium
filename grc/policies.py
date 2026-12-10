@@ -249,6 +249,13 @@ def assess_ai_systems(record, assets):
                 add("medium", ["GDPR:Art.5(1)(c)", "ISO42001:A.7"], "No data minimization measure recorded.")
             if autonomy == "autonomous" and any("disable" in a or "account" in a for a in actions):
                 add("medium", ["GDPR:Art.22", "ISO42001:A.9"], "Automated decisions affecting people need human review.")
+        uses_llm = system.get("uses_llm", "llm" in str(system.get("model", {}).get("name", "")).casefold())
+        untrusted = system.get("untrusted_inputs") or []
+        if uses_llm and not system.get("prompt_injection_controls"):
+            severity = "high" if untrusted or system.get("team") in ("red", "blue") else "medium"
+            add(severity, ["ISO42001:A.6", "ISO42001:A.9"],
+                "LLM component without recorded prompt-injection controls"
+                + (f" while reading untrusted input ({', '.join(map(str, untrusted))})." if untrusted else "."))
         if not system.get("evaluation", {}).get("metrics"):
             add("medium", ["ISO42001:A.6"], "No recorded evaluation metrics (e.g. precision, recall, verification rate).")
         if not system.get("decision_logging"):
