@@ -1,6 +1,6 @@
 # Pandemonium GRC
 
-This local service implements the first CNC 419 milestone from the capstone handout, Project C §4. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates a risk report. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
+This local service implements the CNC 419 data exchange and governance demos. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates a risk report. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
 
 ## 1. Start GRC
 
@@ -59,7 +59,7 @@ The recovery plan takes 30 + 15 = **45 minutes**, within the 60-minute MTD. The 
 
 ## 6. Record a treatment decision
 
-A treatment moves through `proposed → approved → applied | failed`, and an applied treatment can be `rolled_back`. GRC stores each status once, so the listing is the audit trail.
+A treatment moves through `proposed → approved → applied | failed`, and an applied treatment can be `rolled_back`. GRC stores each status once with a server timestamp. The commands below demonstrate a local mitigation. Approving risk acceptance or a policy exception requires a configured reviewer.
 
 ```bash
 # AI proposes (provenance ai_inferred is allowed for a proposal)
@@ -111,21 +111,74 @@ The suite starts the API on a free loopback port with a temporary database. It c
 | Blue | Have the incident reporting component submit one object to `POST /api/v1/incidents`. Use the same run and asset ID. Fill `finding_ids` when evidence supports the match and include evidence event IDs, UTC timestamps, provenance, and residual status. | The report traces the incident to the finding and shows the response KPIs. |
 | GRC and Blue | For the treatment milestone, have a risk owner review the proposal and use the shared treatment schema to exchange the decision and Blue’s verified outcome. | The final demo can trace the proposal, decision, approval and verification to the same run. |
 
-The working demo exchanges JSON locally. Live producer adapters and the treatment workflow are milestones below. Use the current draft contracts in [contracts](../contracts/README.md). Blue sends `asset_id` and optionally `mitre_techniques` per the repository schema. The PDF uses `target_asset` and `mitre_technique_id` in its interface table. GRC accepts either spelling for incidents. It converts the PDF names to the schema names before validation and rejects a record whose two asset names disagree. The asset profile defines `ip_or_url` as in the PDF; it stays optional until Blue's examples carry it. Keep loopback for the local demo. A shared deployment requires authenticated producer identities and protected transport before trusting submitted provenance.
+The examples exchange JSON locally. Red can submit an exported finding through its GRC gateway. Sending Blue incidents from the Blue reporting workflow remains an integration task. Use the current draft contracts in [contracts](../contracts/README.md). Blue sends `asset_id` and optionally `mitre_techniques` per the repository schema. The PDF uses `target_asset` and `mitre_technique_id` in its interface table. GRC accepts either spelling for incidents. It converts the PDF names to the schema names before validation and rejects a record whose two asset names disagree. The asset profile defines `ip_or_url` as in the PDF; it stays optional until Blue's examples carry it. Keep loopback for the local demo. A shared deployment requires authenticated producer identities and protected transport before trusting submitted provenance.
 
 A repeat submission of the same stored evidence returns HTTP 200. Reuse of the same record ID within a run with changed stored fields returns HTTP 409. Malformed input returns HTTP 400. Blue may arrive before Red. Its unresolved finding references appear in `unmatched_finding_ids` and resolve when matching evidence arrives for the same asset and run.
 
-## 9. Complete the remaining CNC 419 milestones
+## 9. Recommend treatments under a budget
 
-The PDF supplies the acceptance criteria. The following order lets the team demonstrate each capability independently before combining them.
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/treatment_options.json http://127.0.0.1:8765/api/v1/treatments/optimize
+```
 
-| Milestone | What to build | What to show for grading |
-|---|---|---|
-| Standard ingestion and mapping, pp. 11–12 | Use permitted sources for ISO 27001, ISO 42001, PCI DSS, GDPR, NIST SP 800 and Egypt PDPL. Build upload, extraction and retrieval with document, page and clause citations. Store many-to-many links between requirements, controls, internal policy, evidence and risk. Have reviewers accept or correct proposed mappings. | Upload an unseen document. Show equivalent, overlapping, partial and framework-specific links with rationale, a gap report, and a conflict assigned for review. Use synthetic conflict examples until legal interpretation is reviewed. |
-| Policy and AI governance, p. 11 | Generate linked drafts for executive policy, standards and procedures. Keep an AI model register covering data minimization, model risk, privilege boundaries and reviewers. | Trace a proposed policy change back to the requirement and show the reviewer’s decision. |
-| ISRM and threat modeling, p. 12 | Move the current demo formula behind a selectable scoring interface. Add an explicitly documented adaptation of a named methodology. Model asset dependencies, single points of failure, STRIDE categories and compliance drift. | Compare scoring methods on the same finding and explain which evidence changed residual risk and why. |
-| Treatment and approval, p. 12 | The treatment exchange, status history and human-approval rule are in place (section 6). Still to build: costs and expected risk reduction for mitigate, transfer, avoid and accept options; portfolio selection under a strict budget; and the named risk owner on each decision. | Demonstrate that the total stays under budget, that acceptance requires an authorized human, and that applied, failed and rolled-back outcomes are auditable. |
-| Resilience and post-incident governance, pp. 12–13 | Keep the two BIA checks. Add recovery site comparisons, SLA review, CSIRT responsibilities, notification tracking and generated after-action reviews grounded in evidence. | Show both BIA limits independently, then use the Blue timeline to explain an improvement with an owner and due date. |
-| Final integration and submission, pp. 13–16 | Wire the reporting adapters, add a dashboard and reproducible packaging, and run the complete approved workflow. Prepare the report, repository instructions and 3–5 minute narrated demo. | Show the asset profile, unseen-document mapping, risk change, treatment under budget, human approval, both BIA limits and the after-action review. Include duplicate, delayed, malformed and conflicting evidence cases. |
+The example selects **B and C**, with a total cost of **100** and expected risk reduction of **13**. Use integer cost units and integer risk-reduction points. The endpoint compares combinations and prefers lower cost when two portfolios provide the same reduction. Options that share a `risk_id` are alternatives. Independent options are assumed to have additive benefits. The result is a recommendation. Submit a selected decision to the treatment endpoint for review. The local planner accepts at most 100 options and a budget up to 100,000 units.
 
-Suggested ownership follows the existing project split. GRC owns scoring, governance and the risk register. Red owns finding exports. Blue owns incident exports and defensive outcome verification. All three leads review shared schema changes.
+## 10. Authorize a risk acceptance or policy exception
+
+Create a local reviewer binding from a randomly generated bearer token. Run this command in a fresh shell from the repository root. Keep the generated token private and use the same shell to send the approval.
+
+```bash
+export GRC_REVIEWER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python3 -c 'import hashlib,json,os; print(json.dumps({"risk-owner-01": hashlib.sha256(os.environ["GRC_REVIEWER_TOKEN"].encode()).hexdigest()}))' > grc/var/reviewers.json
+```
+
+Restart GRC with `--reviewers grc/var/reviewers.json`. In that mode all treatment approvals require a configured bearer token and an `approval_reason`. Use a fresh treatment ID. For risk acceptance, set `decision` to `accept` and `action` to `none`. For a policy exception, include `"policy_exception": true` in the proposal and the approval. POST the proposal first. Then POST the same treatment with `status: approved`, `provenance: human_approved`, and a reason. Pass the token with `-H "Authorization: Bearer $GRC_REVIEWER_TOKEN"`. The server records the reviewer identity from the credential and timestamps the approval. For shared deployments, integrate organizational identity and authorization before exposing the service.
+
+## 11. Review a regulatory document
+
+The extraction endpoint accepts `{"source":"Document title","text":"Clause text"}` or `{"source":"Document title","pdf_base64":"..."}`. PDF extraction requires Poppler's `pdftotext` in PATH and a text-based PDF. Supply a `controls` array with `control_id` and `description` to retrieve candidate controls for each paragraph. Candidates include the matching terms and page references. A reviewer records the mapping rationale, policy and evidence references, and risk reference.
+
+For example, upload a local PDF from Bash and save the extraction result:
+
+```bash
+python3 -c 'import base64,json,pathlib,sys; p=pathlib.Path(sys.argv[1]); print(json.dumps({"source":p.name,"pdf_base64":base64.b64encode(p.read_bytes()).decode()}))' path/to/document.pdf |
+  curl --fail-with-body -sS -H 'Content-Type: application/json' --data-binary @- \
+  http://127.0.0.1:8765/api/v1/compliance/extract
+```
+
+Use the extraction result as an entry in `documents` for the assessment request. Add reviewed links in `mappings`. For a retention conflict, annotate each affected clause with a scope, a minimum or maximum bound, and a number of days.
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/compliance_review.json http://127.0.0.1:8765/api/v1/compliance/assess
+```
+
+The synthetic example shows a proposed mapping with evidence, gaps, and a 90-day minimum that conflicts with a 30-day maximum for the same records. A candidate is a retrieval result. Coverage comes from the supplied human-readable rationale and evidence, and the report is marked for review. Save request and response files locally to preserve the assessment. The demo does not bundle licensed standards or use a hosted model.
+
+## 12. Compare risk, recovery, and incident review
+
+```bash
+curl --fail-with-body -sS 'http://127.0.0.1:8765/api/v1/risk?asset_id=WEB-01&exercise_run_id=run-0042&method=qualitative'
+curl --fail-with-body -sS 'http://127.0.0.1:8765/api/v1/after-action?asset_id=WEB-01&exercise_run_id=run-0042'
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/recovery_options.json http://127.0.0.1:8765/api/v1/recovery
+```
+
+The default risk method remains the original demo product. The qualitative method uses a local likelihood and impact matrix inspired by NIST SP 800-30. The after-action endpoint builds a draft from stored Blue evidence, response KPIs and available timestamps. The recovery example recommends the **warm** site because it meets RTO, MTD and RPO within budget.
+
+## 13. Review dependencies, SLAs, and notification deadlines
+
+```bash
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/threat_model.json http://127.0.0.1:8765/api/v1/threat-model
+curl --fail-with-body -sS -H 'Content-Type: application/json' \
+  --data-binary @grc/examples/continuity_review.json http://127.0.0.1:8765/api/v1/continuity
+```
+
+The threat report shows which services depend on each asset and links analyst-supplied STRIDE scenarios to evidence. Model required dependencies in `depends_on`. The continuity report flags missing or insufficient measurable SLA terms and computes draft deadlines from the supplied awareness time, approved reporting window, rule reference and CSIRT owner. Verify the applicable reporting window before using the draft. These endpoints are local calculations and send no notifications.
+
+## Remaining capstone work
+
+- Add an approved framework corpus, persistent mapping reviews, and a model-backed mapping pipeline with citations and reviewer evaluation. The current document workflow extracts text, retrieves candidate controls, and evaluates structured links.
+- Add policy hierarchy and an AI governance register. Extend the dependency and continuity drafts with persisted reviews and CSIRT follow-through. Complete live Blue delivery, shared deployment authentication, and the integrated demo.

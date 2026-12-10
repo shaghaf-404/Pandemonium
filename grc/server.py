@@ -1,7 +1,10 @@
 """Local GRC API for exchanging defensive exercise records."""
 
 import argparse
+import hashlib
+import hmac
 import json
+import re
 import sqlite3
 from contextlib import closing
 from functools import partial
@@ -12,7 +15,10 @@ from urllib.parse import parse_qs, urlsplit
 from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry, Resource
 
-from governance import bia, incident_metrics, nonnegative_number, risk_report
+from compliance import assess_compliance, extract_document, text_field
+from governance import after_action, bia, incident_metrics, nonnegative_number, recovery_options, risk_report
+from optimizer import select_treatments
+from resilience import continuity_review, dependency_review
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / "contracts" / "schemas"
@@ -41,7 +47,7 @@ TRANSITIONS = {
     "rolled_back": set(),
 }
 # Fields a treatment keeps for its whole life.
-TREATMENT_FIXED = ("exercise_run_id", "asset_id", "decision", "action", "parameters", "risk_id")
+TREATMENT_FIXED = ("exercise_run_id", "asset_id", "decision", "action", "parameters", "risk_id", "policy_exception")
 
 
 def reject_constant(value):
@@ -71,9 +77,10 @@ def normalize_incident(record):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, database, **kwargs):
+    def __init__(self, *args, assets, database, reviewers=None, **kwargs):
         self.assets = assets
         self.database = database
+        self.reviewers = reviewers or {}
         super().__init__(*args, **kwargs)
 
     def respond(self, status, value):
@@ -95,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.respond(200, self.assets[asset_id])
                 return
-            if request.path == "/api/v1/risk":
+            if request.path in {"/api/v1/risk", "/api/v1/after-action"}:
                 profile = self.assets[params.get("asset_id", [""])[0]]
                 run_id = params.get("exercise_run_id", [""])[0]
                 RUN.validate(run_id)
@@ -107,11 +114,12 @@ class Handler(BaseHTTPRequestHandler):
                     ).fetchall()
                 findings = [json.loads(payload) for kind, payload in records if kind == "findings"]
                 incidents = [json.loads(payload) for kind, payload in records if kind == "incidents"]
-                self.respond(200, {
+                report = {
                     "exercise_run_id": run_id,
                     "asset_id": profile["asset_id"],
-                    **risk_report(profile, findings, incidents),
-                })
+                    **risk_report(profile, findings, incidents, params.get("method", ["product"])[0]),
+                }
+                self.respond(200, after_action(report) if request.path.endswith("/after-action") else report)
                 return
             if request.path == "/api/v1/treatments":
                 run_id = params.get("exercise_run_id", [""])[0]
@@ -123,10 +131,23 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "Unknown asset"})
         except ValidationError as exc:
             self.respond(400, {"error": exc.message})
+        except ValueError as exc:
+            self.respond(400, {"error": str(exc)})
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        routes = {"/api/v1/findings", "/api/v1/incidents", "/api/v1/bia", "/api/v1/treatments"}
+        calculations = {
+            "/api/v1/treatments/optimize": lambda data: select_treatments(data.get("options"), data.get("budget")),
+            "/api/v1/compliance/extract": extract_document,
+            "/api/v1/compliance/assess": assess_compliance,
+            "/api/v1/threat-model": dependency_review,
+        }
+        asset_calculations = {
+            "/api/v1/bia": lambda profile, data: bia(profile, data.get("observed_data_loss_minutes")),
+            "/api/v1/recovery": lambda profile, data: recovery_options(profile, data.get("options"), data.get("budget")),
+            "/api/v1/continuity": continuity_review,
+        }
+        routes = {"/api/v1/findings", "/api/v1/incidents", "/api/v1/treatments"} | calculations.keys() | asset_calculations.keys()
         if path not in routes:
             self.respond(404, {"error": "Unknown endpoint"})
             return
@@ -137,11 +158,14 @@ class Handler(BaseHTTPRequestHandler):
             record = json.loads(self.rfile.read(size), parse_constant=reject_constant)
             if not isinstance(record, dict):
                 raise ValueError("Expected a JSON object")
-            if path == "/api/v1/bia":
+            if path in calculations:
+                self.respond(200, calculations[path](record))
+                return
+            if path in asset_calculations:
                 profile = self.assets.get(record.get("asset_id"))
                 if profile is None:
                     raise ValueError("Unknown asset_id")
-                self.respond(200, bia(profile, record.get("observed_data_loss_minutes")))
+                self.respond(200, asset_calculations[path](profile, record))
                 return
             if path == "/api/v1/treatments":
                 self.store_treatment(record)
@@ -149,7 +173,9 @@ class Handler(BaseHTTPRequestHandler):
             self.store_evidence(path.rsplit("/", 1)[-1], record)
         except ValidationError as exc:
             self.respond(400, {"error": exc.message})
-        except (ValueError, TypeError) as exc:
+        except PermissionError as exc:
+            self.respond(403, {"error": str(exc)})
+        except (ValueError, TypeError, OverflowError) as exc:
             self.respond(400, {"error": str(exc)})
 
     def store_evidence(self, kind, record):
@@ -222,6 +248,24 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("accept and transfer decisions must use action none")
         if status == "approved" and record["provenance"] != "human_approved":
             raise ValueError("Only a human_approved record can approve a treatment")
+        if type(record.get("policy_exception", False)) is not bool:
+            raise ValueError("policy_exception must be a boolean")
+        if status == "approved" and (
+            self.reviewers or record.get("decision") == "accept" or record.get("policy_exception")
+        ):
+            authorization = self.headers.get("Authorization", "")
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not token:
+                raise PermissionError("Approval requires an authorized reviewer")
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            reviewer = next(
+                (name for name, saved in self.reviewers.items() if hmac.compare_digest(digest, saved)),
+                None,
+            )
+            if reviewer is None:
+                raise PermissionError("Approval requires an authorized reviewer")
+            record = {**record, "approved_by": reviewer}
+            record["approval_reason"] = text_field(record.get("approval_reason"), "approval_reason")
         if status == "applied" and not (record.get("applied_at") and record.get("verification")):
             raise ValueError("An applied treatment needs applied_at and verification")
 
@@ -256,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(201, {"treatment_id": treatment_id, "status": status})
 
     def list_treatments(self, run_id, asset_id):
-        query = "SELECT treatment_id, payload FROM treatments WHERE run_id = ?"
+        query = "SELECT treatment_id, payload, recorded_at FROM treatments WHERE run_id = ?"
         args = [run_id]
         if asset_id is not None:
             query += " AND asset_id = ?"
@@ -264,8 +308,8 @@ class Handler(BaseHTTPRequestHandler):
         with closing(sqlite3.connect(self.database)) as db:
             rows = db.execute(query + " ORDER BY treatment_id, seq", args).fetchall()
         treatments = {}
-        for treatment_id, payload in rows:
-            treatments.setdefault(treatment_id, []).append(json.loads(payload))
+        for treatment_id, payload, recorded_at in rows:
+            treatments.setdefault(treatment_id, []).append({**json.loads(payload), "recorded_at": recorded_at})
         return [
             {"treatment_id": key, "current": history[-1], "history": history}
             for key, history in treatments.items()
@@ -291,10 +335,17 @@ def main():
     parser.add_argument("--assets", type=Path, default=Path(__file__).parent / "examples/assets.json")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--reviewers", type=Path, help="JSON object mapping risk owner IDs to SHA-256 token digests")
     args = parser.parse_args()
+    reviewers = json.loads(args.reviewers.read_text()) if args.reviewers else {}
+    if not isinstance(reviewers, dict) or any(
+        not name.strip() or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        for name, digest in reviewers.items()
+    ) or len(set(reviewers.values())) != len(reviewers):
+        parser.error("Reviewers must have unique SHA-256 token digests and nonempty IDs")
     assets = load_assets(args.assets)
     init_db(args.db)
-    handler = partial(Handler, assets=assets, database=args.db)
+    handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"GRC listening on 127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
