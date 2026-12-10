@@ -1,0 +1,10 @@
+{
+  "services": [
+    {"asset_id": "WEB-01", "criticality_tier": "critical", "depends_on": ["APP-01"]},
+    {"asset_id": "APP-01", "depends_on": ["DB-01"]},
+    {"asset_id": "DB-01", "depends_on": []}
+  ],
+  "threats": [
+    {"asset_id": "DB-01", "stride": "denial_of_service", "scenario": "A database outage interrupts dependent services.", "evidence_ref": "LAB-DEPENDENCY-DRILL-42"}
+  ]
+}

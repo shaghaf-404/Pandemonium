@@ -1,0 +1,16 @@
+{
+  "asset_id": "WEB-01",
+  "slas": [
+    {"clause_ref": "Synthetic vendor SLA §4.2", "recovery_minutes": 45},
+    {"clause_ref": "Synthetic vendor SLA §4.3", "recovery_minutes": 25, "data_loss_minutes": 8}
+  ],
+  "notifications": [
+    {
+      "authority": "Synthetic exercise authority",
+      "rule_ref": "Synthetic incident response plan §3",
+      "owner": "CSIRT lead",
+      "awareness_at": "2026-12-05T10:00:00Z",
+      "window_hours": 24
+    }
+  ]
+}

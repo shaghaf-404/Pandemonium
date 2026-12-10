@@ -1,1 +1,8 @@
-
+{
+  "budget": 100,
+  "options": [
+    {"option_id": "A", "cost": 70, "expected_risk_reduction": 9},
+    {"option_id": "B", "cost": 50, "expected_risk_reduction": 7},
+    {"option_id": "C", "cost": 50, "expected_risk_reduction": 6}
+  ]
+}

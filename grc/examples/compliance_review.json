@@ -1,0 +1,23 @@
+{
+  "documents": [
+    {
+      "source": "Synthetic audit policy",
+      "clauses": [
+        {"clause_id": "AUD-1", "page": 1, "text": "Store administrator audit logs for at least 90 days.", "retention": {"scope": "administrator audit logs", "bound": "minimum", "days": 90}},
+        {"clause_id": "AUD-2", "page": 2, "text": "Review administrator access quarterly."}
+      ]
+    },
+    {
+      "source": "Synthetic privacy schedule",
+      "clauses": [
+        {"clause_id": "PRIV-1", "page": 4, "text": "Delete administrator audit logs within 30 days.", "retention": {"scope": "administrator audit logs", "bound": "maximum", "days": 30}}
+      ]
+    }
+  ],
+  "controls": [
+    {"control_id": "LOG-01", "description": "Store administrator audit logs for 90 days.", "policy_ref": "LAB-LOGGING/3"}
+  ],
+  "mappings": [
+    {"source": "Synthetic audit policy", "clause_id": "AUD-1", "control_id": "LOG-01", "relationship": "equivalent", "covers_requirement": true, "rationale": "The measured retention window is 90 days for the same log scope.", "evidence_ref": "LAB-RETENTION-TEST-42", "risk_ref": "RISK-AUDIT-COVERAGE"}
+  ]
+}
