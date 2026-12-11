@@ -1,0 +1,111 @@
+===============================================================
+ PANDEMONIUM RED - EVE-NG MULTI-HOST VPN SETUP
+ Goal: 3 separate EVE-NG machines share ONE L2 network
+       so a single lab can span all three over the internet.
+===============================================================
+
+---------------------------------------------------------------
+ 0) THE PLAN (what we are building)
+---------------------------------------------------------------
+ VPN overlay  : ZeroTier, one network -> "PANDEMONIUM-VPN"
+ Shared link  : Cloud1 = pnet1  (same L2 segment on all 3 hosts)
+ Lab subnet   : 10.10.10.0 / 24
+
+ Host A = Target environment   -> lab IPs 10.10.10.1  - .99
+ Host B = RED zone             -> lab IPs 10.10.10.100 - .149
+ Host C = BLUE + GRC zone       -> lab IPs 10.10.10.150 - .199
+
+ Idea: ZeroTier gives the 3 hosts one virtual L2 cable.
+       We bridge that cable into pnet1 on each host.
+       Then "Cloud1" in every lab is the SAME network.
+
+===============================================================
+ STEP 1 - CREATE THE ZEROTIER NETWORK   (browser, do ONCE)
+===============================================================
+ 1. Go to https://my.zerotier.com  -> log in -> "Create A Network"
+ 2. Open the network. Copy its NETWORK ID (16 hex chars).
+ 3. Settings:
+      - Access Control: PRIVATE
+      - IPv4 Auto-Assign: turn OFF   (we use lab IPs, not ZT IPs)
+ 4. Leave this page open - you will authorize the 3 hosts here.
+
+===============================================================
+ STEP 2 - INSTALL + JOIN   (run on ALL 3 EVE hosts, as root)
+===============================================================
+ # same two commands on Host A, Host B, Host C
+ curl -s https://install.zerotier.com | sudo bash
+ sudo zerotier-cli join <NETWORK_ID>
+
+===============================================================
+ STEP 3 - AUTHORIZE + BRIDGE   (browser, do ONCE)
+===============================================================
+ Back on the ZeroTier network page, each host now shows up:
+   - tick "Auth" for all 3 members
+   - tick "Allow Ethernet Bridging (Active Bridge)" for all 3
+
+===============================================================
+ STEP 4 - BRIDGE ZT INTO pnet1   (run on ALL 3 EVE hosts, root)
+===============================================================
+ # find the ZeroTier interface name (looks like ztabcd1234)
+ ip -o link | grep ' zt'
+
+ # bridge it into Cloud1 / pnet1
+ sudo ip link set <ztabcd1234> master pnet1
+
+===============================================================
+ STEP 5 - MAKE IT SURVIVE REBOOT   (run on ALL 3 EVE hosts, root)
+===============================================================
+ # ZT interface appears only after boot, so bridge it via a script
+ sudo tee /usr/local/bin/zt-bridge.sh >/dev/null <<'EOF'
+ #!/bin/bash
+ sleep 25
+ ZT=$(ip -o link | awk -F': ' '/ zt/{print $2}' | head -n1)
+ [ -n "$ZT" ] && brctl addif pnet1 "$ZT"
+ EOF
+ sudo chmod +x /usr/local/bin/zt-bridge.sh
+ ( sudo crontab -l 2>/dev/null; echo "@reboot /usr/local/bin/zt-bridge.sh" ) | sudo crontab -
+
+===============================================================
+ STEP 6 - IN EVE (each host's lab, on the canvas)
+===============================================================
+ 1. Add / edit the Cloud node -> set type = Cloud1   (= pnet1)
+ 2. Connect every node that must reach other hosts to Cloud1
+ 3. Give those nodes static IPs from the ranges in section 0
+    (e.g. Host B Kali = 10.10.10.100, Host A edge = 10.10.10.1)
+
+===============================================================
+ STEP 7 - VERIFY
+===============================================================
+ # on each host, zt interface must appear under pnet1
+ brctl show pnet1
+
+ # from a node on Host A, ping a node on Host C
+ ping 10.10.10.150
+ # reply = VPN + shared network OK
+
+===============================================================
+ WHAT TO DO AFTER
+===============================================================
+ 1. Split the topology across hosts:
+      Host A = Target (FortiGate, CORE-SW, DC, WEB, AI, APP, WS, JUMP)
+      Host B = RED  (RED-EXT, SIM-EXT, CTRL-RED, RED-OPS, Pandemonium)
+      Host C = BLUE+GRC (SIEM, IDS, SOAR, BLUE-SOC, CTRL-GRC/BLUE, ORCH)
+ 2. Connect the "hand-off" nodes (the links that cross machines) to Cloud1.
+ 3. Add routing / firewall rules so the zones can reach the target.
+ 4. End-to-end test:
+      - RED reaches the target through the edge
+      - BLUE receives logs/alerts from the target
+      - GRC/ORCH can manage both
+
+---------------------------------------------------------------
+ OPTIONAL - ISOLATE INTO 3 SEGMENTS (instead of one flat Cloud1)
+---------------------------------------------------------------
+ Create 3 ZeroTier networks, bridge each into a different pnet,
+ only on the hosts that need it:
+
+   ZT-EDGE  -> pnet1 (Cloud1)  on Host A + Host B   10.10.10.0/24
+   ZT-RED   -> pnet2 (Cloud2)  on Host A + Host B   10.10.20.0/24
+   ZT-CTRL  -> pnet3 (Cloud3)  on Host A + Host C   10.10.30.0/24
+
+ Same Steps 2-5 per network, just change the pnet number in Step 4/5.
+===============================================================
