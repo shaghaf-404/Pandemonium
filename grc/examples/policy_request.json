@@ -1,0 +1,10 @@
+{
+  "organization": "Pandemonium Lab Enterprise",
+  "topic": "logging",
+  "frameworks": [
+    "ISO27001",
+    "PCIDSS",
+    "GDPR",
+    "PDPL"
+  ]
+}

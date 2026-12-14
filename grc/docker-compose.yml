@@ -1,0 +1,28 @@
+# Run from the repository root:
+#   docker compose -f grc/docker-compose.yml up --build
+# The port is published on loopback only. Open http://127.0.0.1:8765/ for the dashboard.
+services:
+  grc:
+    build:
+      context: ..
+      dockerfile: grc/Dockerfile
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - grc-data:/data
+      # Optional reviewer bindings and a custom asset inventory:
+      # - ./var/reviewers.json:/config/reviewers.json:ro
+    # command: ["--reviewers", "/config/reviewers.json"]
+    environment:
+      # Optional LLM for mapping, AAR summaries and procedure drafts (OpenAI-compatible API).
+      # Example with Ollama on the host: GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1
+      GRC_LLM_BASE_URL: ${GRC_LLM_BASE_URL:-}
+      GRC_LLM_MODEL: ${GRC_LLM_MODEL:-}
+      GRC_LLM_API_KEY: ${GRC_LLM_API_KEY:-}
+      GRC_LLM_ALLOW_REMOTE: ${GRC_LLM_ALLOW_REMOTE:-0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  grc-data:

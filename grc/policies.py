@@ -1,0 +1,272 @@
+"""Policy hierarchy generation and ISO/IEC 42001 AI system governance."""
+
+import json
+
+import llm
+from compliance import objects, text_field
+from standards_engine import detect_conflicts, framework_sources
+
+# Tier 1 (policy) states intent and accountability, tier 2 (standard) sets
+# measurable requirements, tier 3 (procedure) says who does which step.
+TOPICS = {
+    "access_control": {
+        "title": "Access Control Policy", "concepts": ["access_control", "privileged_access"],
+        "statements": ["Access to information and systems is granted on least privilege and business need.",
+                       "Privileged access is restricted, approved and reviewed."],
+        "procedures": [{"title": "Grant and review access", "owner": "System owner", "steps": [
+            "Receive an access request with business justification and manager approval.",
+            "Check the role against the access control model and grant the least access that fits.",
+            "Record the grant in the access register.",
+            "Review all privileged accounts quarterly and remove unused rights."]}],
+    },
+    "authentication": {
+        "title": "Identity and Authentication Policy", "concepts": ["authentication"],
+        "statements": ["Every user and service is uniquely identified and authenticated.",
+                       "Multi-factor authentication protects remote and privileged access."],
+        "procedures": [{"title": "Enrol MFA", "owner": "IT operations", "steps": [
+            "Create the account with a unique identifier.", "Enrol a second factor before first access.",
+            "Verify enrolment by a test sign-in.", "Disable accounts that fail enrolment within 7 days."]}],
+    },
+    "logging": {
+        "title": "Logging and Monitoring Policy", "concepts": ["logging", "monitoring", "retention"],
+        "statements": ["Security-relevant events are logged, protected from tampering and monitored.",
+                       "Log retention meets the strictest applicable legal and contractual requirement."],
+        "procedures": [{"title": "Daily log review", "owner": "SOC analyst", "steps": [
+            "Open the SIEM dashboard for the previous 24 hours.", "Triage alerts by asset criticality.",
+            "Open an incident for any confirmed malicious activity.", "Record the review and its outcome."]}],
+    },
+    "incident_response": {
+        "title": "Incident Response Policy", "concepts": ["incident_response", "breach_notification", "lessons_learned", "evidence"],
+        "statements": ["Security incidents are reported, contained and reviewed through a documented process.",
+                       "Personal data breaches are assessed for regulatory notification without delay."],
+        "procedures": [{"title": "Handle an incident", "owner": "CSIRT lead", "steps": [
+            "Classify severity using asset criticality.", "Contain with an approved playbook; high-impact actions need approval.",
+            "Preserve evidence with event IDs.", "Assess notification duties and record the awareness time.",
+            "Run an after-action review and propose policy updates."]}],
+    },
+    "vulnerability_management": {
+        "title": "Vulnerability Management Policy", "concepts": ["vulnerability_management", "security_testing"],
+        "statements": ["Vulnerabilities are identified, prioritized by risk and fixed within defined windows.",
+                       "Systems are security-tested regularly and after significant change."],
+        "procedures": [{"title": "Remediate a verified finding", "owner": "System owner", "steps": [
+            "Receive the verified finding from the risk register.", "Set the fix deadline from severity and asset criticality.",
+            "Apply the fix or an approved compensating control.", "Request a retest and close the risk only after verification."]}],
+    },
+    "continuity": {
+        "title": "Business Continuity Policy", "concepts": ["continuity", "backup"],
+        "statements": ["Critical services have tested recovery plans that satisfy RTO + WRT <= MTD.",
+                       "Backups meet each service's RPO and are restore-tested."],
+        "procedures": [{"title": "Restore test", "owner": "Infrastructure lead", "steps": [
+            "Select a backup at random.", "Restore it to an isolated environment and time the restore.",
+            "Compare the restore point with the RPO and the duration with the RTO.", "Record the result and fix any gap."]}],
+    },
+    "data_protection": {
+        "title": "Data Protection and Retention Policy", "concepts": ["personal_data", "retention", "deletion", "data_transfer"],
+        "statements": ["Personal data is processed lawfully, minimized and kept no longer than needed.",
+                       "Retention and deletion follow a schedule that resolves conflicting obligations by documented decision.",
+                       "Personal data leaves the country only through an approved transfer mechanism."],
+        "procedures": [{"title": "Handle an erasure request", "owner": "Data protection officer", "steps": [
+            "Verify the requester's identity.", "Locate the data across systems, backups and logs.",
+            "Check retention obligations that may require keeping some records.",
+            "Erase or restrict the rest and confirm to the requester in writing."]}],
+    },
+    "cryptography": {
+        "title": "Cryptography Policy", "concepts": ["cryptography"],
+        "statements": ["Sensitive data is encrypted in transit and at rest with approved algorithms.",
+                       "Keys are generated, stored and rotated under key management rules."],
+        "procedures": [{"title": "Rotate a key", "owner": "Security engineering", "steps": [
+            "Generate the new key in the approved key store.", "Deploy it and re-encrypt or re-sign data as needed.",
+            "Revoke the old key after confirming no dependency.", "Record the rotation."]}],
+    },
+    "supplier": {
+        "title": "Supplier Security Policy", "concepts": ["supplier"],
+        "statements": ["Suppliers that handle our data or services meet contractual security terms.",
+                       "SLAs contain measurable recovery, data-loss and notification terms."],
+        "procedures": [{"title": "Onboard a supplier", "owner": "Procurement", "steps": [
+            "Classify the data and services the supplier will touch.", "Run the SLA review for measurable terms.",
+            "Add processor clauses where personal data is involved.", "Record the supplier in the register."]}],
+    },
+    "ai_governance": {
+        "title": "AI Governance Policy", "concepts": ["ai_governance"],
+        "statements": ["Every AI system has an owner, an intended purpose and an impact assessment.",
+                       "AI systems act within defined privilege boundaries; disruptive actions need human approval.",
+                       "AI outputs are labelled as AI-inferred until verified or approved by a person."],
+        "procedures": [{"title": "Register an AI system", "owner": "AI system owner", "steps": [
+            "Record purpose, model, hosting, data categories and autonomy level in the AI register.",
+            "Run the impact assessment and the register checks.", "Define the allowlist or action boundaries.",
+            "Obtain approval before deployment and re-assess after significant change."]}],
+    },
+}
+CONCEPT_TO_TOPIC = {concept: key for key, topic in TOPICS.items() for concept in topic["concepts"]}
+
+
+def topic_for(value):
+    value = text_field(value, "topic")
+    if value in TOPICS:
+        return value
+    for key, topic in TOPICS.items():
+        if topic["title"].casefold() == value.casefold():
+            return key
+    if value in CONCEPT_TO_TOPIC:
+        return CONCEPT_TO_TOPIC[value]
+    raise ValueError("Unknown topic. Use one of: " + ", ".join(sorted(TOPICS)))
+
+
+def strictest(obligations):
+    """Keep the strictest parameter per obligation type, scope and audience."""
+    best = {}
+    for control_id, item in obligations:
+        key = (item["type"], tuple(item["scope"]), item.get("audience"))
+        current = best.get(key)
+        if current is None:
+            best[key] = (control_id, item)
+            continue
+        old = current[1]
+        if (item["type"] == "retention_min_days" and item["days"] > old["days"]) or \
+                (item["type"] in ("retention_max_days", "patch_within_days") and item["days"] < old["days"]) or \
+                (item["type"] == "notify_within_hours" and item["hours"] < old["hours"]):
+            best[key] = (control_id, item)
+    return best
+
+
+def describe_obligation(item):
+    scope = ", ".join(item["scope"]).replace("_", " ")
+    return {
+        "retention_min_days": f"Keep {scope} for at least {item.get('days')} days.",
+        "retention_max_days": f"Delete {scope} within {item.get('days')} days once no longer needed.",
+        "notify_within_hours": f"Notify the {item.get('audience', 'authority')} within {item.get('hours')} hours of awareness.",
+        "erase_on_request": f"Erase {scope} on a valid request unless a documented legal exception applies.",
+        "minimize_retention": f"Keep {scope} only as long as the purpose requires.",
+        "minimize": f"Collect only the {scope} the purpose needs.",
+        "transfer_restricted": f"Transfer {scope} abroad only through an approved mechanism or licence.",
+        "portability_right": f"Provide {scope} in a machine-readable format on request.",
+        "patch_within_days": f"Install critical security patches within {item.get('days')} days of release.",
+    }.get(item["type"], item["type"])
+
+
+PROCEDURE_SYSTEM = (
+    "You expand security procedures. Keep each procedure's intent, keep steps short and actionable, "
+    'at most 10 steps each. Reply as JSON: {"procedures": [{"title": str, "steps": [str]}]} in the same order.'
+)
+
+
+def generate_policy(corpus, record):
+    topic_key = topic_for(record.get("topic"))
+    topic = TOPICS[topic_key]
+    organization = text_field(record.get("organization", "Pandemonium Lab Enterprise"), "organization")
+    frameworks = record.get("frameworks") or corpus.resolve(record.get("applicable_standards")) or list(corpus.frameworks)
+    if not isinstance(frameworks, list) or any(fid not in corpus.frameworks for fid in frameworks):
+        raise ValueError("frameworks must list known framework IDs")
+    controls = [
+        (key, control) for key, control in sorted(corpus.controls.items())
+        if control["framework_id"] in frameworks and set(control["concepts"]) & set(topic["concepts"])
+    ]
+    trace = [key for key, _ in controls]
+    obligations = [(key, item) for key, control in controls for item in control.get("obligations", [])]
+    standards = [
+        {"text": describe_obligation(item), "parameter": item, "traces_to": [key], "basis": "strictest applicable parameter"}
+        for key, item in strictest(obligations).values()
+    ]
+    standards += [
+        {"text": control["summary"], "traces_to": [key], "basis": "framework requirement"}
+        for key, control in controls if not control.get("obligations")
+    ]
+    procedures = [{**proc, "tier": "procedure", "traces_to": trace, "provenance": "template"} for proc in topic["procedures"]]
+    method = "deterministic_template"
+    if record.get("expand_with_llm") and llm.configured():
+        try:
+            reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}))
+            expanded = reply.get("procedures")
+            if isinstance(expanded, list) and len(expanded) == len(procedures) and all(
+                isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10
+                and all(isinstance(step, str) and 0 < len(step) <= 300 for step in p["steps"]) for p in expanded
+            ):
+                procedures = [{**original, "steps": new["steps"], "provenance": "ai_inferred"}
+                              for original, new in zip(procedures, expanded)]
+                method = "template_with_llm_procedures"
+        except llm.LLMError:
+            pass
+    conflicts = [
+        c for c in detect_conflicts(corpus, framework_sources(corpus, frameworks))
+        if c["first"].get("control_id") in trace or any(w.get("control_id") in trace for w in c["with"])
+    ]
+    return {
+        "organization": organization,
+        "topic": topic_key,
+        "frameworks": frameworks,
+        "hierarchy": [
+            {"tier": "policy", "level": 1, "title": topic["title"], "audience": "All staff and contractors",
+             "approver": "Executive management / CISO", "review_cycle": "annual",
+             "statements": [{"text": s, "traces_to": trace} for s in topic["statements"]]},
+            {"tier": "standard", "level": 2, "title": topic["title"].replace("Policy", "Standard"),
+             "approver": "CISO", "requirements": standards},
+            {"tier": "procedure", "level": 3, "procedures": procedures, "approver": "Process owner"},
+        ],
+        "open_conflicts": conflicts,
+        "method": method,
+        "status": "draft_for_review",
+    }
+
+
+SEVERITY = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+DISRUPTIVE = ("block", "isolate", "disable", "exploit", "attack", "delete", "shutdown", "quarantine")
+
+
+def assess_ai_systems(record, assets):
+    """Check AI systems against ISO/IEC 42001 and privacy duties. Returns findings per system."""
+    systems = objects(record.get("systems"), "systems", limit=50)
+    results = []
+    for system in systems:
+        system_id = text_field(system.get("system_id"), "system_id")
+        issues = []
+
+        def add(severity, refs, text):
+            issues.append({"severity": severity, "controls": refs, "finding": text})
+
+        actions = [str(a).casefold() for a in system.get("actions", [])]
+        data = {str(d).casefold() for d in system.get("data_categories", [])}
+        autonomy = system.get("autonomy", "advisory")
+        if autonomy not in ("advisory", "human_approved", "autonomous"):
+            raise ValueError(f"{system_id}: autonomy must be advisory, human_approved or autonomous")
+        targets = system.get("target_assets", [])
+        critical = [a for a in targets if assets.get(a, {}).get("criticality_tier") in ("high", "critical")]
+        disruptive = [a for a in actions if any(word in a for word in DISRUPTIVE)]
+        if not system.get("owner"):
+            add("high", ["ISO42001:A.3"], "No accountable owner is recorded.")
+        if system.get("offensive") or any(w in a for a in actions for w in ("exploit", "attack", "scan")):
+            if not system.get("scope_allowlist"):
+                add("critical", ["ISO42001:A.9"], "Offensive capability without a hard-coded scope allowlist.")
+        if autonomy == "autonomous" and disruptive and critical and not system.get("human_oversight"):
+            add("high", ["ISO42001:A.9", "ISO42001:6.1.4"],
+                f"Autonomous disruptive actions ({', '.join(disruptive)}) on high-criticality assets ({', '.join(critical)}) without human approval.")
+        if data & {"pii", "personal_data", "credentials"}:
+            if system.get("model", {}).get("hosting") == "remote":
+                add("high", ["GDPR:Art.44", "PDPL:Art.14", "ISO42001:A.7"],
+                    "Personal data may leave the environment through a remote model; minimize or anonymize before sending.")
+            if not system.get("lawful_basis"):
+                add("medium", ["GDPR:Art.6", "PDPL:Art.2"], "No lawful basis recorded for processing personal data.")
+            if not system.get("data_minimization"):
+                add("medium", ["GDPR:Art.5(1)(c)", "ISO42001:A.7"], "No data minimization measure recorded.")
+            if autonomy == "autonomous" and any("disable" in a or "account" in a for a in actions):
+                add("medium", ["GDPR:Art.22", "ISO42001:A.9"], "Automated decisions affecting people need human review.")
+        uses_llm = system.get("uses_llm", "llm" in str(system.get("model", {}).get("name", "")).casefold())
+        untrusted = system.get("untrusted_inputs") or []
+        if uses_llm and not system.get("prompt_injection_controls"):
+            severity = "high" if untrusted or system.get("team") in ("red", "blue") else "medium"
+            add(severity, ["ISO42001:A.6", "ISO42001:A.9"],
+                "LLM component without recorded prompt-injection controls"
+                + (f" while reading untrusted input ({', '.join(map(str, untrusted))})." if untrusted else "."))
+        if not system.get("evaluation", {}).get("metrics"):
+            add("medium", ["ISO42001:A.6"], "No recorded evaluation metrics (e.g. precision, recall, verification rate).")
+        if not system.get("decision_logging"):
+            add("medium", ["ISO42001:A.6"], "Decisions are not logged for traceability.")
+        if not system.get("impact_assessment_ref"):
+            add("medium", ["ISO42001:6.1.4", "ISO42001:A.5"], "No AI impact assessment reference.")
+        worst = max((SEVERITY[i["severity"]] for i in issues), default=0)
+        results.append({
+            "system_id": system_id, "name": system.get("name"), "owner": system.get("owner"),
+            "autonomy": autonomy, "model_risk": next((k for k, v in SEVERITY.items() if v == worst), "low"),
+            "issues": issues, "deployable": worst < SEVERITY["high"],
+        })
+    return {"systems": results, "status": "needs_human_review",
+            "summary": {"systems": len(results), "blocked": sum(1 for r in results if not r["deployable"])}}

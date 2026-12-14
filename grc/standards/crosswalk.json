@@ -1,0 +1,241 @@
+{
+ "note": "Curated crosswalk seeds for the lab. Each link was written by the team and records why the controls relate. Treat it as reviewed reference data and extend it through /api/v1/compliance/reviews.",
+ "scope_overlaps": {
+  "audit_logs": [
+   "personal_data"
+  ],
+  "backups": [
+   "personal_data"
+  ]
+ },
+ "links": [
+  [
+   "ISO27001:A.8.15",
+   "PCIDSS:10.2.1",
+   "overlapping",
+   "Both require audit logging; PCI fixes the scope to cardholder data components while ISO leaves scope to the risk assessment."
+  ],
+  [
+   "ISO27001:A.8.15",
+   "NIST80053:AU-2",
+   "equivalent",
+   "Both require defining and producing security event logs."
+  ],
+  [
+   "ISO27001:A.8.16",
+   "NIST80053:SI-4",
+   "equivalent",
+   "Both require monitoring systems for anomalous or malicious activity."
+  ],
+  [
+   "ISO27001:A.8.16",
+   "PCIDSS:10.4.1",
+   "partial",
+   "PCI adds a fixed daily log review frequency that ISO does not set."
+  ],
+  [
+   "NIST80053:AU-11",
+   "PCIDSS:10.5.1",
+   "partial",
+   "AU-11 leaves the retention period to the organization; PCI fixes it at 12 months."
+  ],
+  [
+   "ISO27001:A.5.33",
+   "PCIDSS:10.5.1",
+   "partial",
+   "ISO requires protecting records; PCI adds a fixed log retention minimum."
+  ],
+  [
+   "ISO27001:A.8.10",
+   "GDPR:Art.17",
+   "partial",
+   "ISO requires deleting data no longer needed; GDPR adds an individual right to request erasure."
+  ],
+  [
+   "ISO27001:A.8.10",
+   "PDPL:Art.4",
+   "partial",
+   "Both require deleting data when no longer needed; PDPL ties it to the end of the processing purpose."
+  ],
+  [
+   "GDPR:Art.17",
+   "PDPL:Art.2",
+   "overlapping",
+   "Both give data subjects an erasure right; exceptions and procedures differ."
+  ],
+  [
+   "GDPR:Art.5(1)(e)",
+   "PDPL:Art.3",
+   "equivalent",
+   "Both limit retention to what the processing purpose needs."
+  ],
+  [
+   "GDPR:Art.33",
+   "PDPL:Art.7",
+   "overlapping",
+   "Both set a 72-hour regulator notice from awareness; the regulator and notice content differ."
+  ],
+  [
+   "GDPR:Art.33",
+   "NIST80053:IR-6",
+   "partial",
+   "IR-6 requires reporting within an organization-defined time; GDPR fixes 72 hours to the supervisory authority."
+  ],
+  [
+   "GDPR:Art.44",
+   "PDPL:Art.14",
+   "overlapping",
+   "Both restrict transfers abroad; PDPL requires a licence from the Centre."
+  ],
+  [
+   "GDPR:Art.32",
+   "ISO27001:A.8.24",
+   "partial",
+   "GDPR names encryption as one measure; ISO A.8.24 covers cryptography rules and key management."
+  ],
+  [
+   "GDPR:Art.37",
+   "PDPL:Art.8",
+   "partial",
+   "GDPR requires a DPO only in some cases; PDPL requires one for controllers and processors."
+  ],
+  [
+   "ISO27001:A.5.15",
+   "NIST80053:AC-2",
+   "partial",
+   "ISO sets access control rules; AC-2 covers the account life cycle."
+  ],
+  [
+   "ISO27001:A.8.2",
+   "NIST80053:AC-6",
+   "overlapping",
+   "Both restrict privileged access."
+  ],
+  [
+   "ISO27001:A.8.2",
+   "PCIDSS:7.2.1",
+   "overlapping",
+   "Both apply least privilege; PCI scopes it to the cardholder data environment."
+  ],
+  [
+   "ISO27001:A.8.5",
+   "PCIDSS:8.4.2",
+   "partial",
+   "PCI mandates MFA into the CDE; ISO requires secure authentication without mandating MFA."
+  ],
+  [
+   "ISO27001:A.8.5",
+   "NIST80053:IA-2",
+   "overlapping",
+   "Both require authenticating users securely."
+  ],
+  [
+   "ISO27001:A.8.8",
+   "PCIDSS:6.3.3",
+   "partial",
+   "PCI fixes a one-month patch window for critical patches."
+  ],
+  [
+   "ISO27001:A.8.8",
+   "NIST80053:RA-5",
+   "overlapping",
+   "Both require finding and remediating vulnerabilities."
+  ],
+  [
+   "ISO27001:A.8.29",
+   "PCIDSS:11.4.2",
+   "partial",
+   "PCI requires annual internal penetration tests; ISO requires security testing in the development life cycle."
+  ],
+  [
+   "NIST80053:CA-8",
+   "PCIDSS:11.4.2",
+   "overlapping",
+   "Both require penetration testing; PCI fixes the annual frequency."
+  ],
+  [
+   "ISO27001:A.5.26",
+   "NIST80053:IR-4",
+   "equivalent",
+   "Both require handling incidents with documented procedures."
+  ],
+  [
+   "ISO27001:A.5.24",
+   "PCIDSS:12.10.1",
+   "overlapping",
+   "Both require an incident response plan; PCI requires immediate readiness."
+  ],
+  [
+   "ISO27001:A.5.27",
+   "NIST80053:IR-8",
+   "partial",
+   "IR-8 includes updating the plan from lessons learned; ISO A.5.27 is about learning from incidents."
+  ],
+  [
+   "ISO27001:A.8.13",
+   "NIST80053:CP-9",
+   "equivalent",
+   "Both require protected, tested backups."
+  ],
+  [
+   "ISO27001:A.5.30",
+   "NIST80053:CP-2",
+   "overlapping",
+   "Both require planned continuity with recovery objectives."
+  ],
+  [
+   "ISO27001:6.1.2",
+   "NIST80053:RA-3",
+   "equivalent",
+   "Both require a repeatable risk assessment of likelihood and impact."
+  ],
+  [
+   "ISO27001:6.1.2",
+   "ISO42001:6.1.2",
+   "partial",
+   "ISO 42001 extends risk assessment to AI-specific risks to individuals and society."
+  ],
+  [
+   "ISO27001:6.1.3",
+   "ISO42001:6.1.3",
+   "partial",
+   "Both require documented treatment; 42001 applies it to AI risks."
+  ],
+  [
+   "ISO42001:6.1.4",
+   "GDPR:Art.35",
+   "partial",
+   "Both require assessing impacts on individuals before high-risk processing; DPIA is limited to personal data."
+  ],
+  [
+   "ISO42001:A.9",
+   "GDPR:Art.22",
+   "partial",
+   "Both limit unsupervised automated decisions; GDPR covers only decisions with significant effects on people."
+  ],
+  [
+   "ISO27001:A.5.19",
+   "PCIDSS:12.8.1",
+   "partial",
+   "PCI requires a list of service providers with account data access."
+  ],
+  [
+   "ISO27001:A.5.19",
+   "GDPR:Art.28",
+   "partial",
+   "GDPR requires a contract with specific terms for processors of personal data."
+  ],
+  [
+   "ISO27001:A.8.20",
+   "NIST80053:SC-7",
+   "overlapping",
+   "Both require controlling network boundaries."
+  ],
+  [
+   "ISO27001:A.8.20",
+   "PCIDSS:1.2.1",
+   "overlapping",
+   "Both require managed network security controls."
+  ]
+ ]
+}

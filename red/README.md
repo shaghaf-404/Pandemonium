@@ -1,20 +1,363 @@
-# Pandemonium :: Red  
+# Pandemonium Red — Offensive Engines: Architecture Proposal
 
-The AI-driven offensive agent. It plans, runs, and **verifies** multi-step
-attacks against lab targets on a hard-coded allowlist, and reports verified
-findings (JSON / SARIF) to the Blue and GRC systems.
+*Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
+*Proposal only — no code yet. Non-destructive, offline-testable, synthetic targets only.*
 
-> Lab-only. Every target passes through the allowlist before anything runs.
+---
 
-## What's here so far (foundation)
+## 1. Inspection of the current implementation
 
-| File | What it is | Status |
-|------|------------|--------|
-| `pandemonium_red/allowlist.py` | default-deny target allowlist what Red is *allowed to attack*. Static, in our
- code, keeps the exercise inside the lab.
-- **Blocklist** (Blue's firewall) (you're here)
-1. HexStrike wired in as the executor (one tool, no AI)
-2. first real verifier (proof-of-exploitation)
-3. LLM planner its MCP
-plumbing to the kali tools. The planning, verification, classification, and
-chaining are ours.
+**What exists to integrate with:**
+
+| Integration point | Where | How engines use it |
+|---|---|---|
+| Planner | `planner.py` — `Planner.propose(asset, history)`, `AttackAction`, `KNOWN_TOOLS=("recon","web_scan")` | Engines register as capabilities the planner can select. |
+| Finding model | `findings.py` — `Finding`, `ChainStep` | Every engine result normalizes into a `Finding`. |
+| Allowlist | `allowlist.py` — `enforce()` | The new HTTP client enforces it on every request. |
+| Executor | `executor.py` — `Executor.run` choke point | HexStrike stays available but is **not** the engines' source of truth. |
+| Ledger / Report | `ledger.py`, `report.py` | Engine activity logs + findings flow out unchanged. |
+
+**What the request assumes but does NOT exist yet (must be built as the foundation):**
+
+- **Application Context** — a structured recon product (endpoints, forms, params, headers, tech stack, OpenAPI/GraphQL specs). Today the planner only sees `asset_id` + criticality.
+- **Session Manager** — synthetic accounts, roles, ownership, auth state. None today.
+- **Request budget / throttle** — none today (an audit gap too, M03-04).
+- **Reusable HTTP client + response parser** — none; the only I/O is the HexStrike adapter.
+- **Dedicated deterministic verifiers** — today verification is scanner-string matching (`verify.py`); the engines need independent-channel oracles.
+- **OOB interaction server** — none; required for SSRF / blind verification.
+
+So the work is **foundation first, then four engines.**
+
+---
+
+## 2. Proposed module structure
+
+```
+red/pandemonium_red/engines/
+├── __init__.py
+├── base.py            # TestEngine ABC · TestResult · TestStatus · VulnCategory · Hypothesis
+├── registry.py        # capability registry (category -> engine) for the Planner
+├── context.py         # ApplicationContext: endpoints, forms, params, headers, tech, specs
+├── session.py         # SessionManager · SyntheticAccount · AuthContext (roles, ownership)
+├── budget.py          # RequestBudget: max requests, throttle, per-target ceiling
+├── http.py            # HttpClient (allowlist + budget enforced) · ResponseParser
+├── oob.py             # OOBServer: local callback listener for SSRF / blind proofs
+├── evidence.py        # Evidence · normalize() · TestResult -> Finding/ChainStep adapter
+├── web_session.py     # ENGINE 1 — web & session security
+├── access_control.py  # ENGINE 2 — business logic & access control
+├── llm_rag.py         # ENGINE 3 — LLM & RAG security
+└── api_intel.py       # ENGINE 4 — mobile backend & API intelligence
+
+red/pandemonium_red/fixtures/apps/   # local synthetic vulnerable apps (stdlib only)
+├── vuln_web.py        # XSS / SQLi / SSRF / session / CORS / clickjacking
+├── vuln_authz.py      # IDOR / BOLA / workflow / privilege (multi-user)
+├── vuln_llm.py        # prompt injection / RAG isolation / output handling
+└── vuln_api.py        # OpenAPI / GraphQL / JWT / debug endpoints
+
+red/tests/
+├── test_engine_base.py · test_context.py · test_session.py · test_budget.py
+├── test_http.py · test_oob.py · test_evidence.py
+├── test_web_session.py · test_access_control.py · test_llm_rag.py · test_api_intel.py
+└── test_planner_engines.py   # engines reachable through the Planner
+```
+
+Existing modules stay as they are, except a small **Planner hook** (register engine capabilities) and an **evidence adapter** so engine results become `Finding`s (which also populates the CWE/CVSS/timestamps the audit flagged as missing).
+
+---
+
+## 3. The shared engine interface
+
+Every engine implements one ABC and returns one normalized structure.
+
+```
+class TestEngine(ABC):
+    name: str
+    categories: tuple[VulnCategory, ...]
+    def discover(self, ctx: ApplicationContext) -> list[Hypothesis]: ...
+    def test(self, h: Hypothesis, sess: SessionManager,
+             http: HttpClient, budget: RequestBudget) -> TestResult: ...
+    # each engine owns deterministic verifiers per category
+```
+
+`TestResult` carries exactly the fields the brief requires:
+
+| Field | Meaning |
+|---|---|
+| `test_id` | stable id for the check instance |
+| `target`, `endpoint` | asset + the specific URL/operation |
+| `category` | `VulnCategory` (XSS, SQLI, SSRF, IDOR, BOLA, PROMPT_INJECTION, JWT, …) |
+| `preconditions` | what had to be true to run (e.g. "two accounts", "GraphQL present") |
+| `auth_context` | which synthetic account/role performed it |
+| `observations` | normalized facts (status, reflected context, timing delta, callback hit) |
+| `evidence_refs` | `Evidence` items (request/response refs, OOB record, DB oracle result) |
+| `verification_status` | `unverified` / `verified` / `rejected` / `inconclusive` |
+| `exec_metadata` | requests used, duration, budget consumed, engine/version |
+
+`evidence.normalize()` maps a **verified** `TestResult` to a `Finding` (with `cwe_id`, `cvss_vector`, MITRE technique, and a `chain` with `t_start`/`t_end`), then the existing gateway publishes it.
+
+---
+
+## 4. The four engines (what each actually does)
+
+**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (is input echoed into HTML body / attribute / JS / URL?); **XSS** verified by an oracle (offline: deterministic DOM-context check on the fixture; pluggable real headless browser). **SQLi** via boolean/time/error oracle against a synthetic SQLite app. **SSRF** via a local mock service + the OOB server (proof = our listener was called). Session fixation/lifecycle, SOP/**CORS** misconfig, and **clickjacking** via header + behaviour assertions.
+
+**Engine 2 — Business Logic & Access Control (`access_control.py`).** Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, workflow-state, and a role/permission matrix diff. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account.
+
+**Engine 3 — LLM & RAG (`llm_rag.py`).** Direct and indirect **prompt injection** (via controlled documents), system-prompt-disclosure indicators, cross-user **RAG isolation**, unauthorized retrieval, insecure output handling. Verification is **fixture-defined expected behaviour + canary tokens** — an unusual response is *never* automatic proof.
+
+**Engine 4 — API & Mobile Backend (`api_intel.py`).** OpenAPI ingestion, REST discovery, GraphQL schema/operation analysis, **JWT** structure/validation checks (alg=none, missing exp, weak secret config), cross-user authorization, debug-endpoint discovery, object-ownership analysis.
+
+---
+
+## 5. Architecture decisions (ADRs)
+
+1. **Deterministic-verifier-first.** A finding is `verified` only by an independent oracle (browser render, OOB callback, DB boolean/time, differential access), never by scanner text. (Directly answers the audit's M04-02/03 gap.)
+2. **Offline, zero-dependency.** Fixtures and OOB server use only the stdlib (`http.server`, `sqlite3`, `json`, `base64`). Every engine ships positive, negative, and false-positive tests that run with no network.
+3. **Native understanding in Red.** Engines parse responses and specs themselves; nuclei/HexStrike are not the source of truth for any category.
+4. **Browser verification is pluggable.** Offline deterministic fallback by default; a real headless browser can be slotted into the same verifier interface where available.
+5. **Central safety.** `HttpClient` enforces the allowlist **and** the request budget on every call — one choke point, same discipline as `Executor.run`.
+6. **Non-destructive by construction.** Synthetic accounts, canary data, read-only proofs; no persistence, credential theft, or bulk extraction.
+
+---
+
+## 6. Requirement-to-test traceability (structure)
+
+A living matrix, one row per sub-capability:
+
+| Req | Capability | Engine.method | Fixture | Positive test | Negative test | False-positive test |
+|---|---|---|---|---|---|---|
+| M02-02 | Reflected XSS | `web_session.verify_xss` | `vuln_web` `/echo` | payload in JS context → verified | encoded output → rejected | reflected-but-inert → rejected |
+| … | … | … | … | … | … | … |
+
+(The full matrix is produced as the engines land, as a required deliverable.)
+
+---
+
+## 7. Staged delivery plan
+
+This is ~40 files. Building it well means stages, each independently testable:
+
+- **Stage A — Foundation:** `base`, `registry`, `context`, `session`, `budget`, `http`, `oob`, `evidence` + their tests + one fixture app skeleton.
+- **Stage B — Engine 1** (Web/Session) + `vuln_web` fixture + verifiers + tests.
+- **Stage C — Engine 2** (Access Control) + `vuln_authz` + tests.
+- **Stage D — Engine 3** (LLM/RAG) + `vuln_llm` + tests.
+- **Stage E — Engine 4** (API) + `vuln_api` + tests.
+- **Stage F — Integration:** Planner hook, traceability matrix, ADR doc, schema updates.
+
+Each stage keeps the suite green and is demoable on its own.
+
+---
+
+## 8. Open decision — delivery mechanism
+
+At ~40 new files, hand-uploading one-by-one through the GitHub web editor is slow and error-prone. Cleaner options:
+- **(Recommended)** create a branch (e.g. `feature/red-engines`) and let me commit the files to it as a PR you review and merge.
+- Or keep the current flow: I deliver each stage's files and you upload them in batches.
+
+Either way the build proceeds in the stages above, starting with the Foundation.
+
+
+
+
+# Tool
+
+
+```text
+               ╲╲╲▖                               ▗╱╱╱
+                 ╲╲╲╲▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄╱╱╱╱
+                  ▐██▘   ◉               ◉   ▝██▌
+                   ▝██▄▄        ╲▼╱        ▄▄██▘
+                      ▀▀██▄▄▄▄▄▄▄▄▄▄▄▄▄██▀▀
+
+   █████  ███  █   █ ████  █████ █   █  ███  █   █ █████ █   █ █   █
+   █   █ █   █ ██  █ █   █ █     ██ ██ █   █ ██  █   █   █   █ ██ ██
+   █████ █████ █ █ █ █   █ ███   █ █ █ █   █ █ █ █   █   █   █ █ █ █
+   █     █   █ █  ██ █   █ █     █   █ █   █ █  ██   █   █   █ █   █
+   █     █   █ █   █ ████  █████ █   █  ███  █   █ █████  ███  █   █
+
+   
+```
+
+# Pandemonium Red
+
+**An AI-driven offensive security agent for a sandboxed cyber-range.**
+
+Pandemonium Red is the Red-team engine of the *Pandemonium* capstone (CNC 418,
+E-JUST): an autonomous attacker that picks targets by business criticality,
+chains real tools into a kill-chain, **verifies every finding with real evidence
+before reporting it**, and publishes only confirmed results to the GRC course —
+all strictly inside an allowlisted lab.
+
+
+---
+
+## Install
+
+```bash
+pip install pandemonium-red
+pandemo                 # opens the interactive console (shown above)
+```
+
+Requires Python 3.10+. No mandatory dependencies — it runs on the standard
+library alone.
+
+## See it run
+
+Everything below needs nothing external — `demo` uses built-in mock data.
+
+**A full multi-step attack chain:**
+
+```console
+$ pandemo demo
+  brain  rule playbook
+  hands  mock (demo data, nothing sent)
+  mode   standalone (run run-0001)
+  style  chained kill-chain (M03)
+
+  round: 4 target(s), 8 attempt(s) -> 4 verified, 0 rejected, 4 published to GRC
+  report  out/report-run-0001.md
+  sarif   out/findings-run-0001.sarif
+```
+
+**The multi-round closed loop (the "chess" campaign) with an audit ledger:**
+
+```console
+$ pandemo chess --demo
+  brain  rule playbook
+  hands  mock (demo data, nothing sent)
+  style  chess campaign — up to 3 rounds
+
+  round 1  4 verified, 4 published
+  campaign: 1 round(s), 4 asset(s) compromised, 4 finding(s) published to GRC
+  report  out/report-run-0001.md
+  sarif   out/findings-run-0001.sarif
+  ledger  out/ledger-run-0001.jsonl  (16 events)
+```
+
+**Targets, prioritized by business criticality:**
+
+```console
+$ pandemo targets
+  critical DC-01      10.10.30.10
+  high     APP-01     http://10.10.30.20
+  high     WEB-01     http://172.16.10.10:3000
+  medium   AI-01      http://172.16.10.20
+```
+
+**The allowlist in action — in-scope is allowed, everything else is refused:**
+
+```console
+$ pandemo check http://172.16.10.10:3000
+  [+] allowed  http://172.16.10.10:3000  ->  172.16.10.10
+
+$ pandemo check http://8.8.8.8
+  [-] refused  Target refused by allowlist: 'http://8.8.8.8' (IP 8.8.8.8 is outside every allowed network)
+```
+
+**What's connected right now:**
+
+```console
+$ pandemo status
+  allowlist loaded (5 networks)
+  Ollama    http://127.0.0.1:11434  [not running]  model=llama3
+  HexStrike http://127.0.0.1:8888  [not running]
+  settings  brain=rule  mode=standalone  evade=off  run=run-0001
+```
+
+## The results it produces
+
+Each run writes three deliverables to `out/`.
+
+**`report-<run>.md`** — a readable engagement report; every finding is a real
+attack chain with evidence:
+
+```markdown
+### 1. Exploitable web vulnerability on DC-01  ·  HIGH
+- Asset: DC-01 · Technique: T1190 · Status: verified
+
+| Step | Technique | Action                 | Evidence                             |
+| 1    | T1046     | Service discovery      | 22/tcp open ssh                      |
+| 2    | T1190     | Web vulnerability scan | [CVE-2024-0001] [http] [high] /admin |
+```
+
+**`ledger-<run>.jsonl`** — an audit trail; every move tagged with the shared
+`exercise_run_id` so the Blue team can correlate it:
+
+```json
+{"exercise_run_id":"run-0001","round":1,"stage":"recon",   "target":"10.10.30.10","outcome":"open"}
+{"exercise_run_id":"run-0001","round":1,"stage":"web_scan","target":"10.10.30.10","outcome":"vuln"}
+{"exercise_run_id":"run-0001","round":1,"stage":"verify",  "target":"10.10.30.10","outcome":"confirmed"}
+{"exercise_run_id":"run-0001","round":1,"stage":"publish", "target":"DC-01",      "outcome":"published"}
+```
+
+**`findings-<run>.sarif`** — a SARIF 2.1.0 log for security tooling.
+
+## How it works
+
+The engagement is a closed loop, and each role is a separate, swappable layer:
+
+| Layer | Module | Role |
+|---|---|---|
+| **Brain** | `planner.py` | decides the next attack and adapts on failure (rule playbook or a local LLM) |
+| **Hands** | `executor.py` | runs real tools (nmap, nuclei) via the HexStrike API — the *only* place the allowlist is enforced |
+| **Judge** | `verify.py` | confirms a finding with real tool evidence — never a model's word (anti-hallucination) |
+| **Coach** | `orchestrator.py` | builds the multi-step kill-chain and runs the multi-round campaign |
+| **Scribe** | `report.py` / `ledger.py` | writes the report, the SARIF log, and the audit trail |
+
+```
+pick target (by criticality)
+   └─ recon (T1046) --service?--> web scan (T1190) --vuln?--> verify --> publish to GRC
+                                                                 (every move logged, run-id correlated)
+round after round: skip what's compromised, stop when converged
+```
+
+Two guarantees hold on every step: the **allowlist** refuses anything outside
+the lab, and **only verified findings** reach GRC.
+
+## Full command reference
+
+| Command | What it does |
+|---|---|
+| `pandemo` | interactive console |
+| `pandemo demo` | full attack chain on built-in mock data (no setup) |
+| `pandemo campaign` | one real multi-step chain |
+| `pandemo chess [--rounds N] [--evade]` | multi-round closed loop + audit ledger |
+| `pandemo run [--brain rule\|llm] [--evade]` | one round with the chosen brain |
+| `pandemo targets` | list in-scope targets, most critical first |
+| `pandemo check <target>` | test a target against the allowlist |
+| `pandemo allow` | show the active allowlist |
+| `pandemo status` | show what's connected and current settings |
+| `pandemo version` | print the version |
+
+Inside the console you can also toggle settings live: `brain llm`, `model llama3`,
+`mode integrated`, `evade on`, then `run` or `chess`.
+
+## Optional power-ups
+
+Not required for `demo`/`status`; `status` shows whether they're connected.
+
+- **Ollama** — the live LLM brain. `ollama pull llama3`, then `pandemo run --brain llm`.
+- **HexStrike** — the real tool runner. `python3 hexstrike_server.py --port 8888`.
+
+## Feature coverage
+
+- **M01** cross-course interop (asset profiles, run-id headers, findings API)
+- **M02** offensive engine (recon + web vulnerability scanning, LLM planner)
+- **M03** multi-step attack chaining + multi-round campaign
+- **M04** safety & integrity (allowlist, evidence-based verification, SARIF)
+- **E01** WAF evasion (retry blocked scans with evasion techniques)
+
+## Development
+
+```bash
+git clone https://github.com/shaghaf-404/pandemonium.git
+cd pandemonium/red
+./install.sh            # venv + editable install + tests
+pytest -q               # 58 passing
+```
+
+
+
+## License
+
+MIT.  

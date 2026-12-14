@@ -1,0 +1,11 @@
+{
+  "source": "Synthetic Financial Services Cyber Directive 2026",
+  "text": "Synthetic Financial Services Cyber Directive 2026 (fictional, for the lab demo)\n\nArticle 1. Every regulated entity shall maintain an inventory of information assets with a named owner for each asset.\n\nArticle 2. Administrator audit logs shall be retained for a minimum of 2 years and protected against modification.\n\nArticle 3. Personal data of customers must be deleted within 30 days after the end of the business relationship and upon request of the customer.\n\nArticle 4. Personal data breaches must be reported to the Directive Authority within 48 hours of awareness.\n\nArticle 5. Remote access to production systems requires multi-factor authentication.\n\nArticle 6. Critical security patches must be installed within 14 days of release.\n\nArticle 7. Staff shall complete phishing awareness training every year.\n",
+  "frameworks": [
+    "ISO27001",
+    "PCIDSS",
+    "GDPR",
+    "PDPL",
+    "NIST80053"
+  ]
+}

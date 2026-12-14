@@ -1,0 +1,191 @@
+{
+ "framework_id": "PCIDSS",
+ "name": "PCI DSS v4.0.1",
+ "aliases": [
+  "PCI-DSS",
+  "PCI DSS",
+  "PCIDSS",
+  "PCI"
+ ],
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it.",
+ "controls": [
+  {
+   "control_id": "PCIDSS:1.2.1",
+   "ref": "1.2.1",
+   "title": "Network security control configuration standards",
+   "summary": "Define, implement and maintain configuration standards for network security controls.",
+   "concepts": [
+    "network_security"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:3.2.1",
+   "ref": "3.2.1",
+   "title": "Account data storage is kept to a minimum",
+   "summary": "Limit stored account data with documented retention and disposal policies and delete data past its retention period.",
+   "concepts": [
+    "retention",
+    "deletion"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:3.5.1",
+   "ref": "3.5.1",
+   "title": "PAN is unreadable wherever stored",
+   "summary": "Render stored primary account numbers unreadable with strong cryptography or equivalent methods.",
+   "concepts": [
+    "cryptography"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:4.2.1",
+   "ref": "4.2.1",
+   "title": "Strong cryptography in transmission",
+   "summary": "Protect cardholder data with strong cryptography over open, public networks.",
+   "concepts": [
+    "cryptography",
+    "network_security"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:5.2.1",
+   "ref": "5.2.1",
+   "title": "Anti-malware deployed",
+   "summary": "Deploy anti-malware on system components at risk from malware.",
+   "concepts": [
+    "malware"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:6.3.3",
+   "ref": "6.3.3",
+   "title": "Security patches installed",
+   "summary": "Install critical security patches within one month of release.",
+   "concepts": [
+    "vulnerability_management"
+   ],
+   "obligations": [
+    {
+     "type": "patch_within_days",
+     "days": 30,
+     "scope": [
+      "systems"
+     ]
+    }
+   ]
+  },
+  {
+   "control_id": "PCIDSS:6.4.2",
+   "ref": "6.4.2",
+   "title": "Automated protection for public-facing web applications",
+   "summary": "Deploy an automated technical solution that detects and prevents web-based attacks in front of public-facing web applications.",
+   "concepts": [
+    "secure_development",
+    "network_security"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:7.2.1",
+   "ref": "7.2.1",
+   "title": "Access control model",
+   "summary": "Define an access control model based on job function and least privilege.",
+   "concepts": [
+    "access_control",
+    "privileged_access"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:8.4.2",
+   "ref": "8.4.2",
+   "title": "MFA into the CDE",
+   "summary": "Require multi-factor authentication for all access into the cardholder data environment.",
+   "concepts": [
+    "authentication"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:10.2.1",
+   "ref": "10.2.1",
+   "title": "Audit logs enabled",
+   "summary": "Enable audit logs for all system components and cardholder data.",
+   "concepts": [
+    "logging"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:10.4.1",
+   "ref": "10.4.1",
+   "title": "Audit logs reviewed",
+   "summary": "Review security event and critical component logs at least once daily.",
+   "concepts": [
+    "monitoring",
+    "logging"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:10.5.1",
+   "ref": "10.5.1",
+   "title": "Audit log history retained",
+   "summary": "Retain audit log history for at least 12 months, with the most recent three months immediately available.",
+   "concepts": [
+    "logging",
+    "retention"
+   ],
+   "obligations": [
+    {
+     "type": "retention_min_days",
+     "days": 365,
+     "scope": [
+      "audit_logs"
+     ]
+    }
+   ]
+  },
+  {
+   "control_id": "PCIDSS:11.3.1",
+   "ref": "11.3.1",
+   "title": "Internal vulnerability scans",
+   "summary": "Run internal vulnerability scans at least once every three months.",
+   "concepts": [
+    "vulnerability_management",
+    "security_testing"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:11.4.2",
+   "ref": "11.4.2",
+   "title": "Internal penetration testing",
+   "summary": "Perform internal penetration testing at least once every 12 months and after significant changes.",
+   "concepts": [
+    "security_testing"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:12.3.1",
+   "ref": "12.3.1",
+   "title": "Targeted risk analysis",
+   "summary": "Perform a targeted risk analysis for requirements that allow flexible frequency.",
+   "concepts": [
+    "risk_assessment"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:12.8.1",
+   "ref": "12.8.1",
+   "title": "Third-party service provider list",
+   "summary": "Maintain a list of third-party service providers with which account data is shared.",
+   "concepts": [
+    "supplier"
+   ]
+  },
+  {
+   "control_id": "PCIDSS:12.10.1",
+   "ref": "12.10.1",
+   "title": "Incident response plan",
+   "summary": "Maintain an incident response plan ready to activate in a suspected or confirmed security incident.",
+   "concepts": [
+    "incident_response"
+   ]
+  }
+ ]
+}

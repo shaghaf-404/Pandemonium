@@ -26,7 +26,7 @@ from .findings import ChainStep, Finding
 from .gateway import AssetProfile
 
 #: tools the executor can actually run today; the brain is clamped to these.
-KNOWN_TOOLS = ("recon",)
+KNOWN_TOOLS = ("recon", "web_scan")
 DEFAULT_TOOL = "recon"
 
 
@@ -91,11 +91,11 @@ class RulePlanner(Planner):
             AttackAction(
                 asset_id=aid,
                 target=target,
-                tool="recon",
+                tool="web_scan",
                 technique="T1190",
                 title=f"Exploit public-facing application on {aid}",
                 stride_category="Tampering",
-                rationale="web-facing asset; attempt a known app exploit first",
+                rationale="web-facing asset; scan for a real web vulnerability first",
             ),
             AttackAction(
                 asset_id=aid,

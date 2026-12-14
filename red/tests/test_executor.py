@@ -16,6 +16,7 @@ from pandemonium_red.executor import (
     ExecutorError,
     HexStrikeExecutor,
     ToolResult,
+    looks_blocked,
 )
 
 # A tiny lab allowlist: one network that WEB-01 lives in.
@@ -62,6 +63,21 @@ def test_recon_maps_to_nmap_and_parses(monkeypatch):
     assert result.structured["request"]["target"] == "172.16.10.10"
 
 
+def test_web_scan_maps_to_nuclei_with_full_url(monkeypatch):
+    sent = {}
+    ex = HexStrikeExecutor(LAB, base_url="http://127.0.0.1:8888")
+    monkeypatch.setattr(
+        ex, "_send",
+        lambda path, body: sent.update(path=path, body=body) or {"success": True, "stdout": ""},
+    )
+    ex.run("web_scan", "http://172.16.10.10:3000")
+
+    assert sent["path"] == "/api/tools/nuclei"
+    # nuclei scans the full URL, it is NOT reduced to a bare host like nmap.
+    assert sent["body"]["target"] == "http://172.16.10.10:3000"
+    assert sent["body"]["severity"] == "critical,high,medium"
+
+
 def test_unknown_tool_raises(monkeypatch):
     ex = _exec(monkeypatch)
     with pytest.raises(ExecutorError):
@@ -82,3 +98,40 @@ def test_dry_run_still_enforces_allowlist():
     out = dry.run("recon", "172.16.10.10")
     assert out.structured["dry_run"] is True
     assert len(dry.calls) == 1
+
+
+# --- E01: WAF evasion ----------------------------------------------------
+
+def test_looks_blocked_detects_waf():
+    assert looks_blocked("HTTP/1.1 403 Forbidden (cloudflare)") is True
+    assert looks_blocked("3000/tcp open http") is False
+
+
+def test_evasion_retries_with_extra_args_when_blocked(monkeypatch):
+    calls = []
+    # First scan is blocked; the retry (with evasion args) gets through.
+    responses = [
+        {"success": True, "stdout": "403 Forbidden - blocked by Cloudflare"},
+        {"success": True, "stdout": "[CVE-1] [http] [high] /admin"},
+    ]
+
+    def fake_send(path, body):
+        calls.append(body.get("additional_args", ""))
+        return responses[len(calls) - 1]
+
+    ex = HexStrikeExecutor(LAB, evasion=True)
+    monkeypatch.setattr(ex, "_send", fake_send)
+    result = ex.run("web_scan", "http://172.16.10.10:3000")
+
+    assert len(calls) == 2                       # it retried once
+    assert "User-Agent" in calls[1]              # evasion args were added
+    assert result.structured["evasion_applied"] is True
+    assert result.structured["evaded_block"] is True
+    assert "high" in result.raw.lower()
+
+
+def test_no_evasion_when_disabled(monkeypatch):
+    ex = HexStrikeExecutor(LAB, evasion=False)
+    monkeypatch.setattr(ex, "_send", lambda p, b: {"success": True, "stdout": "403 forbidden"})
+    result = ex.run("web_scan", "http://172.16.10.10:3000")
+    assert "evasion_applied" not in result.structured

@@ -77,12 +77,15 @@ def _prompt() -> str:
 
 HELP = """commands:
   status             show what's connected (Ollama, HexStrike) and current settings
-  demo               run one full round with built-in mock data (no setup needed)
-  run                run one real round with the current settings
+  demo               run a full multi-step attack chain on built-in mock data
+  run                run one real round (independent attempts)
+  campaign           run a real multi-step attack chain (recon -> web scan)
+  chess              run the multi-round closed loop + write an audit ledger
   targets            list the targets in scope, most critical first
   brain [rule|llm]   show or switch the planner (llm needs Ollama)
   model <name>       set the LLM model name (e.g. llama3)
   mode [standalone|integrated]   show or switch where findings go
+  evade [on|off]     toggle WAF evasion retries (E01)
   check <target>     check one target against the allowlist
   allow              show the active allowlist
   clear              redraw the banner
@@ -100,6 +103,7 @@ def _default_settings() -> dict:
         "grc": DEFAULT_GRC_URL,
         "run_id": "run-0001",
         "out": "out",
+        "evade": False,
     }
 
 
@@ -111,7 +115,11 @@ class _MockExecutor(Executor):
     """
 
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        return ToolResult(tool=tool, target=target, ok=True, raw="22/tcp open ssh")
+        if "web" in tool.lower() or "nuclei" in tool.lower():
+            raw = f"[CVE-2024-0001] [http] [high] {target}/admin"
+        else:
+            raw = "22/tcp open ssh\n3000/tcp open http"
+        return ToolResult(tool=tool, target=target, ok=True, raw=raw)
 
 
 def _build_gateway(settings: dict, allowlist) -> Gateway:
@@ -124,35 +132,71 @@ def _build_gateway(settings: dict, allowlist) -> Gateway:
     )
 
 
-def _run_round(settings: dict, allowlist, *, demo: bool) -> int:
-    """Build the pieces, run one round, print a readable summary."""
-    if demo:
-        executor = _MockExecutor(allowlist)
-        hands = "mock (demo data, nothing sent)"
-    else:
-        executor = HexStrikeExecutor(allowlist, base_url=settings["hexstrike"])
-        hands = f"HexStrike @ {settings['hexstrike']}"
-
-    if settings["brain"] == "llm" and not demo:
-        if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
-            planner = build_planner("llm", model=settings["model"], ollama_url=settings["ollama"])
-            brain = f"LLM {settings['model']} (connected)"
-        else:
-            planner = build_planner("rule")
-            brain = f"LLM {settings['model']} unreachable -> rule playbook"
-    else:
-        planner = build_planner("rule")
-        brain = "rule playbook"
-
+def _print_header(brain, hands, settings, extra=""):
     print(_dim("  brain  ") + brain)
     print(_dim("  hands  ") + hands)
-    print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})\n")
+    print(_dim("  mode   ") + f"{settings['mode']} (run {settings['run_id']})")
+    if extra:
+        print(_dim("  style  ") + extra)
+    print()
 
-    result = Campaign(_build_gateway(settings, allowlist), executor, planner=planner).run_round()
+
+def _emit_reports(result, settings, ledger=None):
+    from .report import write_reports
+
+    paths = write_reports(result, settings["run_id"], Path(settings["out"]))
+    print(_dim("  report  ") + str(paths["markdown"]))
+    print(_dim("  sarif   ") + str(paths["sarif"]))
+    if ledger is not None:
+        lpath = ledger.write(Path(settings["out"]) / f"ledger-{settings['run_id']}.jsonl")
+        print(_dim("  ledger  ") + f"{lpath}  ({len(ledger.events)} events)")
+
+
+def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) -> int:
+    """Build the pieces, run one round, print a readable summary."""
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
+    hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
+    planner, brain = _planner_for(settings, demo)
+
+    _print_header(brain, hands, settings,
+                  "chained kill-chain (M03)" if chain else "independent attempts")
+
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner)
+    result = campaign.run_campaign() if chain else campaign.run_round()
     print("  " + _ok(result.summary))
-    if settings["mode"] == "standalone" and result.published:
-        print(_dim("  findings written under: ") + settings["out"])
+    _emit_reports(result, settings)
     return 0
+
+
+def _run_chess(settings: dict, allowlist, *, demo: bool, rounds: int = 3) -> int:
+    """Run the multi-round closed loop (chess) with a full audit ledger."""
+    from .ledger import RunLedger
+
+    executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
+    hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
+    planner, brain = _planner_for(settings, demo)
+
+    _print_header(brain, hands, settings, f"chess campaign — up to {rounds} rounds")
+
+    ledger = RunLedger(settings["run_id"])
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner, ledger=ledger)
+    result = campaign.run_chess(rounds=rounds)
+
+    for i, rr in enumerate(result.rounds, 1):
+        print(f"  {_dim('round ' + str(i))}  {rr.verified} verified, {rr.published} published")
+    print("  " + _ok(result.summary))
+    _emit_reports(result, settings, ledger=ledger)
+    return 0
+
+
+def _planner_for(settings: dict, demo: bool):
+    """Pick the planner (and a status label) from settings."""
+    if settings["brain"] == "llm" and not demo:
+        if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
+            return build_planner("llm", model=settings["model"], ollama_url=settings["ollama"]), \
+                f"LLM {settings['model']} (connected)"
+        return build_planner("rule"), f"LLM {settings['model']} unreachable -> rule playbook"
+    return build_planner("rule"), "rule playbook"
 
 
 def _status(settings: dict, allowlist) -> None:
@@ -167,7 +211,8 @@ def _status(settings: dict, allowlist) -> None:
     tag = _ok("connected") if hx_up else _bad("not running")
     print(_dim("  HexStrike ") + f"{settings['hexstrike']}  [{tag}]")
 
-    print(_dim("  settings  ") + f"brain={settings['brain']}  mode={settings['mode']}  run={settings['run_id']}")
+    print(_dim("  settings  ") + f"brain={settings['brain']}  mode={settings['mode']}  "
+          f"evade={'on' if settings.get('evade') else 'off'}  run={settings['run_id']}")
     if not llm_up and settings["brain"] == "llm":
         print(_dim("  note: ") + "brain is 'llm' but Ollama is down — `run` will use the rule playbook.")
 
@@ -229,9 +274,13 @@ def _console(allowlist_path: Path) -> int:
         elif cmd == "status":
             _status(settings, allowlist)
         elif cmd == "demo":
-            _run_round(settings, allowlist, demo=True)
+            _run_round(settings, allowlist, demo=True, chain=True)
         elif cmd == "run":
             _run_round(settings, allowlist, demo=False)
+        elif cmd == "campaign":
+            _run_round(settings, allowlist, demo=False, chain=True)
+        elif cmd == "chess":
+            _run_chess(settings, allowlist, demo=False)
         elif cmd == "targets":
             _targets(settings, allowlist)
         elif cmd == "brain":
@@ -252,6 +301,12 @@ def _console(allowlist_path: Path) -> int:
                 print(_dim(f"  mode = {arg}"))
             else:
                 print(_dim(f"  mode = {settings['mode']}  (use: mode standalone | mode integrated)"))
+        elif cmd == "evade":
+            if arg in ("on", "off"):
+                settings["evade"] = (arg == "on")
+                print(_dim(f"  evade = {arg}"))
+            else:
+                print(_dim(f"  evade = {'on' if settings['evade'] else 'off'}  (use: evade on | evade off)"))
         elif cmd == "check":
             _check(allowlist, arg)
         elif cmd == "allow":
@@ -276,6 +331,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
+    sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
+
+    p_chess = sub.add_parser("chess", help="run the multi-round closed loop + audit ledger")
+    p_chess.add_argument("--rounds", type=int, default=3, help="max rounds to play")
+    p_chess.add_argument("--demo", action="store_true", help="use built-in mock data")
+    p_chess.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
+
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
@@ -286,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
+    p_run.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
 
     args = parser.parse_args(argv)
 
@@ -309,12 +372,17 @@ def main(argv: list[str] | None = None) -> int:
         _targets(_default_settings(), allowlist)
         return 0
     if args.command == "demo":
-        return _run_round(_default_settings(), allowlist, demo=True)
+        return _run_round(_default_settings(), allowlist, demo=True, chain=True)
+    if args.command == "campaign":
+        return _run_round(_default_settings(), allowlist, demo=False, chain=True)
+    if args.command == "chess":
+        chess_settings = {**_default_settings(), "evade": args.evade}
+        return _run_chess(chess_settings, allowlist, demo=args.demo, rounds=args.rounds)
     if args.command == "run":
         settings = {
             "brain": args.brain, "model": args.model, "ollama": args.ollama,
             "hexstrike": args.hexstrike, "mode": args.mode, "grc": args.grc,
-            "run_id": args.run_id, "out": args.out,
+            "run_id": args.run_id, "out": args.out, "evade": args.evade,
         }
         return _run_round(settings, allowlist, demo=args.demo)
     return 2

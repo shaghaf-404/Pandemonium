@@ -13,6 +13,7 @@ from pandemonium_red.findings import ChainStep, Finding
 from pandemonium_red.verify import (
     OpenServiceVerifier,
     VerifierRegistry,
+    WebVulnVerifier,
     default_registry,
 )
 
@@ -78,3 +79,37 @@ def test_rejected_when_target_outside_allowlist():
     out = default_registry().verify(finding, ex)
     assert out.exploit_status == "rejected"
     assert out.verified_poc == ""
+
+
+# --- WebVulnVerifier (nuclei) -------------------------------------------
+
+def _web_finding(target: str = "http://172.16.10.10:3000") -> Finding:
+    return Finding(
+        target_asset="WEB-01",
+        title="Exploit public-facing application on WEB-01",
+        mitre_technique_id="T1190",
+        chain=[ChainStep(order=1, target=target, technique="T1190")],
+    )
+
+# A nuclei match line: [template] [protocol] [severity] matched-url
+NUCLEI_HIT = "[CVE-2021-1234] [http] [high] http://172.16.10.10:3000/admin"
+
+
+def test_web_verifier_applies_to_web_finding():
+    v = WebVulnVerifier()
+    assert v.applies_to(_web_finding()) is True
+    assert v.applies_to(_service_finding()) is False  # recon finding isn't its job
+
+
+def test_web_vuln_confirmed_on_serious_severity():
+    finding = default_registry().verify(_web_finding(), FakeExecutor(NUCLEI_HIT))
+    assert finding.exploit_status == "verified"
+    assert "high" in finding.verified_poc.lower()
+    assert "CVE-2021-1234" in finding.verified_poc
+
+
+def test_web_vuln_rejected_when_no_serious_finding():
+    # nuclei ran but found nothing worth reporting.
+    finding = default_registry().verify(_web_finding(), FakeExecutor("[inf] no issues"))
+    assert finding.exploit_status == "rejected"
+    assert finding.verified_poc == ""

@@ -1,0 +1,9 @@
+{
+  "asset_id": "WEB-01",
+  "budget": 150,
+  "options": [
+    {"strategy": "cold", "cost": 50, "recovery_minutes": 120, "data_loss_minutes": 60},
+    {"strategy": "warm", "cost": 100, "recovery_minutes": 25, "data_loss_minutes": 8},
+    {"strategy": "hot", "cost": 200, "recovery_minutes": 10, "data_loss_minutes": 2}
+  ]
+}
