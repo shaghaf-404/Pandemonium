@@ -238,7 +238,7 @@ class Soar:
     def approve(self, action_id: str, analyst: str, seen_hash: str, comment: str = "",
                 execute: bool = True) -> dict[str, Any]:
         a = self._need(action_id)
-        if not analyst or analyst.startswith("soar:"):
+        if not analyst or analyst.startswith(("soar:", "policy:")):
             raise SoarError("not_an_analyst", "approvals come from named analysts only")
         if a["state"] != "proposed":
             raise SoarError("bad_state", f"action is {a['state']}, not waiting for approval")
@@ -265,6 +265,32 @@ class Soar:
             if execute:
                 return self.execute(action_id)
         return self.store.action(action_id)
+
+    def policy_approve(self, action_id: str, policy: str, **evidence: Any) -> dict[str, Any]:
+        """Approval by the tiered-autonomy policy (soar/autonomy.py, SRS M07-02), never by a model.
+
+        Only for a one-approval action (Tier 3/4 assets) proposed by SOAR's own
+        rules; the same expiry, parameter hash and apply-time guards hold.
+        """
+        a = self._need(action_id)
+        if not policy.startswith("policy:"):
+            raise SoarError("not_a_policy", policy)
+        if a["state"] != "proposed":
+            raise SoarError("bad_state", f"action is {a['state']}, not waiting for approval")
+        if a["required_approvals"] != 1:
+            raise SoarError("needs_humans", "a critical asset needs two named analysts")
+        if self._expired(a):
+            self.store.update("actions", "action_id", action_id, state="expired")
+            raise SoarError("expired", "the proposal expired")
+        self.store.insert("approvals", {"action_id": action_id, "analyst": policy, "decision": "approve",
+                                        "kind": "apply", "params_hash": a["params_hash"],
+                                        "comment": f"auto: confidence {evidence.get('confidence')} >= "
+                                                   f"{evidence.get('threshold')} on a tier {evidence.get('tier')} asset",
+                                        "ts": self.clock()})
+        self._audit(policy, "auto_approved", a["case_id"], action_id, **evidence)
+        self.store.update("actions", "action_id", action_id, state="approved", t_approve=self.clock())
+        self._audit(SYSTEM, "quorum_reached", a["case_id"], action_id, approvers=[policy])
+        return self.execute(action_id)
 
     def reject(self, action_id: str, analyst: str, reason: str, false_positive: bool = True) -> dict[str, Any]:
         a = self._need(action_id)

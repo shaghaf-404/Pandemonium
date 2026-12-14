@@ -1,0 +1,26 @@
+title: ARP spoofing (an address moved to another MAC)
+id: d325f419-8ab1-405a-824d-5ec493d0d1ff
+status: experimental
+description: |
+  Zeek's ARPWatch::ARP_Spoof notice (configs/zeek/site/pandemonium/arp-spoof.zeek):
+  an ARP reply or gratuitous ARP claimed an IP address for a different MAC
+  than the one that held it a moment ago. This is how arpspoof, ettercap and
+  bettercap put themselves between a host and its gateway.
+references:
+  - https://attack.mitre.org/techniques/T1557/002/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.credential_access
+  - attack.collection
+  - attack.t1557.002
+logsource:
+  product: pandemonium
+  service: zeek
+detection:
+  selection:
+    rule_name: ARPWatch::ARP_Spoof
+  condition: selection
+falsepositives:
+  - A NIC replaced or a VRRP/HSRP failover (the old MAC goes quiet; spoofing keeps flapping)
+level: high

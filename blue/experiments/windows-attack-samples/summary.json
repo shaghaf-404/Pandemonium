@@ -3,8 +3,8 @@
   "files": 278,
   "records": 37364,
   "rejected": 0,
-  "files_with_detections": 54,
-  "seconds": 219.1,
+  "files_with_detections": 84,
+  "seconds": 186.5,
   "per_rule": [
     {
       "rule": "win_dcsync",
@@ -47,9 +47,33 @@
       "target_files": 2,
       "caught": 1,
       "recall": 0.5
+    },
+    {
+      "rule": "win_lolbin_proxy_execution",
+      "target_files": 13,
+      "caught": 13,
+      "recall": 1.0
+    },
+    {
+      "rule": "win_wmi_spawned_shell",
+      "target_files": 2,
+      "caught": 1,
+      "recall": 0.5
+    },
+    {
+      "rule": "win_wmi_event_subscription",
+      "target_files": 2,
+      "caught": 2,
+      "recall": 1.0
+    },
+    {
+      "rule": "win_registry_run_persistence",
+      "target_files": 4,
+      "caught": 4,
+      "recall": 1.0
     }
   ],
-  "targets_caught": 22,
-  "targets": 28,
-  "other_detections": 33
+  "targets_caught": 42,
+  "targets": 49,
+  "other_detections": 51
 }

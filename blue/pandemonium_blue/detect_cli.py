@@ -47,6 +47,18 @@ def cmd_rules_test(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_rules_matrix(args: argparse.Namespace) -> int:
+    from .detect import mixedos
+
+    out = Path(args.out) if args.out else Path(__file__).resolve().parent.parent / "experiments" / "mixed-os"
+    res = mixedos.write(out)
+    for r in res["rows"]:
+        print(f"{r['area']:<10} TP {r['tp']:>3} FP {r['fp']:>3} FN {r['fn']:>3} TN {r['tn']:>3}  "
+              f"P {r['precision']:.3f} R {r['recall']:.3f} F1 {r['f1']:.3f}")
+    print(f"-> {out}")
+    return 0
+
+
 def cmd_rules_list(args: argparse.Namespace) -> int:
     from .detect.ruletest import SIGMA_DIR
     from .detect.sigma import RuleSet
@@ -157,6 +169,9 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     r = sub.add_parser("rules", help="test and list the detection rules")
     rsub = r.add_subparsers(dest="rules_cmd", required=True)
     rsub.add_parser("test", help="run every rule's positive and negative test cases").set_defaults(func=cmd_rules_test)
+    mx = rsub.add_parser("matrix", help="mixed-OS confusion matrix over every rule test sample")
+    mx.add_argument("--out", help="output folder (default experiments/mixed-os)")
+    mx.set_defaults(func=cmd_rules_matrix)
     rsub.add_parser("list", help="list the rules with level and ATT&CK ids").set_defaults(func=cmd_rules_list)
     ev = rsub.add_parser("evtx", help="run the Windows rules over public attack logs (EVTX-ATTACK-SAMPLES)")
     ev.add_argument("--samples", help="folder of .evtx files (default var/datasets/evtx-attack-samples/repo)")

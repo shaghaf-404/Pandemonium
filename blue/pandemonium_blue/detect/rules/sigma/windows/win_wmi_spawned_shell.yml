@@ -1,0 +1,38 @@
+title: Shell or script host started by WMI (remote execution)
+id: bea4d048-7f22-4da7-b678-501ceb3b6a88
+status: experimental
+description: |
+  WmiPrvSE.exe, the WMI provider host, started a shell or script host. This is
+  what wmiexec (Impacket), "wmic /node: process call create" and WMI event
+  consumers look like on the target: process creation in Sysmon 1, or in
+  Security 4688 when the parent process name is logged.
+references:
+  - https://attack.mitre.org/techniques/T1047/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.execution
+  - attack.t1047
+  - attack.lateral_movement
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.event_code:
+      - 1
+      - 4688
+    details.parent_image|endswith: '\wmiprvse.exe'
+    details.image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\cscript.exe'
+      - '\wscript.exe'
+      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+  condition: selection
+falsepositives:
+  - Management tools that run scripts through WMI (SCCM)
+level: high

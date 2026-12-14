@@ -25,9 +25,9 @@ from typing import Any
 
 from ..events import BlueEvent, Endpoint, make_event_id
 from . import categories as cats
-from ._util import (MappingError, clean_ip, clean_port, get, iso, parse_time, proto_name,
+from ._util import (MappingError, attack_stage, clean_ip, clean_port, get, iso, parse_time, proto_name,
                     run_id_from_header_block, run_id_in, severity_from_level, severity_from_suricata,
-                    technique, to_bool, to_float, to_int)
+                    stage_from_header_block, technique, to_bool, to_float, to_int)
 
 __all__ = ["Mapped", "Skip", "MappingError", "map_suricata", "map_zeek", "map_wazuh", "map_record"]
 
@@ -165,11 +165,14 @@ def map_suricata(record: dict[str, Any], raw_ref: str, *, via: str | None = None
         ssh = record.get("ssh") or {}
         details = _details(client=get(ssh, "client.software_version"), server=get(ssh, "server.software_version"))
 
-    header_run = None
+    header_run = stage = None
     for h in http.get("request_headers") or []:
-        if isinstance(h, dict) and str(h.get("name", "")).lower() == "x-exercise-run-id":
+        name = str(h.get("name", "")).lower() if isinstance(h, dict) else ""
+        if name == "x-exercise-run-id" and header_run is None:
             header_run = run_id_in(h.get("value"))
-            break
+        elif name == "x-attack-stage" and stage is None:
+            stage = attack_stage(h.get("value"))
+    stage = stage or stage_from_header_block(record.get("payload_printable"))
     header_run = (header_run or run_id_from_header_block(record.get("payload_printable"))
                   or run_id_in(http.get("http_user_agent")))
 
@@ -185,6 +188,7 @@ def map_suricata(record: dict[str, Any], raw_ref: str, *, via: str | None = None
     )
     if header_run:
         event.exercise_run_id, event.run_id_source = header_run, "header"
+    event.attack_stage = stage
     flow_key = record.get("community_id") or (src.ip, src.port, dst.ip, dst.port)
     obs = ("suricata", etype, flow_key, rule_id, iso(ts), to_int(record.get("tx_id")))
     return Mapped(event, ts, arrival=arrival, end_time=end_time, obs_key=obs, header_run_id=header_run)
@@ -319,6 +323,7 @@ def map_zeek(record: dict[str, Any], raw_ref: str, *, via: str | None = None,
     )
     if run_id:
         event.exercise_run_id, event.run_id_source = run_id, "header"
+    event.attack_stage = attack_stage(record.get("attack_stage"))
     obs = ("zeek", path, iso(ts), uid, record.get("fuid"), record.get("note"), record.get("trans_depth"),
            record.get("trans_id"), record.get("name"), str(orig_h), str(resp_h))
     return Mapped(event, ts, arrival=arrival, end_time=end_time, obs_key=obs, header_run_id=run_id)
@@ -430,6 +435,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     run_id = run_id_in(data.get("exercise_run_id")) or run_id_from_header_block(alert.get("full_log"))
     if run_id:
         event.exercise_run_id, event.run_id_source = run_id, "header"
+    event.attack_stage = attack_stage(data.get("attack_stage")) or stage_from_header_block(alert.get("full_log"))
     obs = ("wazuh", alert.get("id"), iso(arrival), str(rule.get("id")))
     # Host events carry no separate event time: the alert time is both.
     return Mapped(event, arrival, arrival=arrival, obs_key=obs, header_run_id=run_id)
@@ -457,6 +463,14 @@ _HOST_FIELDS = (
     ("share_name", ("win.eventdata.shareName",)),
     ("share_target", ("win.eventdata.relativeTargetName",)),
     ("script_block", ("win.eventdata.scriptBlockText",)),
+    # Sysmon 12/13/14 registry and 19/20/21 WMI subscription events (persistence rules).
+    ("target_object", ("win.eventdata.targetObject",)),
+    ("reg_value", ("win.eventdata.details",)),
+    ("wmi_operation", ("win.eventdata.operation",)),
+    ("wmi_type", ("win.eventdata.type",)),
+    ("wmi_name", ("win.eventdata.name", "win.eventdata.consumer", "win.eventdata.filter")),
+    ("wmi_destination", ("win.eventdata.destination",)),
+    ("wmi_query", ("win.eventdata.query",)),
     ("channel", ("win.system.channel",)),
     ("provider", ("win.system.providerName",)),
     ("audit_key", ("audit.key",)),
@@ -480,8 +494,8 @@ def _host_details(alert: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]
 
 
 def _command(data: dict[str, Any]) -> str | None:
-    """The command line: Windows, auditd's own field, else auditd's execve argv."""
-    cmd = get(data, "win.eventdata.commandLine") or get(data, "audit.command")
+    """The command line: Windows, auditd's own field, sudo's COMMAND=, else auditd's execve argv."""
+    cmd = get(data, "win.eventdata.commandLine") or get(data, "audit.command") or get(data, "command")
     argv = []
     for i in range(16):
         arg = get(data, f"audit.execve.a{i}")

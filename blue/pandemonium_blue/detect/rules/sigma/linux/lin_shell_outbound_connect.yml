@@ -1,0 +1,32 @@
+title: Shell or script interpreter opened an outbound connection
+id: 835872a3-e21b-4f42-96d2-29ec71f73f80
+status: experimental
+description: |
+  auditd saw a connect() call (key pandemo_connect, configs/auditd/pandemonium.rules)
+  made by a shell, netcat, socat, or a script interpreter started by a logged-in
+  user. Servers reach the network through their services, not through bash or
+  python; this is how reverse shells and hand-made tunnels look on the host,
+  whatever the command line says.
+references:
+  - https://attack.mitre.org/techniques/T1059/004/
+  - https://attack.mitre.org/techniques/T1095/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.command_and_control
+  - attack.t1095
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  selection:
+    details.audit_key: pandemo_connect
+    details.image|re: '/((ba|z|da|k|c|tc)?sh|nc|ncat|netcat|nc\.(traditional|openbsd)|socat|telnet|python[0-9.]*|perl|ruby|php[0-9.]*|lua[0-9.]*|node)$'
+  filter_local:
+    destination.ip|re: '^(127\.|::1$)'
+  condition: selection and not filter_local
+falsepositives:
+  - Admin scripts in Python that call APIs (list them by image and destination)
+level: high

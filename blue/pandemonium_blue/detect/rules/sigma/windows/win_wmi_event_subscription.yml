@@ -1,0 +1,33 @@
+title: WMI event subscription created (persistence)
+id: 7b5c894d-83e6-4739-bb83-391c71122756
+status: experimental
+description: |
+  A WMI event filter, consumer or filter-to-consumer binding was created or
+  changed (Sysmon 19, 20, 21), or WMI logged a permanent consumer (5861).
+  Permanent subscriptions run code whenever their event fires, even after a
+  reboot, and are rare on ordinary hosts.
+references:
+  - https://attack.mitre.org/techniques/T1546/003/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1546.003
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_sysmon:
+    details.event_code:
+      - 19
+      - 20
+      - 21
+  sel_wmi_activity:
+    details.event_code: 5861
+  filter_deleted:
+    details.wmi_operation: Deleted
+  condition: 1 of sel_* and not filter_deleted
+falsepositives:
+  - Vendor agents that install a subscription once (SCCM BVTFilter)
+level: high

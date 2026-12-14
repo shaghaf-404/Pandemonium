@@ -1,0 +1,44 @@
+title: Signed Windows binary used to fetch or run code (LOLBin)
+id: 4b4ac06d-0258-4c90-b61b-5d7a2044e6c7
+status: experimental
+description: |
+  Process creation (Sysmon 1 or Security 4688 with command-line auditing) of
+  a signed Windows binary used the way attackers use it: mshta, rundll32,
+  regsvr32, certutil, bitsadmin, msxsl, pcalua or cmstp loading a script or a
+  remote file. Matching is on the command line, so a renamed copy (regsvr32
+  renamed to something else, still loading scrobj.dll) is caught too.
+references:
+  - https://attack.mitre.org/techniques/T1218/
+  - https://attack.mitre.org/techniques/T1105/
+  - https://lolbas-project.github.io/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.defense_evasion
+  - attack.t1218
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  process:
+    details.event_code:
+      - 1
+      - 4688
+  sel_mshta:
+    details.command|re|i: 'mshta(\.exe)?["]?\s+.*(https?://|javascript:|vbscript:|\.hta\b)'
+  sel_rundll32:
+    details.command|re|i: 'rundll32(\.exe)?["]?\s+.*(javascript:|url\.dll,\s*(OpenURL|FileProtocolHandler)|shdocvw(\.dll)?,\s*OpenURL|zipfldr(\.dll)?,\s*RouteTheCall|advpack(\.dll)?,\s*(RegisterOCX|LaunchINFSection)|pcwutl(\.dll)?,\s*LaunchApplication|ieadvpack|shell32(\.dll)?,\s*Control_RunDLL\s+\S+\.cpl)'
+  sel_scrobj:
+    details.command|re|i: '(/i:\S*(https?://|\.sct)|scrobj(\.dll)?)'
+  sel_certutil:
+    details.command|re|i: 'certutil(\.exe)?["]?\s+.*[-/](urlcache|verifyctl|decode(hex)?)\b'
+  sel_bitsadmin:
+    details.command|re|i: 'bitsadmin(\.exe)?["]?\s+.*[-/](transfer|addfile|SetNotifyCmdLine)\b'
+  sel_misc:
+    details.command|re|i: '(msxsl(\.exe)?["]?\s+\S+|pcalua(\.exe)?["]?\s+-a\s|cmstp(\.exe)?["]?\s+.*/(s|ni)\b|desktopimgdownldr(\.exe)?["]?\s+.*/lockscreenurl:)'
+  condition: process and 1 of sel_*
+falsepositives:
+  - Legacy installers that still use bitsadmin /transfer (list them)
+level: high

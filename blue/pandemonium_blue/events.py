@@ -92,6 +92,9 @@ class BlueEvent:
     details: dict[str, Any] | None = None
     dataset: str | None = None
     run_id_source: str | None = None
+    #: Red's X-Attack-Stage header (SRS M01-03). Like exercise_run_id it is for
+    #: correlation and scoring only and never reaches an ML feature (DEP-02).
+    attack_stage: str | None = None
     # Set by the labeler only.
     label_source: str | None = None
     attack_class: str | None = None

@@ -35,8 +35,14 @@ def top_features(values: np.ndarray, row: np.ndarray, names: list[str], k: int =
 
 
 def ml_detections(fs: FeatureSet, model: Any, threshold: float, rows: np.ndarray, *, model_name: str = "xgb",
-                  batch: int = 20_000) -> list[dict[str, Any]]:
-    """Detection records for the given rows that score at or above the threshold."""
+                  batch: int = 20_000, bounds: dict[str, list[float]] | None = None) -> list[dict[str, Any]]:
+    """Detection records for the given rows that score at or above the threshold.
+
+    Each carries ``explanation.uncertainty`` from the drift guard (``drift.py``):
+    a detection near the threshold or on a pattern unlike the training data is
+    marked uncertain, and SOAR then waits for a human.
+    """
+    from .drift import assess
     out = []
     for start in range(0, len(rows), batch):
         idx = rows[start:start + batch]
@@ -57,7 +63,8 @@ def ml_detections(fs: FeatureSet, model: Any, threshold: float, rows: np.ndarray
                 "event_ids": [str(fs.event_id[i])], "evidence_count": 1,
                 "explanation": {"kind": "ml", "model": model_name, "score": round(float(hit_scores[n]), 4),
                                 "threshold": round(float(threshold), 4),
-                                "top_features": top_features(sv[n], fs.X[i], fs.features)},
+                                "top_features": top_features(sv[n], fs.X[i], fs.features),
+                                "uncertainty": assess(fs.X[i], float(hit_scores[n]), threshold, fs.features, bounds)},
             })
     return out
 

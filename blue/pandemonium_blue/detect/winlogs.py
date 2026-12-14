@@ -54,6 +54,22 @@ TARGETS: dict[str, list[str]] = {
                                  "sysmon_local_account_creation_and_added_admingroup_12_13"],
     "win_password_spray": ["kerberos_pwd_spray_4771"],
     "win_encoded_powershell": ["exec_emotet_ps_4104", "phish_windows_credentials_powershell_scriptblockLog_4104"],
+    # Added for the Enterprise SRS v2.0 (M05-02): 4688/process LOLBins, WMI and registry persistence.
+    "win_lolbin_proxy_execution": [
+        "exec_sysmon_lobin_regsvr32_sct", "exec_sysmon_1_lolbin_renamed_regsvr32_scrobj",
+        "sysmon_mshta_sharpshooter_stageless_meterpreter", "exec_sysmon_1_11_lolbin_rundll32_openurl_FileProtocolHandler",
+        "exec_sysmon_1_11_lolbin_rundll32_shdocvw_openurl", "exec_sysmon_1_11_lolbin_rundll32_zipfldr_RouteTheCall",
+        "exec_sysmon_1_lolbin_rundll32_advpack_RegisterOCX", "exec_sysmon_1_rundll32_pcwutl_LaunchApplication",
+        "exec_sysmon_1_lolbin_pcalua", "exec_msxsl_xsl_sysmon_1_7", "sysmon_11_1_lolbas_downldr_desktopimgdownldr",
+        "sysmon_1_persist_bitsjob_SetNotifyCmdLine", "sysmon_lolbas_rundll32_zipfldr_routethecall_shell",
+    ],
+    "win_wmi_spawned_shell": ["LM_wmiexec_impacket_sysmon_whoami", "LM_WMI_4624_4688_TargetHost"],
+    "win_wmi_event_subscription": ["sysmon_20_21_1_CommandLineEventConsumer", "wmighost_sysmon_20_21_1"],
+    "win_registry_run_persistence": [
+        "evasion_persis_hidden_run_keyvalue_sysmon_13", "sysmon_13_1_persistence_via_winlogon_shell",
+        "persistence_SilentProcessExit_ImageHijack_sysmon_13_1",
+        "persistence_startup_UserShellStartup_Folder_Changed_sysmon_13",
+    ],
 }
 
 

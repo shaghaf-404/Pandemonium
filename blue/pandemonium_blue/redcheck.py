@@ -212,7 +212,7 @@ def score_ml(labeled: Path, det_dir: Path, name: str) -> dict[str, Any]:
     xgb = load_model("xgb", pooled)
     thr = meta["models"]["xgb"]["threshold"]
     rows = np.arange(len(fs.y))
-    dets = sx.ml_detections(fs, xgb, thr, rows)
+    dets = sx.ml_detections(fs, xgb, thr, rows, bounds=meta.get("feature_bounds"))
     sx.write_jsonl(det_dir / "ml_detections.jsonl", dets)
     flagged = {d["event_ids"][0] for d in dets}
     mal = fs.y == 1

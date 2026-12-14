@@ -57,6 +57,8 @@ class SoarConfig:
     protected_users: set[str] = field(default_factory=set)
     environments: dict[str, Environment] = field(default_factory=dict)
     var_dir: Path = VAR
+    #: Tiered autonomy for Tier 3/4 assets (soar/autonomy.py, SRS M07-02).
+    autonomy: dict[str, Any] = field(default_factory=dict)
 
     def env(self, name: str) -> Environment:
         if name not in self.environments:
@@ -145,4 +147,5 @@ def load(path: Path | str | None = None, var_dir: Path | str | None = None) -> S
         protected_users={u.lower() for u in prot.get("users") or []},
         environments=envs,
         var_dir=var,
+        autonomy=dict(raw.get("autonomy") or {}),
     )

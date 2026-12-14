@@ -1,0 +1,36 @@
+title: Cron job created or changed
+id: 10b4eb17-aa48-4313-a4d8-cef6ce42cedf
+status: experimental
+description: |
+  A file under /etc/cron*, /etc/anacrontab or /var/spool/cron was written
+  (auditd watch with key audit-wazuh-w, see configs/auditd/pandemonium.rules,
+  or a Wazuh file-integrity alert), or crontab installed a table from a file
+  or standard input. Lab servers get no new cron jobs during an exercise.
+references:
+  - https://attack.mitre.org/techniques/T1053/003/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.persistence
+  - attack.execution
+  - attack.t1053.003
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_file:
+    details.file|re: '^(/etc/cron(tab|\.d/|\.(hourly|daily|weekly|monthly)/)|/etc/anacrontab|/var/spool/cron/)'
+  written_audit:
+    details.audit_key: audit-wazuh-w
+  written_fim:
+    details.fim_event:
+      - added
+      - modified
+  sel_crontab:
+    details.command|re: '(^|/)crontab\s+(-u\s+\S+\s+)?(-|/\S+|\S+\.(txt|cron))\s*$'
+  filter_pkg:
+    details.image|re: '/(dpkg|apt|apt-get|rpm|yum|dnf|unattended-upgrade)$'
+  condition: ((sel_file and 1 of written_*) or sel_crontab) and not filter_pkg
+falsepositives:
+  - Package installs that drop a cron file (filtered when the writer is the package manager)
+level: high

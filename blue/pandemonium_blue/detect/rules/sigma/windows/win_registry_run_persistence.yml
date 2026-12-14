@@ -1,0 +1,36 @@
+title: Autostart registry key written (Run keys, Winlogon, IFEO)
+id: 0cd16a23-fa0f-4589-bac9-9b98d8d1e626
+status: experimental
+description: |
+  A value was set under a key Windows runs on its own at logon or process
+  start: the Run and RunOnce keys, Winlogon Shell and Userinit, the Startup
+  shell folder, Image File Execution Options debuggers and SilentProcessExit
+  monitors. Sysmon 12, 13 and 14, or Security 4657 (registry auditing).
+references:
+  - https://attack.mitre.org/techniques/T1547/001/
+  - https://attack.mitre.org/techniques/T1546/012/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.persistence
+  - attack.t1547.001
+  - attack.t1546.012
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_sysmon:
+    details.event_code:
+      - 12
+      - 13
+      - 14
+    details.target_object|re|i: '(\\CurrentVersion\\(Run|RunOnce|RunOnceEx|RunServices|RunServicesOnce|Policies\\Explorer\\Run)\\|\\Winlogon\\(Shell|Userinit|Notify)|\\Explorer\\(User )?Shell Folders\\(Common )?Startup|\\Image File Execution Options\\[^\\]+\\(Debugger|GlobalFlag)|\\SilentProcessExit\\[^\\]+\\MonitorProcess)'
+  sel_security:
+    details.event_code: 4657
+    details.object_name|re|i: '(\\CurrentVersion\\(Run|RunOnce)\b|\\Winlogon\b|\\Image File Execution Options\\)'
+  filter_installers:
+    details.image|re|i: '\\(msiexec|TrustedInstaller|TiWorker|OneDriveSetup|Teams)\.exe$'
+  condition: 1 of sel_* and not filter_installers
+falsepositives:
+  - Software that registers itself to start at logon (list the images)
+level: high
