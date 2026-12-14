@@ -222,6 +222,20 @@ lab allowlist and protected-range guards, every step is in a hash-chained
 audit log, and every case gets an evidence vault and a NIST SP 800-61r3
 report. Full guide: [docs/soar.md](docs/soar.md).
 
+## Everything in Docker (SRS rule: EVE-NG is only network and victims)
+
+```powershell
+copy .env.example .env
+docker compose --profile certs run --rm wazuh-certs        # once
+docker compose --profile soc up -d --build                 # Wazuh, Suricata, Zeek, Ollama, console, watcher
+docker compose --profile soc run --rm blue-console soar analyst add kareem --role lead --generate
+docker compose --profile soc run --rm blue-console triage setup   # once: LLM + ATT&CK index
+docker compose --profile soc restart blue-watch
+```
+
+Console: http://127.0.0.1:8766. Which EVE-NG images the Blue machine needs,
+and how the lab reaches these containers: [docs/eve-ng-blue-host.md](docs/eve-ng-blue-host.md).
+
 ## Talk to GRC and Red (SRS v2.0)
 
 ```powershell

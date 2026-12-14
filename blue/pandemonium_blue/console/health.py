@@ -79,9 +79,21 @@ def _containers(project: str, services: tuple[str, ...], group: str) -> list[dic
     return rows
 
 
+def in_docker() -> bool:
+    """True inside the compose `soc` services (no Docker CLI there; services are reached by name)."""
+    return os.environ.get("BLUE_IN_DOCKER") == "1"
+
+
+def _indexer_addr() -> tuple[str, int]:
+    from urllib.parse import urlparse
+    u = urlparse(os.environ.get("WAZUH_INDEXER_URL") or "https://127.0.0.1:9200")
+    return u.hostname or "127.0.0.1", u.port or 9200
+
+
 def wazuh_indexer() -> dict[str, Any]:
-    if not _tcp(9200):
-        return _row("Wazuh indexer API", "telemetry", "off", "port 9200 closed")
+    host, port = _indexer_addr()
+    if not _tcp(port, host):
+        return _row("Wazuh indexer API", "telemetry", "off", f"{host}:{port} closed")
     try:
         from ..collect import WazuhIndexer
         idx = WazuhIndexer.from_env(BLUE_DIR / "configs" / "wazuh" / "certs" / "root-ca.pem")
@@ -146,11 +158,14 @@ def check_all(force: bool = False) -> list[dict[str, Any]]:
     if _last and not force and now - _last[0] < CACHE_SEC:
         return _last[1]
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futs = [pool.submit(docker_engine),
-                pool.submit(_containers, TELEMETRY_PROJECT, TELEMETRY_SERVICES, "telemetry"),
-                pool.submit(wazuh_indexer), pool.submit(wazuh_dashboard),
-                pool.submit(_containers, SOARLAB_PROJECT, SOARLAB_SERVICES, "containment lab"),
-                pool.submit(ollama), pool.submit(sensor_freshness), pool.submit(case_watcher)]
+        host = not in_docker()   # the Docker CLI and loopback ports only exist on the host
+        futs = ([pool.submit(docker_engine), pool.submit(_containers, TELEMETRY_PROJECT, TELEMETRY_SERVICES, "telemetry")]
+                if host else [])
+        futs.append(pool.submit(wazuh_indexer))
+        if host:
+            futs += [pool.submit(wazuh_dashboard),
+                     pool.submit(_containers, SOARLAB_PROJECT, SOARLAB_SERVICES, "containment lab")]
+        futs += [pool.submit(ollama), pool.submit(sensor_freshness), pool.submit(case_watcher)]
         rows: list[dict[str, Any]] = []
         for f in futs:
             r = f.result()
