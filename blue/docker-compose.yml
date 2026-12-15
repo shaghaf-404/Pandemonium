@@ -287,6 +287,8 @@ services:
       PANDEMONIUM_GRC_URL: ${PANDEMONIUM_GRC_URL:-}
     volumes: &blue-app-volumes
       - ${BLUE_DATA_DIR:-./var}:/app/var
+      # Result commands run in the container (triage eval, soar results) write here.
+      - ./experiments:/app/experiments
       # Only the public root CA, as a single file: the certs folder itself is
       # root-only (0500) after wazuh-certs, and the app runs as uid 1000.
       - ./configs/wazuh/certs/root-ca.pem:/app/configs/wazuh/certs/root-ca.pem:ro
