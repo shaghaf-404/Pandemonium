@@ -207,3 +207,23 @@ def test_retest_in_range_is_rendered_for_red_not_sent(soar):
     soar.approve(a["action_id"], "alice", a["params_hash"])
     r = retest.run(soar, a["action_id"], {"finding_id": "f", "verified_poc": "curl http://172.16.10.10/"}, live=True)
     assert r["result"] == "inconclusive" and "curl" in r["detail"]
+
+
+def test_case_page_shows_the_virtual_patch_result(soar):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from pandemonium_blue.soar.auth import Accounts
+    from pandemonium_blue.soar.web import create_app
+
+    acc = Accounts(soar.cfg.var_dir / "analysts.json")
+    acc.add("alice", "correct horse battery", "lead")
+    cid = abuse._case(soar, EXT, "lab")
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    retest.run(soar, a["action_id"], {"finding_id": "find-9z", "verified_poc": "curl -s http://172.16.10.10/x"},
+               sender=lambda poc: (403, "blocked", None))
+    c = TestClient(create_app(soar, acc), base_url="http://127.0.0.1:8765")
+    c.post("/login", data={"analyst": "alice", "password": "correct horse battery"},
+           headers={"Origin": "http://127.0.0.1:8765"})
+    page = c.get(f"/case/{cid}").text
+    assert "Virtual patch" in page and "find-9z" in page and "mitigated" in page

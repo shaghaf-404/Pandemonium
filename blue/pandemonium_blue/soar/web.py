@@ -293,13 +293,29 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             calls.append(f"<h4>{e(o['step'])}: {e({True: 'ok', False: 'FAILED', None: 'not executed'}[o['ok']])}</h4>"
                          f"{'<p>' + e(o['note']) + '</p>' if o.get('note') else ''}{body}<ul class='checks'>{checks}</ul>")
         tl = soar.timeline(a, case)
+        auto = ""
+        if any(str(v["analyst"]).startswith("policy:") for v in votes):
+            auto = ("<p class='note'>Contained by policy: Tier 3/4 asset, high detection confidence, no drift or "
+                    "tainted evidence (configs/soar/soar.yaml, <code>autonomy</code>). Roll back works as for any action.</p>")
+        from ..interop import retest
+        try:
+            rt = retest.results(soar.store, a["action_id"])
+        except Exception:   # an older state database: no retest table yet
+            rt = []
+        if rt:
+            rrows = "".join(f"<tr><td>{e(r['at'][11:19])}</td><td>{e(r['finding_id'])}</td>"
+                            f"<td class='{'good' if r['result'] == 'mitigated' else ('bad' if r['result'] == 'still_vulnerable' else 'muted')}'>"
+                            f"{e(r['result'])}</td><td>{e(r['method'])}</td><td>{e(str(r.get('detail') or ''))[:200]}</td></tr>"
+                            for r in rt)
+            auto += ("<h4>Virtual patch: Red's PoC re-run after containment</h4><table class='compact'><tr><th>Time</th>"
+                     f"<th>Finding</th><th>Result</th><th>How</th><th>Detail</th></tr>{rrows}</table>")
         return (f"<section class='card action' id='{e(a['action_id'])}'><h3>{e(a['playbook'])} {badge(a['state'])} "
                 f"<small>{e(a['action_id'])} | {e(a['mode'])} | {e(a['adapter'])}</small></h3>{steps_html(a)}"
                 f"<p>{e(book.title)}. {e(a.get('reason') or '')}</p>"
                 f"<p>Parameters <code>{e(json.dumps(a['params']))}</code> hash <code>{e(a['params_hash'])}</code>. "
                 f"Needs {a['required_approvals']} approval(s) from different analysts.</p>"
                 f"<p class='muted'>Verifies by: {e('; '.join(book.verify))} Rollback: {e(book.rollback.get('note', ''))}</p>"
-                f"<ul class='votes'>{vrows}</ul>{forms}"
+                f"<ul class='votes'>{vrows}</ul>{auto}{forms}"
                 f"<p class='muted'>Approval wait {e(str(tl['approval_wait_sec']))} s, apply {e(str(tl['apply_sec']))} s, "
                 f"verify {e(str(tl['verify_sec']))} s, MTTR {e(str(tl['mttr_sec']))} s</p>{''.join(calls)}"
                 f"{'<p class=bad>' + e(a['error']) + '</p>' if a.get('error') else ''}</section>")
