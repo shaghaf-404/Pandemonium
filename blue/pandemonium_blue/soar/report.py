@@ -144,7 +144,8 @@ def explanation(detections: list[dict[str, Any]], limit: int = 5) -> list[dict[s
             item.update(model=ex.get("model"), score=ex.get("score"), threshold=ex.get("threshold"),
                         top_features=ex.get("top_features") or [])
         elif ex.get("matched"):
-            item["matched"] = {k: v for k, v in list(ex["matched"].items())[:8]}
+            m = ex["matched"]
+            item["matched"] = dict(list(m.items())[:8]) if isinstance(m, dict) else {"summary": str(m)}
         if ex.get("count") is not None:
             item.update(count=ex.get("count"), timespan_sec=ex.get("timespan_sec"))
         if d.get("rule_title"):

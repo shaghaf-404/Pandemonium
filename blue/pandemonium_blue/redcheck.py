@@ -115,15 +115,37 @@ def up(log=_log) -> None:
     log("starting the target (Juice Shop + SSH) on the isolated network")
     _compose("--profile", "attack", "build", "attacker", "ssh")
     _compose("up", "-d", "web", "ssh")
-    deadline = time.time() + 180
+    _wait_target(log)
+
+
+def _target_ready() -> bool:
+    """Juice Shop answers 200 and sshd accepts a connection (both share the web container's network)."""
+    host = WEB.split("//", 1)[-1].split(":", 1)[0]
+    r = _compose("--profile", "attack", "run", "--rm", "--no-deps", "visitor", "bash", "-lc",
+                 f"curl -s -o /dev/null -w '%{{http_code}}' {WEB}/; timeout 3 bash -c '</dev/tcp/{host}/22' && echo ' ssh'",
+                 check=False)
+    out = r.stdout.strip()
+    return "200" in out and out.endswith("ssh")
+
+
+def _wait_target(log=_log, timeout: int = 180) -> None:
+    deadline = time.time() + timeout
     while time.time() < deadline:
-        r = _compose("--profile", "attack", "run", "--rm", "--no-deps", "visitor", "bash", "-lc",
-                     f"curl -s -o /dev/null -w '%{{http_code}}' {WEB}/", check=False)
-        if r.stdout.strip().endswith("200"):
+        if _target_ready():
             log("target is up")
             return
         time.sleep(5)
-    raise RuntimeError("Juice Shop did not answer within 3 minutes")
+    raise RuntimeError(f"Juice Shop or SSH did not answer within {timeout // 60} minutes")
+
+
+def ensure_target(log=_log) -> None:
+    """A heavy scan (nikto) can take Juice Shop down; then later scenarios hit a closed port and
+    look like misses. Check before every scenario and bring the target back if needed."""
+    if _target_ready():
+        return
+    log("target is down after the last scenario; restarting Juice Shop + SSH")
+    _compose("up", "-d", "--force-recreate", "web", "ssh")
+    _wait_target(log)
 
 
 def down() -> None:
@@ -137,6 +159,7 @@ def capture(scenario: Scenario, log=_log) -> Path:
     pcap = pcaps / f"{scenario.name}.pcap"
     if pcap.exists():
         pcap.unlink()
+    ensure_target(log)
     cap = f"redcheck-capture-{scenario.name}"
     _compose("--profile", "capture", "run", "-d", "--rm", "--name", cap, "capture", f"/pcaps/{pcap.name}")
     time.sleep(3)
