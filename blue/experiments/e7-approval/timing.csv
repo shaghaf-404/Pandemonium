@@ -1,0 +1,7 @@
+policy,decision_sec,apply_sec,verify_sec,mttc_sec,approval_share_of_mttc
+auto on every detection,0.0,0.833,4.822,0.8,0.0
+auto on LLM verdict,162.5,0.833,4.822,163.3,0.995
+"human, 30 s",30.0,0.833,4.822,30.8,0.973
+"human, 2 min",120.0,0.833,4.822,120.8,0.993
+"human, 5 min",300.0,0.833,4.822,300.8,0.997
+"human, 15 min",900.0,0.833,4.822,900.8,0.999

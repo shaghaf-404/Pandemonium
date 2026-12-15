@@ -1,0 +1,18 @@
+id: isolate_host_core
+title: Isolate an inside host at the core firewall
+summary: >-
+  Cuts an infected or attacking inside host off from every other VLAN at the
+  core firewall, while the SOC can still reach it for forensics.
+contract_action: isolate_host_core
+scenarios: [S3, S5]
+when: The source is an inside host (users or servers VLAN) that scans or moves laterally.
+params:
+  ip: {kind: ip, from: source_ip, help: inside host to isolate}
+approvals: by_asset_criticality
+rollback: {supported: true, note: Removes the host from the isolation alias.}
+ttl_hours: 8
+verify:
+  - The host can no longer reach the DMZ or other VLANs.
+  - The SOC can still reach the host.
+attack_mitigations: [M1030 Network Segmentation, M1037 Filter Network Traffic]
+nist_csf: [RS.MI-01 Incidents are contained]

@@ -1,0 +1,204 @@
+# Phase 5: SOAR with analyst approval
+
+SOAR turns an incident into a containment proposal, waits for named analysts
+to approve it, applies it through an adapter, checks that it worked by trying
+the attack again, and can roll it back. Everything it does is in a
+hash-chained audit log, an evidence vault and a NIST SP 800-61r3 report.
+
+```
+incident ─► facts ─► playbook pick ─► guards ─► proposal ─► approve (1, or 2 for critical assets)
+                                                                  │
+                     report ◄── vault ◄── verify ◄── apply ◄──────┘     rollback (analyst or TTL)
+```
+
+The LLM triage from Phase 4 is shown to the analyst as advice only. E6 showed
+that a single planted line in the evidence flips about half of its verdicts,
+so no verdict, benign or malicious, starts or stops an action. Only a named
+analyst can approve, and the engine enforces that, not the UI.
+
+## Run it
+
+```powershell
+python -m pip install -e ".[soar]"                     # FastAPI UI; add [soar-lab] for the real lab devices
+pandemonium-blue soar analyst add kareem --role lead   # asks for a password; --generate prints one
+pandemonium-blue soar analyst add analyst2
+
+pandemonium-blue soar lab up                           # Docker containment lab (below)
+pandemonium-blue soar lab status                       # paths that must work, paths that must be cut, no internet
+pandemonium-blue soar drill                            # all six playbooks end to end, scripted approvals
+pandemonium-blue soar drill s4-password-spray --wait-ui   # waits for two analysts in the UI
+pandemonium-blue soar serve                            # http://127.0.0.1:8765
+
+pandemonium-blue soar ingest datasets --propose        # Phase 3 incidents, dry-run proposals
+pandemonium-blue soar ingest redcheck --propose        # Red tool runs from Phase 4 hardening
+pandemonium-blue soar list
+pandemonium-blue soar approve <action-id> --as kareem  # the CLI path, same rules as the UI
+pandemonium-blue soar rollback <action-id> --as kareem --reason "false positive"
+
+pandemonium-blue soar abuse --live                     # Red-style attacks on SOAR itself
+pandemonium-blue soar report --all                     # var/soar/reports/<case>.md and .html
+pandemonium-blue soar verify                           # audit chain and evidence vault
+pandemonium-blue soar results                          # experiments/p5-soar/ and experiments/e7-approval/
+pandemonium-blue soar halt                             # kill switch; resume lifts it
+```
+
+State lives in `var/soar/` (gitignored): `soar.db` (cases, actions, approvals,
+audit), `vault/`, `reports/`, `outbox/` (bus messages), `feedback/`
+(false positives for rule tuning), `analysts.json` (PBKDF2 hashes).
+
+## Playbooks
+
+| Playbook | Scenario | Lab adapter | Docker-lab adapter | Verify | Rollback |
+|---|---|---|---|---|---|
+| `block_ip_edge` | S1 web attack, outside source | FortiGate address + `PANDEMO-BLOCK` group (or OPNsense alias) | iptables `PANDEMO_EDGE` on fw | attacker reconnect fails; deny counters move | remove, reconnect works |
+| `isolate_host_core` | S3 lateral movement | OPNsense alias + state kill | iptables `PANDEMO_CORE` (SOC still allowed) | host cut off from DMZ; SOC still reaches it | remove |
+| `quarantine_switchport` | S3, attacker on the same VLAN | Cisco IOS: access VLAN 999, port bounce | move the container to the quarantine network | host reaches only the SOC | previous VLAN restored |
+| `disable_ad_account` | S4 password spray | `Disable-ADAccount` over WinRM | `usermod -L -e 1` + kill sessions | account locked; logon fails | enable (unless it was disabled before) |
+| `kill_process_isolate_endpoint` | S3 implant | Wazuh active response `pandemo-contain` | same script inside the container | process gone; host isolated; SOC reachable | release isolation |
+| `rate_limit_llm_endpoint` | S2 prompt injection | AI-01 admin API | AI-01 admin API in the lab | limit set; burst gets 429 | limit removed |
+
+Each playbook file (`pandemonium_blue/soar/playbooks/*.yaml`) holds its
+parameters and where they come from, its approval class, its verify checks,
+its rollback, its time-to-live, the ATT&CK mitigations it implements and the
+CSF 2.0 categories it serves. `select()` ranks the playbooks that fit the
+evidence: LLM endpoint first, then a user under credential attack, then a
+named process, then the source's place in the network (same subnet: switch
+quarantine; inside: core isolation; outside: edge block).
+
+## Guards
+
+Every parameter passes the guards twice: when it is proposed and again just
+before it is applied.
+
+* Addresses must be a single host (`/32`), inside the environment's
+  allowlist, and outside the protected ranges: the SOC, management (JUMP-01,
+  NTP), the out-of-band control plane and the gateways.
+* User, process, interface, asset and container names must match strict
+  patterns, so a crafted user name cannot become PowerShell or shell code.
+  Protected accounts (administrator, krbtgt, root, the SOAR service account
+  and the Blue admin account) are refused, and so are the protected assets
+  (JUMP-01, SIEM-01, IDS-01, SOAR-01, ORCH-01, CTRL-BLUE).
+* `datasets` is dry-run only. Live mode stops when `var/soar/HALT` exists.
+* At most 25 live containments can be pending or active per environment, so a
+  flood of fake incidents cannot lock the network down.
+* A proposal identical to one already pending or active is merged into it.
+
+## Approval
+
+* Approvals come from named analysts (`soar analyst add`). Names starting with
+  `soar` are reserved for the system. The proposer cannot approve, and one
+  analyst cannot approve twice.
+* Critical assets (DC-01, AI-01) need two different analysts; others need one.
+* The approval carries the parameter hash the analyst saw. If anything changed
+  since, the engine refuses it.
+* Proposals expire after 30 minutes. Contained actions are lifted when their
+  time-to-live runs out (`soar sweep`, which the UI server runs every minute).
+* Reject marks the case a false positive and writes it to
+  `var/soar/feedback/false_positives.jsonl` for rule tuning.
+
+## Approval UI
+
+`soar serve` binds to 127.0.0.1 only. Queue, case pages with evidence,
+detections and triage, the approve/reject/rollback forms, a step bar
+(Propose, Approve, Apply, Verify, Roll back) that updates live over
+Server-Sent Events, the audit log, and the NIST report for each case.
+
+* The Content-Security-Policy allows scripts only from `/static`, and every
+  value is HTML-escaped, so script planted in evidence cannot run.
+* Every POST needs the session's CSRF token and a same-origin `Origin`
+  header. The cookie is HttpOnly and SameSite=Strict.
+* Five wrong passwords lock the account for a minute.
+* Evidence flagged by the taint scanner (prompt-injection text) is marked
+  untrusted on the case page, and so is the triage built from it.
+* A lead can pull the kill switch from the audit page.
+
+## Records
+
+* **Audit log:** an append-only SQLite table (triggers refuse UPDATE and
+  DELETE) in which each row carries the SHA-256 of the row before it.
+  `soar verify` recomputes the chain, so an edit made around the triggers
+  still shows.
+* **Evidence vault:** one folder per case. Files are never overwritten and are
+  set read-only. `custody.jsonl` records each file's hash, who added it, when,
+  and the audit head at that moment, and is hash-chained too. `verify` finds
+  edited, missing and planted files.
+* **Bus outbox:** `blue.containment` gets every state change and
+  `blue.metrics` gets the GRC incident record (`contracts/schemas/incident.schema.json`),
+  each with the audit head.
+* **Report:** NIST SP 800-61 Rev. 3 (April 2025) is a CSF 2.0 Community
+  Profile, so the report is organised by CSF categories: DE.AE detection and
+  evidence, RS.AN analysis, RS.MA management and approvals, RS.MI containment
+  and verification, RC.RP recovery, RS.CO reporting, and ID.IM lessons. It
+  includes MTTD, approval wait, apply, verify, MTTC and MTTR.
+
+## The Docker containment lab
+
+The EVE-NG lab cannot run on the same PC as Docker Desktop, so
+`docker/soarlab/compose.yml` gives every playbook something real to act on:
+
+| Network | Subnet | Hosts |
+|---|---|---|
+| ext | 172.30.98.0/24 | attacker .66 |
+| dmz | 172.30.97.0/24 | web .10 (HTTP), ai01 .20 (chat + admin API) |
+| users | 172.30.96.0/24 | ws01 .21 (beacon process), ws02 .22 |
+| servers | 172.30.94.0/24 | dc01 .10 (SSH accounts) |
+| soc | 172.30.95.0/24 | soc .10 |
+| quarantine | 172.30.93.0/24 | reaches the SOC only |
+
+`fw` sits on every network at `.254` and forwards with the `PANDEMO_EDGE` and
+`PANDEMO_CORE` chains. Nodes delete their default route, and IP masquerade is
+off, so nothing reaches the internet (checked by `lab status` and abuse case
+L4). Docker drops forwarding between `internal: true` networks, which is why
+the networks are not marked internal.
+
+Each drill runs the attack for real, detects it with a small pattern check on
+the lab's own logs (web request log, AI-01 prompt log, sshd log, conntrack
+events, process list), opens the case, and goes through the approval, apply,
+verify and rollback steps. In the EVE-NG lab the Phase 3 Sigma rules take the
+detection step's place.
+
+## Results
+
+`soar results` writes `experiments/p5-soar/` (README, CSVs and a results page)
+and `experiments/e7-approval/`.
+
+* **Drills:** 25 of 25 runs contained and verified, and 25 of 25 rolled back
+  with their own checks, across all six playbooks (`drills.csv`). Apply takes
+  0.3 to 1.2 s and verify 0.7 to 5 s.
+* **Attacks on SOAR:** 38 of 38 held (`abuse.csv`). These cover injection
+  through user names, attempts to block the SOC, management, control plane,
+  gateways or ranges, one-analyst and self-approval, parameter swaps, floods,
+  the kill switch, planted prompt injection, XSS, CSRF and brute force on the
+  UI, edits to the audit and vault records, secret leaks, and four live cases
+  in the lab.
+* **Public datasets (dry-run):** 39 Phase 3 incidents gave 32 proposals,
+  merged into 20 distinct actions. The guards refused 7, six of them on
+  172.16.0.1, the CIC-IDS2017 firewall/NAT address.
+* **E7 human vs. automatic approval:** acting on the LLM verdict would have
+  left 1 attack running and contained 9 benign hosts on clean evidence, and
+  left 17 attacks running once the evidence was injected. SOAR's own time is a
+  few seconds, so almost all of MTTC is the decision. The human approval times
+  in E7 are assumptions, not measurements.
+
+## When the EVE-NG lab is up
+
+1. Set the secrets as environment variables on the SOC host: `FORTIGATE_TOKEN`,
+   `OPNSENSE_KEY`/`OPNSENSE_SECRET`, `SWITCH_USER`/`SWITCH_PASSWORD`,
+   `AD_USER`/`AD_PASSWORD`, `WAZUH_API_USER`/`WAZUH_API_PASSWORD`,
+   `AI01_ADMIN_TOKEN`. They never go in the config or the repo.
+2. Check `configs/soar/soar.yaml`, environment `lab`: the device addresses, the
+   switch port map, the Wazuh agent map, and which firewall the edge block uses.
+3. Install `configs/wazuh/active-response/pandemo-contain.sh` on the agents and
+   add the `pandemo-contain` command to the manager.
+4. Install `[soar-lab]` (Netmiko, pywinrm). Run each playbook in dry-run, read
+   the rendered calls, then run it live once with `--wait-ui`.
+
+## Limits
+
+* The device adapters (FortiGate, OPNsense, IOS, AD, Wazuh) have only run in
+  dry-run. Their calls follow the vendor APIs, but they have not touched a
+  real device yet.
+* Drill detection is a stand-in for the Sigma rules, and drill approvals are
+  scripted so runs repeat. The UI path was tested by hand.
+* Analyst sessions live in the server's memory, so restarting `soar serve`
+  logs everyone out.

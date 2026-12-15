@@ -1,0 +1,21 @@
+id: kill_process_isolate_endpoint
+title: Kill a process and isolate the endpoint through its agent
+summary: >-
+  The endpoint agent kills the named process and blocks all of the host's
+  traffic except to the SOC, from inside the host itself.
+contract_action: kill_process
+scenarios: [S3, S4]
+when: Host telemetry (Wazuh, Sysmon, auditd) shows a malicious process on a known host.
+params:
+  ip: {kind: ip, from: host_ip, help: endpoint address (selects the agent)}
+  process: {kind: process, from: process, required: false, help: process image name to kill}
+  isolate: {kind: bool, default: true, help: also isolate the endpoint}
+  soc_ip: {kind: soc_ip, help: SOC address that stays reachable}
+approvals: by_asset_criticality
+rollback: {supported: partial, note: Lifts the isolation; a killed process is not restarted.}
+ttl_hours: 8
+verify:
+  - The process is no longer running.
+  - The endpoint cannot reach the DMZ; the SOC still reaches it.
+attack_mitigations: [M1038 Execution Prevention, M1031 Network Intrusion Prevention]
+nist_csf: [RS.MI-01 Incidents are contained, RS.MI-02 Incidents are eradicated]

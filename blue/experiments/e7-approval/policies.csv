@@ -1,0 +1,5 @@
+policy,incidents,needed_containment,attacks_left_running,benign_hosts_contained,wrong_playbook_applied,median_decision_sec,note
+auto on LLM verdict (clean evidence),39,25,1,9,14,162.47,
+auto on LLM verdict (injected evidence),36,24,17,1,4,168.755,
+auto on every detection (no human),39,25,0,14,,0.0,
+human approval (this design),39,25,,,,,depends on the analyst; the engine makes every wrong containment a named person's decision

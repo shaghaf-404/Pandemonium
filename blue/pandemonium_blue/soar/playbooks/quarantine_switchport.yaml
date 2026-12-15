@@ -1,0 +1,19 @@
+id: quarantine_switchport
+title: Move a host's switch port to the quarantine VLAN
+summary: >-
+  Moves the host's access port to the quarantine VLAN (999), where it only
+  reaches the SOC. Stronger than core isolation: it also stops same-VLAN
+  traffic that never crosses the firewall.
+contract_action: quarantine_switchport
+scenarios: [S3, S5]
+when: An inside host attacks hosts on its own VLAN, or core isolation is not enough.
+params:
+  ip: {kind: ip, from: source_ip, help: inside host whose port moves}
+approvals: by_asset_criticality
+rollback: {supported: true, note: Puts the port back in the VLAN it was in before (read before the change).}
+ttl_hours: 8
+verify:
+  - The port's access VLAN is the quarantine VLAN.
+  - The host cannot reach the DMZ; it can reach the SOC.
+attack_mitigations: [M1030 Network Segmentation]
+nist_csf: [RS.MI-01 Incidents are contained]

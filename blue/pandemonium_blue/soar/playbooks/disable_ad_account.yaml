@@ -1,0 +1,19 @@
+id: disable_ad_account
+title: Disable an abused directory account
+summary: >-
+  Disables the account Red is spraying, Kerberoasting or logging on with, and
+  ends its sessions.
+contract_action: disable_ad_account
+scenarios: [S4]
+when: Evidence names a user account in credential abuse (spray, brute force, Kerberoasting, new admin).
+params:
+  user: {kind: user, from: user, help: account to disable}
+  attacker_ip: {kind: ip, from: source_ip, required: false, on_refused: drop, help: where the logons come from (verification only)}
+approvals: by_asset_criticality
+rollback: {supported: true, note: Enables the account again unless it was already disabled before SOAR acted.}
+ttl_hours: null
+verify:
+  - The account shows as disabled (locked).
+  - A logon with the account fails.
+attack_mitigations: [M1018 User Account Management, M1027 Password Policies]
+nist_csf: [RS.MI-01 Incidents are contained, RS.MI-02 Incidents are eradicated]

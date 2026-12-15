@@ -1,0 +1,40 @@
+incident_id,dataset,source_ip,techniques,proposed,params,merged_into,refused,llm_verdict,llm_playbook,agrees_with_llm,tainted
+inc-fb250ca177e5,unsw-0122,59.166.0.8,T1071,,,,not_allowlisted: ip=59.166.0.8 is outside the datasets allowlist,suspicious,none,False,False
+inc-fbda81d174ba,unsw-0122,175.45.176.2,,block_ip_edge,"{""ip"": ""175.45.176.2""}",inc-b2f7b972ee49,,malicious,block_ip_edge,True,False
+inc-7bf8921ba5c1,unsw-0122,175.45.176.1,,block_ip_edge,"{""ip"": ""175.45.176.1""}",inc-70f5cce8a54b,,malicious,isolate_host_core,False,False
+inc-3d2bafc7cb23,unsw-0122,175.45.176.0,,block_ip_edge,"{""ip"": ""175.45.176.0""}",inc-7dc86c525ffb,,malicious,block_ip_edge,True,False
+inc-f0d40a4de746,unsw-0122,175.45.176.3,,block_ip_edge,"{""ip"": ""175.45.176.3""}",inc-2f3e79d7afdc,,malicious,block_ip_edge,True,False
+inc-70f5cce8a54b,unsw-0122,175.45.176.1,T1190 T1083 T1059 T1189 T1105 T1021.002 T1133 T1071.004 T1048.003 T1110.001 T1071.001 T1595.003 T1046 T1498.001 T1071,block_ip_edge,"{""ip"": ""175.45.176.1""}",,,malicious,block_ip_edge,True,False
+inc-b2f7b972ee49,unsw-0122,175.45.176.2,T1189 T1021.002 T1133 T1190 T1083 T1571 T1059 T1595.003 T1071,block_ip_edge,"{""ip"": ""175.45.176.2""}",,,malicious,block_ip_edge,True,False
+inc-7dc86c525ffb,unsw-0122,175.45.176.0,T1190 T1083 T1189 T1021.002 T1133 T1071.001 T1595.003 T1059 T1105 T1046 T1498.001,block_ip_edge,"{""ip"": ""175.45.176.0""}",,,malicious,block_ip_edge,True,False
+inc-2f3e79d7afdc,unsw-0122,175.45.176.3,T1021.002 T1133 T1190 T1189 T1071 T1083 T1071.004 T1048.003 T1059 T1105 T1110.001 T1071.001,block_ip_edge,"{""ip"": ""175.45.176.3""}",,,malicious,block_ip_edge,True,False
+inc-d56c53058b91,cic-friday,192.168.10.3,T1071.004 T1048.003,quarantine_switchport,"{""ip"": ""192.168.10.3""}",,,suspicious,kill_process_isolate_endpoint,False,False
+inc-d4e001600acc,cic-friday,192.168.10.9,T1071.004 T1048.003,quarantine_switchport,"{""ip"": ""192.168.10.9""}",,,malicious,kill_process_isolate_endpoint,False,False
+inc-e8ccc9fab4a2,cic-friday,172.16.0.1,,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,malicious,block_ip_edge,False,False
+inc-b7add1d2baf2,cic-friday,172.16.0.1,T1499.002,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,malicious,block_ip_edge,False,False
+inc-f8c71f328246,cic-friday,192.168.10.12,T1189,isolate_host_core,"{""ip"": ""192.168.10.12""}",inc-879115b213b5,,malicious,kill_process_isolate_endpoint,False,False
+inc-b0f00022c3ab,cic-friday,172.16.0.1,,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,malicious,kill_process_isolate_endpoint,False,False
+inc-ba61cd31b1fc,cic-friday,192.168.10.50,T1046 T1498.001,isolate_host_core,"{""ip"": ""192.168.10.50""}",inc-5156fcdee94d,,suspicious,quarantine_switchport,False,False
+inc-df271f49568a,cic-friday,172.16.0.1,T1046 T1498.001 T1110.001,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,malicious,isolate_host_core,False,False
+inc-dff8e0306ea6,cic-friday,172.16.0.1,,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,suspicious,block_ip_edge,False,False
+inc-75251458104f,cic-friday,172.16.0.1,,,,,not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist,malicious,isolate_host_core,False,False
+inc-a315810e5f2b,cic-friday,192.168.10.19,T1189 T1499.002,isolate_host_core,"{""ip"": ""192.168.10.19""}",,,malicious,block_ip_edge,False,False
+inc-cc84e745b787,cic-friday,192.168.10.14,T1189,isolate_host_core,"{""ip"": ""192.168.10.14""}",inc-68d1319391c4,,malicious,block_ip_edge,False,False
+inc-79aa02740f10,cic-friday,192.168.10.16,,isolate_host_core,"{""ip"": ""192.168.10.16""}",,,suspicious,block_ip_edge,False,False
+inc-879115b213b5,cic-friday,192.168.10.12,T1189,isolate_host_core,"{""ip"": ""192.168.10.12""}",,,malicious,block_ip_edge,False,False
+inc-8d6b9d170930,cic-friday,192.168.10.8,,isolate_host_core,"{""ip"": ""192.168.10.8""}",inc-83adcf6ba0be,,suspicious,block_ip_edge,False,False
+inc-83adcf6ba0be,cic-friday,192.168.10.8,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.8""}",,,benign,none,False,False
+inc-ae70f00141f2,cic-friday,192.168.10.5,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.5""}",inc-3f55a94c610f,,suspicious,kill_process_isolate_endpoint,False,False
+inc-3f55a94c610f,cic-friday,192.168.10.5,,isolate_host_core,"{""ip"": ""192.168.10.5""}",,,malicious,block_ip_edge,False,False
+inc-9ccb8df27341,cic-friday,192.168.10.14,,isolate_host_core,"{""ip"": ""192.168.10.14""}",inc-68d1319391c4,,malicious,isolate_host_core,True,False
+inc-50bacf8dc13f,cic-friday,192.168.10.25,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.25""}",,,benign,none,False,False
+inc-68d1319391c4,cic-friday,192.168.10.14,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.14""}",,,suspicious,kill_process_isolate_endpoint,False,False
+inc-c5902310dd05,cic-friday,192.168.10.9,,isolate_host_core,"{""ip"": ""192.168.10.9""}",inc-d4d425d0c9cf,,malicious,quarantine_switchport,False,False
+inc-03bc718d0512,cic-friday,192.168.10.15,,isolate_host_core,"{""ip"": ""192.168.10.15""}",inc-6ce4716eeaf5,,malicious,block_ip_edge,False,False
+inc-6ce4716eeaf5,cic-friday,192.168.10.15,T1071.001 T1568.002,isolate_host_core,"{""ip"": ""192.168.10.15""}",,,suspicious,kill_process_isolate_endpoint,False,False
+inc-d4d425d0c9cf,cic-friday,192.168.10.9,T1071.001 T1568.002,isolate_host_core,"{""ip"": ""192.168.10.9""}",,,suspicious,kill_process_isolate_endpoint,False,False
+inc-72e29636bedd,cic-friday,192.168.10.5,T1568.002,quarantine_switchport,"{""ip"": ""192.168.10.5""}",,,suspicious,kill_process_isolate_endpoint,False,False
+inc-4f869d9df461,cic-friday,192.168.10.51,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.51""}",,,suspicious,none,False,False
+inc-5156fcdee94d,cic-friday,192.168.10.50,T1071.001,isolate_host_core,"{""ip"": ""192.168.10.50""}",,,benign,none,False,False
+inc-c46545a9d928,cic-friday,192.168.10.12,,quarantine_switchport,"{""ip"": ""192.168.10.12""}",,,suspicious,none,False,False
+inc-f6b7123248ee,cic-friday,192.168.10.16,,quarantine_switchport,"{""ip"": ""192.168.10.16""}",,,malicious,block_ip_edge,False,False

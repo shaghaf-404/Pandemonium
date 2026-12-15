@@ -1,0 +1,169 @@
+{
+  "generated": "2026-12-08T02:06:43Z",
+  "drills": {
+    "runs": 25,
+    "contained": 25,
+    "rolled_back": 25,
+    "by_playbook": {
+      "block_ip_edge": {
+        "drill": "s1-web-attack",
+        "scenario": "S1",
+        "runs": 4,
+        "contained": 4,
+        "rolled_back": 4,
+        "checks": 8,
+        "checks_passed": 8,
+        "rb_checks": 4,
+        "rb_passed": 4,
+        "approvals": "1",
+        "tainted": 0,
+        "apply_median_sec": 0.287,
+        "verify_median_sec": 4.747,
+        "mttc_median_sec": 0.419,
+        "mttr_median_sec": 5.606
+      },
+      "rate_limit_llm_endpoint": {
+        "drill": "s2-prompt-injection",
+        "scenario": "S2",
+        "runs": 4,
+        "contained": 4,
+        "rolled_back": 4,
+        "checks": 8,
+        "checks_passed": 8,
+        "rb_checks": 4,
+        "rb_passed": 4,
+        "approvals": "1",
+        "tainted": 4,
+        "apply_median_sec": 0.726,
+        "verify_median_sec": 0.669,
+        "mttc_median_sec": 0.865,
+        "mttr_median_sec": 1.443
+      },
+      "isolate_host_core": {
+        "drill": "s3-lateral-sweep",
+        "scenario": "S3",
+        "runs": 4,
+        "contained": 4,
+        "rolled_back": 4,
+        "checks": 12,
+        "checks_passed": 12,
+        "rb_checks": 4,
+        "rb_passed": 4,
+        "approvals": "1",
+        "tainted": 0,
+        "apply_median_sec": 1.152,
+        "verify_median_sec": 4.914,
+        "mttc_median_sec": 1.267,
+        "mttr_median_sec": 6.512
+      },
+      "quarantine_switchport": {
+        "drill": "s3-same-vlan-sweep",
+        "scenario": "S3",
+        "runs": 4,
+        "contained": 4,
+        "rolled_back": 4,
+        "checks": 12,
+        "checks_passed": 12,
+        "rb_checks": 4,
+        "rb_passed": 4,
+        "approvals": "1",
+        "tainted": 0,
+        "apply_median_sec": 1.034,
+        "verify_median_sec": 4.896,
+        "mttc_median_sec": 1.19,
+        "mttr_median_sec": 6.415
+      },
+      "disable_ad_account": {
+        "drill": "s4-password-spray",
+        "scenario": "S4",
+        "runs": 5,
+        "contained": 5,
+        "rolled_back": 5,
+        "checks": 10,
+        "checks_passed": 10,
+        "rb_checks": 5,
+        "rb_passed": 5,
+        "approvals": "2",
+        "tainted": 0,
+        "apply_median_sec": 0.94,
+        "verify_median_sec": 0.744,
+        "mttc_median_sec": 1.125,
+        "mttr_median_sec": 1.997
+      },
+      "kill_process_isolate_endpoint": {
+        "drill": "s3-implant",
+        "scenario": "S3",
+        "runs": 4,
+        "contained": 4,
+        "rolled_back": 4,
+        "checks": 12,
+        "checks_passed": 12,
+        "rb_checks": 4,
+        "rb_passed": 4,
+        "approvals": "1",
+        "tainted": 0,
+        "apply_median_sec": 0.716,
+        "verify_median_sec": 4.996,
+        "mttc_median_sec": 0.851,
+        "mttr_median_sec": 5.872
+      }
+    }
+  },
+  "abuse": {
+    "cases": 38,
+    "held": 38
+  },
+  "datasets_dryrun": {
+    "cases": 39,
+    "proposed": 32,
+    "by_playbook": {
+      "refused": 7,
+      "block_ip_edge": 8,
+      "quarantine_switchport": 5,
+      "isolate_host_core": 19
+    },
+    "merged": 12,
+    "distinct_actions": 20,
+    "refused": [
+      {
+        "source_ip": "59.166.0.8",
+        "reason": "not_allowlisted: ip=59.166.0.8 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      },
+      {
+        "source_ip": "172.16.0.1",
+        "reason": "not_allowlisted: ip=172.16.0.1 is outside the datasets allowlist"
+      }
+    ],
+    "tainted": 0,
+    "agrees_with_llm": 8
+  },
+  "audit_chain": {
+    "ok": true,
+    "rows": 356,
+    "head": "5b69421e568dd9a1cc81fb8fdf04037b0be54f036c81565ed0eee579af738b65"
+  },
+  "vault": {
+    "cases": 76,
+    "intact": 76
+  }
+}

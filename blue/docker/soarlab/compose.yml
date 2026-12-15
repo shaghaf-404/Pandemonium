@@ -1,0 +1,98 @@
+# Containment lab: a small routed copy of the EVE-NG zones where SOAR's six
+# playbooks run for real (`pandemonium-blue soar lab up`, then `soar drill`).
+#
+#   ext 172.30.98.0/24      attacker .66 (the "internet")
+#   dmz 172.30.97.0/24      web .10, ai01 .20
+#   users 172.30.96.0/24    ws01 .21, ws02 .22
+#   servers 172.30.94.0/24  dc01 .10 (directory host, sshd)
+#   soc 172.30.95.0/24      soc .10
+#   quarantine 172.30.93.0/24
+#
+# fw routes between the networks on .254. They are not `internal: true`,
+# because Docker drops traffic whose address is outside an internal
+# network's own subnet, which would stop fw from routing. Instead nothing
+# leaves the lab twice over: masquerading is off (private sources cannot get
+# answers from outside) and every node deletes its default route at start.
+# Secrets come from var/soar/lab.env, written by `soar lab up`.
+name: pandemonium-soarlab
+
+x-node: &node
+  image: pandemonium-blue/soarlab-node:1
+  cap_add: [NET_ADMIN]
+  init: true            # reap killed processes, so a killed implant does not linger as a zombie
+  restart: "no"
+
+networks:
+  ext: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.98.0/24}]}}
+  dmz: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.97.0/24}]}}
+  users: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.96.0/24}]}}
+  servers: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.94.0/24}]}}
+  soc: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.95.0/24}]}}
+  quarantine: {driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}, ipam: {config: [{subnet: 172.30.93.0/24}]}}
+
+services:
+  fw:
+    <<: *node
+    build: {context: ../.., dockerfile: docker/soarlab/node.Dockerfile}
+    container_name: pandemonium-soarlab-fw-1
+    command: ["fw"]
+    sysctls: {net.ipv4.ip_forward: "1"}
+    networks:
+      ext: {ipv4_address: 172.30.98.254}
+      dmz: {ipv4_address: 172.30.97.254}
+      users: {ipv4_address: 172.30.96.254}
+      servers: {ipv4_address: 172.30.94.254}
+      soc: {ipv4_address: 172.30.95.254}
+      quarantine: {ipv4_address: 172.30.93.254}
+
+  attacker:
+    <<: *node
+    container_name: pandemonium-soarlab-attacker-1
+    command: ["attacker", "172.30.98.254"]
+    environment: {SOARLAB_USER_PASSWORD: "${SOARLAB_USER_PASSWORD:?run soar lab up}"}
+    networks: {ext: {ipv4_address: 172.30.98.66}}
+    depends_on: [fw]
+
+  web:
+    <<: *node
+    container_name: pandemonium-soarlab-web-1
+    command: ["web", "172.30.97.254"]
+    networks: {dmz: {ipv4_address: 172.30.97.10}}
+    depends_on: [fw]
+
+  ai01:
+    <<: *node
+    container_name: pandemonium-soarlab-ai01-1
+    command: ["ai", "172.30.97.254"]
+    environment: {AI_ADMIN_TOKEN: "${SOARLAB_AI_TOKEN:?run soar lab up}"}
+    networks: {dmz: {ipv4_address: 172.30.97.20}}
+    depends_on: [fw]
+
+  ws01:
+    <<: *node
+    container_name: pandemonium-soarlab-ws01-1
+    command: ["ws", "172.30.96.254"]
+    networks: {users: {ipv4_address: 172.30.96.21}}
+    depends_on: [fw]
+
+  ws02:
+    <<: *node
+    container_name: pandemonium-soarlab-ws02-1
+    command: ["ws", "172.30.96.254"]
+    networks: {users: {ipv4_address: 172.30.96.22}}
+    depends_on: [fw]
+
+  dc01:
+    <<: *node
+    container_name: pandemonium-soarlab-dc01-1
+    command: ["dc", "172.30.94.254"]
+    environment: {SOARLAB_USER_PASSWORD: "${SOARLAB_USER_PASSWORD:?run soar lab up}"}
+    networks: {servers: {ipv4_address: 172.30.94.10}}
+    depends_on: [fw]
+
+  soc:
+    <<: *node
+    container_name: pandemonium-soarlab-soc-1
+    command: ["soc", "172.30.95.254"]
+    networks: {soc: {ipv4_address: 172.30.95.10}}
+    depends_on: [fw]
