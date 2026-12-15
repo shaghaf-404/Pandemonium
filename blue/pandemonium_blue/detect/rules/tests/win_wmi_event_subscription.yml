@@ -1,0 +1,10 @@
+positive:
+  - name: CommandLineEventConsumer (Sysmon 20)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 20, wmi_operation: Created, wmi_type: 'Command Line', wmi_destination: 'cmd.exe /c C:\Users\Public\b.exe'}}
+  - name: binding (Sysmon 21)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 21, wmi_operation: Created}}
+negative:
+  - name: a subscription being removed
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 20, wmi_operation: Deleted}}
+  - name: an ordinary process start
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, image: 'C:\Windows\System32\wbem\WmiPrvSE.exe'}}

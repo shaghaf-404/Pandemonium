@@ -191,7 +191,7 @@ def _det(name: str, technique: str, events: list[dict[str, Any]], src: str, dst:
              "mitre_techniques": [technique] if technique.startswith("T") else [], "severity": severity,
              "source": {"ip": src}, "destination": {"ip": dst} if dst else {}, "event_ids": [e["event_id"] for e in events],
              "t_detect": now(), "timestamp": events[0]["timestamp"],
-             "explanation": {"kind": "rule", "matched": why, "note": "drill stand-in for the Phase 3 Sigma rule"}}]
+             "explanation": {"kind": "rule", "matched": {"summary": why} if why else {}, "note": "drill stand-in for the Phase 3 Sigma rule"}}]
 
 
 def _d_web(ev):

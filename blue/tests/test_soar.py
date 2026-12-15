@@ -284,3 +284,23 @@ def test_abuse_suite_holds():
     rows = abuse.run(live_lab=False)
     failed = [r for r in rows if not r["held"]]
     assert len(rows) >= 30 and not failed, failed
+
+
+def test_explanation_accepts_text_matched():
+    """Drill stand-in detections once carried a plain string; the report must not crash on it."""
+    dets = [{"layer": "rule", "detector": "drill:x", "explanation": {"kind": "rule", "matched": "3 failed logons"}},
+            {"layer": "rule", "detector": "sigma:y", "explanation": {"kind": "rule", "matched": {"a": 1}}}]
+    out = report.explanation(dets)
+    assert out[0]["matched"] == {"summary": "3 failed logons"}
+    assert out[1]["matched"] == {"a": 1}
+
+
+def test_facts_fall_back_to_the_source_asset_for_a_sweep():
+    """A sweep has no single target: the affected asset is the lab host it comes from."""
+    from pandemonium_blue.soar.config import Environment
+    from pandemonium_blue.soar.ingest import facts_from
+    env = Environment(name="t", allow=[], adapters={}, playbook_adapters={}, assets={"10.9.0.21": "WS-01"})
+    sweep = facts_from({"source_ip": "10.9.0.21"}, [{"destination": {}}], [], env)
+    assert sweep["asset_id"] == "WS-01"
+    outside = facts_from({"source_ip": "203.0.113.9"}, [], [], env)
+    assert outside["asset_id"] is None

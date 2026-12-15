@@ -1,0 +1,12 @@
+positive:
+  - name: Run key value set (Sysmon 13)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 13, image: 'C:\Users\Public\a.exe', target_object: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\updater', reg_value: 'c:\windows\tasks\taskhost.exe'}}
+  - name: Winlogon shell replaced
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 13, image: 'C:\Windows\regedit.exe', target_object: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell'}}
+  - name: IFEO debugger on sethc (accessibility backdoor)
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 13, image: 'C:\Windows\System32\reg.exe', target_object: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe\Debugger'}}
+negative:
+  - name: an unrelated key
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 13, image: 'C:\Windows\explorer.exe', target_object: 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.txt'}}
+  - name: msiexec registering an app at logon
+    event: {sensor: wazuh, category: host, kind: alert, details: {event_code: 13, image: 'C:\Windows\System32\msiexec.exe', target_object: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\Vendor'}}

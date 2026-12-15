@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
@@ -77,6 +78,17 @@ class _Aux:
     ssh_success: int = 0
 
 
+#: Red's exercise tags (SRS M01-03). They join events to a run for scoring only
+#: and must never shape a feature (DEP-02): a "run-0042" token that Red puts
+#: in the User-Agent when it cannot set a header would otherwise lengthen
+#: ``ua_len`` on attack traffic only. They are cut out before any text feature.
+_EXERCISE_TAG = re.compile(r"\s*\(?\brun-[0-9]{4,}\b\)?|x-exercise-run-id[^&;]*|x-attack-stage[^&;]*", re.IGNORECASE)
+
+
+def strip_exercise_tags(text: str) -> str:
+    return _EXERCISE_TAG.sub("", text or "").strip()
+
+
 def _aux_update(aux: _Aux, e: dict[str, Any]) -> None:
     cat, d = e.get("category"), e.get("details") or {}
     if cat == "http":
@@ -85,11 +97,11 @@ def _aux_update(aux: _Aux, e: dict[str, Any]) -> None:
         status = d.get("status") or 0
         aux.http_status_max = max(aux.http_status_max, status)
         aux.http_err += status >= 400
-        url = d.get("url") or ""
+        url = strip_exercise_tags(d.get("url") or "")
         aux.url_len_max = max(aux.url_len_max, len(url))
         aux.url_special_max = max(aux.url_special_max, sum(c in _SPECIAL for c in url))
         aux.url_query += "?" in url
-        ua = d.get("user_agent") or ""
+        ua = strip_exercise_tags(d.get("user_agent") or "")
         aux.ua_len = max(aux.ua_len, len(ua))
         aux.ua_missing += not ua
         aux.body_len += d.get("request_body_len") or 0

@@ -1,0 +1,10 @@
+positive:
+  - name: bash /dev/tcp reverse shell (connect from bash)
+    event: {sensor: wazuh, category: audit, kind: alert, destination: {ip: 203.0.113.10, port: 4444}, details: {audit_key: pandemo_connect, syscall: "42", image: /usr/bin/bash}}
+  - name: python reverse shell
+    event: {sensor: wazuh, category: audit, kind: alert, destination: {ip: 203.0.113.10, port: 443}, details: {audit_key: pandemo_connect, image: /usr/bin/python3.11}}
+negative:
+  - name: curl fetching a package list
+    event: {sensor: wazuh, category: audit, kind: alert, destination: {ip: 10.10.30.50, port: 80}, details: {audit_key: pandemo_connect, image: /usr/bin/curl}}
+  - name: python talking to a local service
+    event: {sensor: wazuh, category: audit, kind: alert, destination: {ip: 127.0.0.1, port: 5432}, details: {audit_key: pandemo_connect, image: /usr/bin/python3}}

@@ -66,6 +66,10 @@ def facts_from(incident: dict[str, Any], detections: list[dict[str, Any]], event
     asset_id, crit = (incident.get("asset_id"), None) if incident.get("asset_id") else asset_for(target, env)
     if incident.get("asset_id"):
         crit = (asset_profiles().get(incident["asset_id"]) or {}).get("criticality_tier")
+    elif asset_id is None:
+        # No known target (a sweep or an implant): the affected asset is the lab host
+        # the activity comes from. Outside addresses map to no asset and stay None.
+        asset_id, crit = asset_for(src, env)
     users, procs = Counter(), Counter()
     for e in events:
         for side in ("destination", "source"):

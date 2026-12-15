@@ -1,0 +1,37 @@
+title: systemd service or timer created, or enabled by hand
+id: d3eeccb1-d6a8-4860-9e4a-a66bb4b4cc33
+status: experimental
+description: |
+  A .service or .timer unit was written where systemd loads units from
+  (/etc/systemd/system, /lib/systemd/system, /usr/lib/systemd/system, a
+  user's ~/.config/systemd/user), or someone ran systemctl enable. Attackers
+  register a unit so their implant comes back after a reboot.
+references:
+  - https://attack.mitre.org/techniques/T1543/002/
+  - https://attack.mitre.org/techniques/T1053/006/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1543.002
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sel_unit:
+    details.file|re: '^(/etc/systemd/system|/run/systemd/system|/(usr/)?lib/systemd/system|/root/\.config/systemd/user|/home/[^/]+/\.config/systemd/user)/.+\.(service|timer)$'
+  written_audit:
+    details.audit_key: audit-wazuh-w
+  written_fim:
+    details.fim_event:
+      - added
+      - modified
+  sel_enable:
+    details.command|re: 'systemctl\s+(--user\s+)?(enable|link)\s'
+  filter_pkg:
+    details.image|re: '/(dpkg|apt|apt-get|rpm|yum|dnf|unattended-upgrade|systemd)$'
+  condition: ((sel_unit and 1 of written_*) or sel_enable) and not filter_pkg
+falsepositives:
+  - An administrator deploying a new service during the exercise
+level: high

@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..interop import retest
 from .engine import Soar
 
 CONTRACT_ACTION = {"block_ip_edge": "block_ip_edge", "isolate_host_core": "isolate_host_core",
@@ -74,7 +75,7 @@ def build(soar: Soar, case_id: str) -> dict[str, Any]:
     acts = []
     for a in actions:
         acts.append({**a, "approvals": soar.store.approvals(a["action_id"]), "timeline": soar.timeline(a, case),
-                     "book": soar.books.get(a["playbook"])})
+                     "book": soar.books.get(a["playbook"]), "retests": retest.results(soar.store, a["action_id"])})
     return {"case": case, "actions": acts, "audit": audit, "vault": vault, "custody": custody,
             "detections": dets, "events": evs, "audit_chain": soar.store.verify_audit()}
 
@@ -112,10 +113,46 @@ def contract_incident(data: dict[str, Any], run_id: str | None = None) -> dict[s
         "control_effectiveness": [{"control_id": f"blue.detect.{(inc.get('detection_layers') or ['rule'])[0]}", "result": "detected"}]
         + ([{"control_id": f"blue.soar.{main['playbook']}", "result": "contained" if main["verified"] == 1 else "missed"}] if main else []),
     }
+    why = explanation(data["detections"])
+    if why:
+        out["explanation"] = why                       # SRS M01-05: the XAI rationale travels with the incident
+    patch = [r for a in data["actions"] for r in (a.get("retests") or [])]
+    if patch:
+        out["virtual_patch"] = patch                   # SRS M07-04: Red's PoC re-run after containment
+        for r in patch:
+            out["control_effectiveness"].append({"control_id": f"blue.virtual_patch.{r['finding_id']}",
+                                                 "result": "contained" if r["result"] == "mitigated" else "missed"})
     for key, val in (("t_attack_start", facts.get("t_attack_start")), ("t_approve", tl.get("t_approve")),
                      ("t_contain", tl.get("t_contain")), ("t_recover", tl.get("t_recover"))):
         if val:
             out[key] = _contract_ts(val)
+    return out
+
+
+def explanation(detections: list[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
+    """Why Blue raised the incident, per detector: the rule's matched fields or the model's top SHAP features."""
+    out, seen = [], set()
+    for d in detections:
+        key = (d.get("layer"), d.get("detector"))
+        if key in seen:
+            continue
+        seen.add(key)
+        ex = d.get("explanation") or {}
+        item = {"layer": d.get("layer"), "detector": d.get("detector"), "kind": ex.get("kind"),
+                "mitre_techniques": d.get("mitre_techniques") or []}
+        if ex.get("kind") == "ml":
+            item.update(model=ex.get("model"), score=ex.get("score"), threshold=ex.get("threshold"),
+                        top_features=ex.get("top_features") or [])
+        elif ex.get("matched"):
+            m = ex["matched"]
+            item["matched"] = dict(list(m.items())[:8]) if isinstance(m, dict) else {"summary": str(m)}
+        if ex.get("count") is not None:
+            item.update(count=ex.get("count"), timespan_sec=ex.get("timespan_sec"))
+        if d.get("rule_title"):
+            item["rule_title"] = d["rule_title"]
+        out.append({k: v for k, v in item.items() if v not in (None, [], {})})
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -210,6 +247,10 @@ def sections(data: dict[str, Any]) -> list[tuple[str, list[tuple[str, Any]]]]:
             if o.get("checks"):
                 mb.append(("table", (["Check", "Passed", "Detail"],
                                      [[c["check"], {True: "yes", False: "NO", None: "not run"}[c["passed"]], c["detail"]] for c in o["checks"]])))
+        if a.get("retests"):
+            mb.append(("h3", f"{a['action_id']} virtual patch: Red's PoC re-run after containment (SRS M07-04)"))
+            mb.append(("table", (["When", "Finding", "Result", "PoC from", "Detail"],
+                                 [[r["at"], r["finding_id"], r["result"], r["method"], r["detail"]] for r in a["retests"]])))
     s.append(("7. Containment and verification (CSF RS.MI) and recovery (CSF RC.RP)", mb or [("p", "Nothing was applied.")]))
     grc = contract_incident(data)
     s.append(("8. Reporting and communication (CSF RS.CO)", [
@@ -421,7 +462,9 @@ def to_html(data: dict[str, Any], css_href: str | None = None, back: str | None 
     return "\n".join(out)
 
 
-def write(soar: Soar, case_id: str, out_dir: Path | None = None, run_id: str | None = None) -> dict[str, Any]:
+def write(soar: Soar, case_id: str, out_dir: Path | None = None, run_id: str | None = None, *,
+          send: bool = True, grc_client=None) -> dict[str, Any]:
+    """Write the case's report and, when it has a run id, send its incident record to GRC (API-04)."""
     data = build(soar, case_id)
     out_dir = out_dir or soar.cfg.var_dir / "reports"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -429,6 +472,12 @@ def write(soar: Soar, case_id: str, out_dir: Path | None = None, run_id: str | N
     md.write_text(to_markdown(data), encoding="utf-8")
     page.write_text(to_html(data), encoding="utf-8")
     grc = contract_incident(data, run_id)
+    delivery = None
     if grc:
         soar._publish("blue.metrics", grc)
-    return {"markdown": str(md), "html": str(page), "grc": grc}
+        if send:
+            from ..interop.grc import GrcClient
+            client = grc_client or GrcClient.from_env(state_dir=soar.cfg.var_dir.parent / "grc")
+            delivery = client.post_incident(grc).to_dict()
+            soar._audit("soar:grc", "grc_" + delivery["status"], case_id, http=delivery["http"], detail=delivery["detail"])
+    return {"markdown": str(md), "html": str(page), "grc": grc, "delivery": delivery}

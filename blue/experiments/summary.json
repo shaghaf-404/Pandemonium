@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:43:45Z",
+  "generated": "2026-12-14T23:45:58Z",
   "datasets": {
     "cic-friday": {
       "flows": {
@@ -288,10 +288,10 @@
     "files": 278,
     "records": 37364,
     "rejected": 0,
-    "files_with_detections": 54,
-    "seconds": 219.1,
-    "targets_caught": 22,
-    "targets": 28,
-    "other_detections": 33
+    "files_with_detections": 84,
+    "seconds": 381.9,
+    "targets_caught": 42,
+    "targets": 49,
+    "other_detections": 51
   }
 }

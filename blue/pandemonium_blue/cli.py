@@ -10,6 +10,7 @@
     pandemonium-blue correlate <events.jsonl> [--gap S]
     pandemonium-blue triage setup | index | bundle | run | eval | show
     pandemonium-blue soar analyst | lab | ingest | drill | serve | report | verify | abuse | results
+    pandemonium-blue grc status | assets | flush | push;  pandemonium-blue retest ACTION FINDING
 
 Works the same on Windows PowerShell, macOS and Linux; the Makefile targets
 are shortcuts to these commands.
@@ -26,7 +27,7 @@ from .replay.compose import ComposeError, docker_available
 from .replay.pcapgen import SAMPLES
 from .replay.runner import Replayer
 from .stack import Stack, smoke_check
-from . import console_cli, detect_cli, localsite_cli, pipeline_cli, soar_cli, triage_cli
+from . import console_cli, detect_cli, interop_cli, localsite_cli, pipeline_cli, soar_cli, triage_cli
 
 
 def _print_result(result) -> None:
@@ -188,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     soar_cli.add_parsers(sub)
     console_cli.add_parsers(sub)
     localsite_cli.add_parsers(sub)
+    interop_cli.add_parsers(sub)
     return p
 
 

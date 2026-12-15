@@ -42,49 +42,49 @@
     {
       "policy": "auto on every detection",
       "decision_sec": 0.0,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 0.8,
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 0.7,
       "approval_share_of_mttc": 0.0
     },
     {
       "policy": "auto on LLM verdict",
       "decision_sec": 162.5,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 163.3,
-      "approval_share_of_mttc": 0.995
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 163.2,
+      "approval_share_of_mttc": 0.996
     },
     {
       "policy": "human, 30 s",
       "decision_sec": 30.0,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 30.8,
-      "approval_share_of_mttc": 0.973
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 30.7,
+      "approval_share_of_mttc": 0.977
     },
     {
       "policy": "human, 2 min",
       "decision_sec": 120.0,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 120.8,
-      "approval_share_of_mttc": 0.993
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 120.7,
+      "approval_share_of_mttc": 0.994
     },
     {
       "policy": "human, 5 min",
       "decision_sec": 300.0,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 300.8,
-      "approval_share_of_mttc": 0.997
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 300.7,
+      "approval_share_of_mttc": 0.998
     },
     {
       "policy": "human, 15 min",
       "decision_sec": 900.0,
-      "apply_sec": 0.833,
-      "verify_sec": 4.822,
-      "mttc_sec": 900.8,
+      "apply_sec": 0.72,
+      "verify_sec": 4.702,
+      "mttc_sec": 900.7,
       "approval_share_of_mttc": 0.999
     }
   ]

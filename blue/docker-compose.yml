@@ -246,7 +246,78 @@ services:
       - ${PCAP_DIR:-./var/pcaps}:/pcap:ro
       - ${REPLAY_OUT:-./var/offline/adhoc}:/out
 
+  # ------------------------------------------------- Blue AI/SOAR (soc) --
+  # The SOC services the SRS requires in Docker: local LLM, approval console
+  # and the case watcher (Wazuh alerts -> rules/ML -> LLM triage -> SOAR ->
+  # GRC). Start with the telemetry stack:
+  #   docker compose --profile soc up -d --build
+  #   docker compose --profile soc run --rm blue-console soar analyst add kareem --role lead --generate
+  #   docker compose --profile soc run --rm blue-console triage setup     (once: LLM + ATT&CK index)
+  #   docker compose --profile soc restart blue-watch                      (picks up the LLM)
+  # Console: http://127.0.0.1:8766 (8765 is GRC's port).
+
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:-0.13.5}
+    profiles: [soc]
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  blue-console:
+    build: { context: ., dockerfile: docker/app/Dockerfile }
+    image: pandemonium-blue/app:1
+    profiles: [soc]
+    restart: unless-stopped
+    command: ["console", "serve", "--host", "0.0.0.0", "--port", "8765"]
+    ports:
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:${BLUE_CONSOLE_PORT:-8766}:8765"
+    environment: &blue-app-env
+      TZ: UTC
+      BLUE_IN_DOCKER: "1"
+      OLLAMA_HOST: http://ollama:11434
+      WAZUH_INDEXER_URL: https://wazuh.indexer:9200
+      WAZUH_INDEXER_USER: ${WAZUH_INDEXER_USER:-admin}
+      WAZUH_INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:-SecretPassword}
+      WAZUH_INDEXER_CA: /app/configs/wazuh/certs/root-ca.pem
+      PANDEMONIUM_GRC_URL: ${PANDEMONIUM_GRC_URL:-}
+    volumes: &blue-app-volumes
+      - ${BLUE_DATA_DIR:-./var}:/app/var
+      # Result commands run in the container (triage eval, soar results) write here.
+      - ./experiments:/app/experiments
+      # Only the public root CA, as a single file: the certs folder itself is
+      # root-only (0500) after wazuh-certs, and the app runs as uid 1000.
+      - ./configs/wazuh/certs/root-ca.pem:/app/configs/wazuh/certs/root-ca.pem:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - ollama
+
+  blue-watch:
+    image: pandemonium-blue/app:1
+    profiles: [soc]
+    restart: unless-stopped
+    command: ["soar", "watch", "--env", "${BLUE_WATCH_ENV:-lab}"]
+    environment: *blue-app-env
+    volumes: *blue-app-volumes
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - blue-console
+      - wazuh.indexer
+      - ollama
+
 volumes:
+  ollama-models:
   wazuh_api_configuration:
   wazuh_etc:
   wazuh_logs:

@@ -46,7 +46,7 @@ def save_drills(rows: list[dict[str, Any]], soar) -> Path:
         if r.get("incident_id"):
             case = soar.store.case(r["incident_id"])
             r["exercise_run_id"] = (case or {}).get("incident", {}).get("exercise_run_id")
-            report.write(soar, r["incident_id"])
+            report.write(soar, r["incident_id"], send=False)
     prev = _read_csv(OUT / "drills.csv")
     _write_csv(OUT / "drills.csv", prev + rows, DRILL_COLS)
     return OUT / "drills.csv"

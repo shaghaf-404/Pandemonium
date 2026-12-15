@@ -174,6 +174,7 @@ Every record read is emitted, a duplicate, skipped or rejected, and
 ```powershell
 python -m pip install -e ".[dev,ml]"
 pandemonium-blue rules test                                   # every rule's test cases
+pandemonium-blue rules matrix                                 # mixed-OS confusion matrix -> experiments/mixed-os/
 pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
 pandemonium-blue results                                      # rules, features, training, evaluation, SHAP, tables
 pandemonium-blue deception render                             # honeytoken scripts for the lab hosts
@@ -211,11 +212,44 @@ pandemonium-blue soar abuse --live                     # Red-style attacks on SO
 pandemonium-blue soar results                          # experiments/p5-soar/ and experiments/e7-approval/
 ```
 
-Nothing is applied without a named analyst's approval (two for critical
-assets), and the LLM verdict never acts on its own. Every target passes the
+Nothing on a Tier 1 or Tier 2 asset is applied without a named analyst's
+approval (two for critical assets), and the LLM verdict never acts on its
+own. Only Tier 3/4 assets can be contained by policy (`autonomy:` in
+`configs/soar/soar.yaml`): a reversible edge block or rate limit, detection
+confidence of at least 0.9, no ML drift warning, no tainted evidence, never a
+protected asset; the policy approval is audited like a human one. Every target passes the
 lab allowlist and protected-range guards, every step is in a hash-chained
 audit log, and every case gets an evidence vault and a NIST SP 800-61r3
 report. Full guide: [docs/soar.md](docs/soar.md).
+
+## Everything in Docker (SRS rule: EVE-NG is only network and victims)
+
+```powershell
+copy .env.example .env
+docker compose --profile certs run --rm wazuh-certs        # once
+docker compose --profile soc up -d --build                 # Wazuh, Suricata, Zeek, Ollama, console, watcher
+docker compose --profile soc run --rm blue-console soar analyst add kareem --role lead --generate
+docker compose --profile soc run --rm blue-console triage setup   # once: LLM + ATT&CK index
+docker compose --profile soc restart blue-watch
+```
+
+Console: http://127.0.0.1:8766. Which EVE-NG images the Blue machine needs,
+and how the lab reaches these containers: [docs/eve-ng-blue-host.md](docs/eve-ng-blue-host.md).
+
+## Talk to GRC and Red (SRS v2.0)
+
+```powershell
+pandemonium-blue grc status                      # GRC URL, outbox, last delivery
+pandemonium-blue grc assets --check              # live GET /api/v1/assets/profile (cache, then lab-assets.json fallback)
+pandemonium-blue grc push CASE                   # POST /api/v1/incidents; queued and retried if GRC is down
+pandemonium-blue grc flush
+pandemonium-blue retest ACTION finding.json      # virtual patch: re-run Red's PoC after containment
+pandemonium-blue srs-export events.jsonl out.jsonl   # events in the SRS canonical field names
+```
+
+Set `PANDEMONIUM_GRC_URL` (or put it in `var/soar/range.env`). Without it Blue
+runs standalone and writes incidents to `var/grc/standalone.jsonl`. Field
+mapping: [docs/srs-event-schema.md](docs/srs-event-schema.md).
 
 ## Live test on this PC, outside Docker
 

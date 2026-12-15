@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from .drift import feature_bounds
 from .features import FeatureSet
 
 SEED = 411
@@ -77,6 +78,25 @@ def best_f1_threshold(y: np.ndarray, score: np.ndarray) -> tuple[float, float]:
     f1 = np.divide(2 * prec * rec, denom, out=np.zeros_like(denom, dtype=np.float64), where=denom > 0)
     best = int(np.argmax(f1))
     return float(s[last[best]]), float(f1[best])
+
+
+SWEEP = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
+
+
+def threshold_sweep(y: np.ndarray, score: np.ndarray, thresholds=SWEEP) -> list[dict[str, float]]:
+    """Precision, recall, F1 and FPR on the validation rows at fixed thresholds (alert when score >= t)."""
+    y = y.astype(bool)
+    out = []
+    for t in thresholds:
+        hit = score >= t
+        tp, fp = int((hit & y).sum()), int((hit & ~y).sum())
+        fn, tn = int((~hit & y).sum()), int((~hit & ~y).sum())
+        p = tp / (tp + fp) if tp + fp else 0.0
+        r = tp / (tp + fn) if tp + fn else 0.0
+        out.append({"threshold": t, "precision": round(p, 4), "recall": round(r, 4),
+                    "f1": round(2 * p * r / (p + r), 4) if p + r else 0.0,
+                    "fpr": round(fp / (fp + tn), 5) if fp + tn else 0.0, "tp": tp, "fp": fp, "fn": fn, "tn": tn})
+    return out
 
 
 def model_scores(name: str, model: Any, X: np.ndarray) -> np.ndarray:
@@ -171,6 +191,8 @@ def train(feature_files: list[str | Path], out_dir: str | Path, *, models: tuple
                       "test_rows": int(fs.mask("test").sum())} for fs, f in zip(sets, feature_files)],
         "features": feats, "train_rows_used": int(len(y)), "train_malicious": int(y.sum()),
         "val_rows": int(len(yv)), "val_malicious": int(yv.sum()), "models": {},
+        # Training range of each feature, for the drift guard at scoring time (drift.py, SRS E02-01).
+        "feature_bounds": feature_bounds(X, feats),
     }
     print(f"  {len(y):,} training rows ({int(y.sum()):,} malicious), {len(yv):,} validation rows "
           f"({int(yv.sum()):,} malicious), {X.shape[1]} features", flush=True)
@@ -185,9 +207,11 @@ def train(feature_files: list[str | Path], out_dir: str | Path, *, models: tuple
             model = _fit_iforest(X, y, w)
         else:
             raise ValueError(f"unknown model {name!r}")
-        thr, f1 = best_f1_threshold(yv, model_scores(name, model, Xv))
+        sv = model_scores(name, model, Xv)
+        thr, f1 = best_f1_threshold(yv, sv)
         meta["models"][name] = {"file": save_model(name, model, out), "threshold": thr, "val_f1": round(f1, 4),
-                                "fit_seconds": round(time.time() - started, 1)}
+                                "fit_seconds": round(time.time() - started, 1),
+                                "threshold_sweep": threshold_sweep(yv, sv)}
         if name == "xgb":
             meta["models"][name]["best_iteration"] = int(getattr(model, "best_iteration", 0) or 0)
         print(f"  {name}: val F1 {f1:.4f} at threshold {thr:.4f} ({time.time() - started:.0f} s)", flush=True)

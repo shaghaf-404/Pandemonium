@@ -26,6 +26,27 @@
 -a always,exit -F arch=b64 -S execve -C uid!=auid -F auid>=1000 -F auid!=unset -k audit-wazuh-c
 -a always,exit -F arch=b32 -S execve -C uid!=auid -F auid>=1000 -F auid!=unset -k audit-wazuh-c
 
+## Persistence (SRS M05-03): cron and systemd units. Stock write key, so the
+## stock 80700 rules label them; Blue's lin_cron_persistence and
+## lin_systemd_persistence rules match on the path.
+-w /etc/crontab -p wa -k audit-wazuh-w
+-w /etc/cron.d -p wa -k audit-wazuh-w
+-w /etc/cron.hourly -p wa -k audit-wazuh-w
+-w /etc/cron.daily -p wa -k audit-wazuh-w
+-w /etc/anacrontab -p wa -k audit-wazuh-w
+-w /var/spool/cron -p wa -k audit-wazuh-w
+-w /etc/systemd/system -p wa -k audit-wazuh-w
+-w /usr/lib/systemd/system -p wa -k audit-wazuh-w
+-w /lib/systemd/system -p wa -k audit-wazuh-w
+
+## Outbound connections made by programs a logged-in user started (SRS M05-03
+## abnormal outbound sockets). Daemons (auid unset) are left out. Custom key:
+## configs/wazuh/rules/local_rules.xml rule 100300 raises it to an alert, and
+## Blue's lin_shell_outbound_connect rule keeps the ones made by shells and
+## interpreters.
+-a always,exit -F arch=b64 -S connect -F auid>=1000 -F auid!=unset -F success=1 -k pandemo_connect
+-a always,exit -F arch=b32 -S socketcall -F a0=3 -F auid>=1000 -F auid!=unset -F success=1 -k pandemo_connect
+
 ## Tools often used for exfiltration (S5).
 -w /usr/bin/curl -p x -k audit-wazuh-x
 -w /usr/bin/wget -p x -k audit-wazuh-x

@@ -73,6 +73,7 @@
     },
     "dataset": { "type": ["string", "null"], "description": "Public dataset and day the event was replayed from, for example cic-ids2017/tuesday." },
     "run_id_source": { "type": ["string", "null"], "enum": [null, "header", "flow", "steplog", "window", "fixed"] },
+    "attack_stage": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$", "description": "Red's X-Attack-Stage header (SRS M01-03). Correlation and scoring only; never an ML feature." },
     "label_source": { "type": ["string", "null"], "description": "Ground truth that set the label, for example red-steplog or cic-ids2017-cns2022." },
     "attack_class": { "type": ["string", "null"], "description": "Attack name from the ground truth, for example DoS Hulk or Exploits." }
   }

@@ -238,8 +238,11 @@ def cmd_report(args) -> int:
     soar = _soar(args)
     ids = [c["case_id"] for c in soar.store.cases()] if args.all else [args.case]
     for cid in ids:
-        out = report.write(soar, cid)
-        print(f"{cid}: {out['html']}{'  (GRC record sent)' if out['grc'] else ''}")
+        out = report.write(soar, cid, send=not args.no_send)
+        d = out.get("delivery")
+        grc = (f"  GRC: {d['status']}" + (f" ({d['detail']})" if d["detail"] else "")) if d else \
+              ("  GRC: not sent (--no-send)" if out["grc"] else "  GRC: no record (case has no exercise run id)")
+        print(f"{cid}: {out['html']}{grc}")
     return 0
 
 
@@ -416,6 +419,7 @@ def add_parsers(sub) -> None:
     rp = s.add_parser("report", help="NIST SP 800-61r3 incident report")
     rp.add_argument("case", nargs="?")
     rp.add_argument("--all", action="store_true")
+    rp.add_argument("--no-send", action="store_true", help="write the report only; do not send the incident to GRC")
     rp.set_defaults(func=cmd_report)
 
     s.add_parser("verify", help="check the audit chain and the evidence vault").set_defaults(func=cmd_verify)
@@ -427,7 +431,7 @@ def add_parsers(sub) -> None:
     ab.set_defaults(func=cmd_abuse)
     s.add_parser("results", help="write experiments/p5-soar, e7-approval and the results page").set_defaults(func=cmd_results)
 
-    wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (never proposes or approves)")
+    wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (only Tier 3/4 low-impact cases are contained by policy)")
     wt.add_argument("--env", default="lab", help="SOAR environment the alerts come from (default lab; local for the test shop)")
     wt.add_argument("--source", default="wazuh", choices=["wazuh", "localsite"],
                     help="wazuh (the indexer) or localsite (the test shop's request log on this PC)")

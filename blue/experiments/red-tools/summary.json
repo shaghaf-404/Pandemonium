@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T21:49:18Z",
+  "generated": "2026-12-14T23:40:38Z",
   "target": "OWASP Juice Shop v20.5.0 + OpenSSH (Alpine 3.22), isolated Docker network 172.30.99.0/24",
   "scenarios": 12,
   "attacks": 11,
@@ -24,7 +24,7 @@
       "ml_recall": null,
       "false_positive_rule_alerts": 0,
       "false_positive_rules": {},
-      "ml_false_positives": 16,
+      "ml_false_positives": 14,
       "sensor_alerts": {},
       "detected_by_rules": false,
       "detected_by_ml": false,
@@ -88,26 +88,28 @@
       "tool": "nmap",
       "technique": "T1046",
       "attack": true,
-      "events": 5784,
-      "attacker_events": 5783,
+      "events": 6381,
+      "attacker_events": 6380,
       "rule_detections": 2,
       "rules_fired": {
-        "Port scan - one source touches many ports on one host": 1,
-        "Burst of unanswered connections from one source": 1
+        "Burst of unanswered connections from one source": 1,
+        "Port scan - one source touches many ports on one host": 1
       },
       "suricata_alerts": {
         "ET SCAN Suspicious inbound to mySQL port 3306": 1,
-        "ET SCAN Suspicious inbound to MSSQL port 1433": 1
+        "ET SCAN Suspicious inbound to PostgreSQL port 5432": 1,
+        "ET SCAN Potential VNC Scan 5800-5820": 1
       },
-      "ml_flagged_attacker_flows": 2885,
-      "ml_attacker_flows": 2890,
+      "ml_flagged_attacker_flows": 3182,
+      "ml_attacker_flows": 3188,
       "ml_recall": 0.998,
       "false_positive_rule_alerts": 0,
       "false_positive_rules": {},
       "ml_false_positives": 0,
       "sensor_alerts": {
         "suricata: ET SCAN Suspicious inbound to mySQL port 3306": 1,
-        "suricata: ET SCAN Suspicious inbound to MSSQL port 1433": 1
+        "suricata: ET SCAN Suspicious inbound to PostgreSQL port 5432": 1,
+        "suricata: ET SCAN Potential VNC Scan 5800-5820": 1
       },
       "detected_by_rules": true,
       "detected_by_ml": true,
@@ -123,28 +125,28 @@
       "attacker_events": 2006,
       "rule_detections": 2,
       "rules_fired": {
-        "Burst of unanswered connections from one source": 1,
-        "Port scan - one source touches many ports on one host": 1
+        "Port scan - one source touches many ports on one host": 1,
+        "Burst of unanswered connections from one source": 1
       },
       "suricata_alerts": {
         "ET SCAN Suspicious inbound to mySQL port 3306": 1,
-        "ET SCAN Suspicious inbound to Oracle SQL port 1521": 1,
-        "ET SCAN Potential VNC Scan 5800-5820": 1,
         "ET SCAN Suspicious inbound to PostgreSQL port 5432": 1,
-        "ET SCAN Suspicious inbound to MSSQL port 1433": 1
+        "ET SCAN Suspicious inbound to MSSQL port 1433": 1,
+        "ET SCAN Potential VNC Scan 5800-5820": 1,
+        "ET SCAN Suspicious inbound to Oracle SQL port 1521": 1
       },
-      "ml_flagged_attacker_flows": 996,
+      "ml_flagged_attacker_flows": 995,
       "ml_attacker_flows": 1000,
-      "ml_recall": 0.996,
+      "ml_recall": 0.995,
       "false_positive_rule_alerts": 0,
       "false_positive_rules": {},
       "ml_false_positives": 0,
       "sensor_alerts": {
         "suricata: ET SCAN Suspicious inbound to mySQL port 3306": 1,
-        "suricata: ET SCAN Suspicious inbound to Oracle SQL port 1521": 1,
-        "suricata: ET SCAN Potential VNC Scan 5800-5820": 1,
         "suricata: ET SCAN Suspicious inbound to PostgreSQL port 5432": 1,
-        "suricata: ET SCAN Suspicious inbound to MSSQL port 1433": 1
+        "suricata: ET SCAN Suspicious inbound to MSSQL port 1433": 1,
+        "suricata: ET SCAN Potential VNC Scan 5800-5820": 1,
+        "suricata: ET SCAN Suspicious inbound to Oracle SQL port 1521": 1
       },
       "detected_by_rules": true,
       "detected_by_ml": true,
@@ -193,33 +195,32 @@
       "tool": "nmap",
       "technique": "T1046",
       "attack": true,
-      "events": 1253,
-      "attacker_events": 1252,
-      "rule_detections": 4,
+      "events": 1134,
+      "attacker_events": 1133,
+      "rule_detections": 8,
       "rules_fired": {
-        "Port scan - one source touches many ports on one host": 1,
+        "TFTP transfer": 6,
         "Burst of unanswered connections from one source": 1,
-        "UDP flood - one source sends hundreds of UDP flows to one host": 1,
-        "TFTP transfer": 1
+        "Port scan - one source touches many ports on one host": 1
       },
       "suricata_alerts": {
-        "GPL SNMP public access udp": 6,
-        "GPL REMOTE_ACCESS PCAnywhere server response": 6,
         "GPL DNS named version attempt": 6,
+        "GPL REMOTE_ACCESS PCAnywhere server response": 6,
         "GPL RPC xdmcp info query": 2,
+        "GPL SNMP public access udp": 1,
         "ET DOS Possible SSDP Amplification Scan in Progress": 1
       },
-      "ml_flagged_attacker_flows": 380,
-      "ml_attacker_flows": 552,
-      "ml_recall": 0.688,
+      "ml_flagged_attacker_flows": 451,
+      "ml_attacker_flows": 503,
+      "ml_recall": 0.897,
       "false_positive_rule_alerts": 0,
       "false_positive_rules": {},
       "ml_false_positives": 0,
       "sensor_alerts": {
-        "suricata: GPL SNMP public access udp": 6,
-        "suricata: GPL REMOTE_ACCESS PCAnywhere server response": 6,
         "suricata: GPL DNS named version attempt": 6,
+        "suricata: GPL REMOTE_ACCESS PCAnywhere server response": 6,
         "suricata: GPL RPC xdmcp info query": 2,
+        "suricata: GPL SNMP public access udp": 1,
         "suricata: ET DOS Possible SSDP Amplification Scan in Progress": 1
       },
       "detected_by_rules": true,
@@ -232,16 +233,16 @@
       "tool": "nikto",
       "technique": "T1595.002",
       "attack": true,
-      "events": 19184,
-      "attacker_events": 19182,
-      "rule_detections": 47,
+      "events": 17413,
+      "attacker_events": 17411,
+      "rule_detections": 55,
       "rules_fired": {
+        "Remote file inclusion attempt": 12,
         "Probe for sensitive web files": 10,
         "Path traversal or local file inclusion in a request URI": 10,
-        "Remote file inclusion attempt": 6,
         "OS command injection in a request URI": 6,
+        "Web shell command parameter": 6,
         "Cross-site scripting payload in a request URI": 4,
-        "Web shell command parameter": 4,
         "Shellshock or Log4Shell payload in a request": 2,
         "SQL injection in a request URI": 2,
         "PHP code injection or configuration override in a request": 2,
@@ -252,13 +253,13 @@
         "ET WEB_SERVER /etc/hosts Detected in URI": 147,
         "GPL EXPLOIT iissamples access": 30,
         "ET WEB_SERVER /system32/ in Uri - Possible Protected Directory Access Attempt": 23,
+        "ET WEB_SERVER PHP Possible https Local File Inclusion Attempt": 22,
         "ET WEB_SERVER cmd.exe In URI - Possible Command Execution Attempt": 22,
-        "ET WEB_SERVER PHP Possible https Local File Inclusion Attempt": 19,
         "ET WEB_SPECIFIC_APPS WEB-PHP RCE PHPBB 2004-1315": 14,
         "GPL EXPLOIT ISAPI .idq access": 13
       },
       "ml_flagged_attacker_flows": 0,
-      "ml_attacker_flows": 19,
+      "ml_attacker_flows": 23,
       "ml_recall": 0.0,
       "false_positive_rule_alerts": 0,
       "false_positive_rules": {},
@@ -268,8 +269,8 @@
         "suricata: ET WEB_SERVER /etc/hosts Detected in URI": 147,
         "suricata: GPL EXPLOIT iissamples access": 30,
         "suricata: ET WEB_SERVER /system32/ in Uri - Possible Protected Directory Access Attempt": 23,
+        "suricata: ET WEB_SERVER PHP Possible https Local File Inclusion Attempt": 22,
         "suricata: ET WEB_SERVER cmd.exe In URI - Possible Command Execution Attempt": 22,
-        "suricata: ET WEB_SERVER PHP Possible https Local File Inclusion Attempt": 19,
         "suricata: ET WEB_SPECIFIC_APPS WEB-PHP RCE PHPBB 2004-1315": 14,
         "suricata: GPL EXPLOIT ISAPI .idq access": 13
       },
@@ -285,10 +286,10 @@
       "attack": true,
       "events": 181,
       "attacker_events": 179,
-      "rule_detections": 24,
+      "rule_detections": 26,
       "rules_fired": {
         "Web scanner or attack tool user agent": 20,
-        "Probe for sensitive web files": 4
+        "Probe for sensitive web files": 6
       },
       "suricata_alerts": {
         "ET INFO Request to Hidden Environment File - Inbound": 1
@@ -312,17 +313,17 @@
       "tool": "sqlmap",
       "technique": "T1190",
       "attack": true,
-      "events": 591,
-      "attacker_events": 589,
+      "events": 589,
+      "attacker_events": 587,
       "rule_detections": 8,
       "rules_fired": {
         "Web scanner or attack tool user agent": 2,
+        "Cross-site scripting payload in a request URI": 2,
         "SQL injection in a request URI": 2,
-        "Path traversal or local file inclusion in a request URI": 2,
-        "Cross-site scripting payload in a request URI": 2
+        "Path traversal or local file inclusion in a request URI": 2
       },
       "suricata_alerts": {
-        "ET SCAN Sqlmap SQL Injection Scan": 4,
+        "ET SCAN Sqlmap SQL Injection Scan": 2,
         "ET WEB_SERVER Possible SQL Injection Attempt UNION SELECT in HTTP URI": 1,
         "ET WEB_SERVER Script tag in URI Possible Cross Site Scripting Attempt": 1,
         "ET WEB_SERVER Attempt To Access MSSQL xp_cmdshell Stored Procedure Via URI": 1,
@@ -336,7 +337,7 @@
       "false_positive_rules": {},
       "ml_false_positives": 0,
       "sensor_alerts": {
-        "suricata: ET SCAN Sqlmap SQL Injection Scan": 4,
+        "suricata: ET SCAN Sqlmap SQL Injection Scan": 2,
         "suricata: ET WEB_SERVER Possible SQL Injection Attempt UNION SELECT in HTTP URI": 1,
         "suricata: ET WEB_SERVER Script tag in URI Possible Cross Site Scripting Attempt": 1,
         "suricata: ET WEB_SERVER Attempt To Access MSSQL xp_cmdshell Stored Procedure Via URI": 1,
