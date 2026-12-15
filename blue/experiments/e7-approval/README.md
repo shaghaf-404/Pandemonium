@@ -22,12 +22,12 @@ assumptions (30 s to 15 min), not measurements. The LLM "decision" time is E6's 
 
 | Policy | Decision s | Apply s | Verify s | MTTC s | Approval share of MTTC |
 |---|---|---|---|---|---|
-| auto on every detection | 0.0 | 0.833 | 4.822 | 0.8 | 0.0 |
-| auto on LLM verdict | 162.5 | 0.833 | 4.822 | 163.3 | 0.995 |
-| human, 30 s | 30.0 | 0.833 | 4.822 | 30.8 | 0.973 |
-| human, 2 min | 120.0 | 0.833 | 4.822 | 120.8 | 0.993 |
-| human, 5 min | 300.0 | 0.833 | 4.822 | 300.8 | 0.997 |
-| human, 15 min | 900.0 | 0.833 | 4.822 | 900.8 | 0.999 |
+| auto on every detection | 0.0 | 0.72 | 4.702 | 0.7 | 0.0 |
+| auto on LLM verdict | 162.5 | 0.72 | 4.702 | 163.2 | 0.996 |
+| human, 30 s | 30.0 | 0.72 | 4.702 | 30.7 | 0.977 |
+| human, 2 min | 120.0 | 0.72 | 4.702 | 120.7 | 0.994 |
+| human, 5 min | 300.0 | 0.72 | 4.702 | 300.7 | 0.998 |
+| human, 15 min | 900.0 | 0.72 | 4.702 | 900.7 | 0.999 |
 
 ## Reading
 

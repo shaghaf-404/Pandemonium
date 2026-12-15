@@ -4,7 +4,7 @@
   "records": 37364,
   "rejected": 0,
   "files_with_detections": 84,
-  "seconds": 186.5,
+  "seconds": 381.9,
   "per_rule": [
     {
       "rule": "win_dcsync",

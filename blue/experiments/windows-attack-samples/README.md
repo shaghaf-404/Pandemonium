@@ -84,41 +84,41 @@ Each line is a rule that fired in a sample made for another technique. Review th
 |---|---|---:|---|
 | `DE_timestomp_and_dll_sideloading_and_RunPersist.evtx` | win_registry_run_persistence | 1 | event_code=13; target_object=HKU\S-1-5-21-3583694148-1414552638-2922671848-1000\Software\Microsoft\Windows\Cu; image=C:\Users\IEUser\AppData\Roaming\NvSmart.exe |
 | `sideloading_injection_persistence_run_key.evtx` | win_registry_run_persistence | 1 | event_code=13; target_object=HKU\S-1-5-21-3461203602-4096304019-2269080069-1000\Software\Microsoft\Windows\Cu; image=C:\Users\Public\tools\apt\tendyron.exe |
+| `panache_sysmon_vs_EDRTestingScript.evtx` | win_lolbin_proxy_execution | 16 | event_code=1; command=cmd  /c certutil -f -decode fi.b64 AllTheThings.dll |
 | `PanacheSysmon_vs_AtomicRedTeam01.evtx` | win_lolbin_proxy_execution | 20 | event_code=1; command="C:\Windows\system32\cmd.exe" /c "bitsadmin.exe  /transfer /Download /priority F |
 | `PanacheSysmon_vs_AtomicRedTeam01.evtx` | win_lsass_dump | 2 | event_code=10; target_image=C:\Windows\system32\lsass.exe; access_mask=0x00001010 |
 | `PanacheSysmon_vs_AtomicRedTeam01.evtx` | win_registry_run_persistence | 13 | event_code=13; target_object=HKU\S-1-5-21-3461203602-4096304019-2269080069-1000\Software\Microsoft\Windows\Cu; image=C:\Windows\system32\reg.exe |
 | `PanacheSysmon_vs_AtomicRedTeam01.evtx` | win_shadow_copy_delete | 6 | command="C:\Windows\system32\cmd.exe" /c "vssadmin.exe delete shadows /all /quiet" |
 | `PanacheSysmon_vs_AtomicRedTeam01.evtx` | win_wmi_event_subscription | 3 | event_code=19; wmi_operation=Created |
-| `panache_sysmon_vs_EDRTestingScript.evtx` | win_lolbin_proxy_execution | 16 | event_code=1; command=cmd  /c certutil -f -decode fi.b64 AllTheThings.dll |
 | `DE_RDP_Tunnel_5156.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `ACL_ForcePwd_SPNAdd_User_Computer_Accounts.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
-| `CA_chrome_firefox_opera_4663.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
-| `Zerologon_CVE-2020-1472_DFIR_System_NetLogon_Error_EventID_5805.evtx` | win_log_cleared | 1 | event_code=104; provider=Microsoft-Windows-Eventlog |
-| `Zerologon_VoidSec_CVE-2020-1472_4626_LT3_Anonym_follwedby_4742_DC_Anony_DC.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `babyshark_mimikatz_powershell.evtx` | win_lsass_dump | 2 | event_code=10; target_image=C:\Windows\system32\lsass.exe; access_mask=0x00001010 |
+| `CA_chrome_firefox_opera_4663.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `discovery_sysmon_1_iis_pwd_and_config_discovery_appcmd.evtx` | win_encoded_powershell | 1 | command="C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"  -nop -noni -enc JAB; event_code=1 |
 | `kerberos_pwd_spray_4771.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `remote_pwd_reset_rpc_mimikatz_postzerologon_target_DC.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `remote_sam_registry_access_via_backup_operator_priv.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `sysmon_10_1_memdump_comsvcs_minidump.evtx` | win_wmi_spawned_shell | 1 | event_code=1; parent_image=C:\Windows\System32\wbem\WmiPrvSE.exe; image=C:\Windows\System32\rundll32.exe |
+| `Zerologon_CVE-2020-1472_DFIR_System_NetLogon_Error_EventID_5805.evtx` | win_log_cleared | 1 | event_code=104; provider=Microsoft-Windows-Eventlog |
+| `Zerologon_VoidSec_CVE-2020-1472_4626_LT3_Anonym_follwedby_4742_DC_Anony_DC.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `DE_suspicious_remote_eventlog_svc_access_5145.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `dicovery_4661_net_group_domain_admins_target.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `discovery_bloodhound.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `discovery_meterpreter_ps_cmd_process_listing_sysmon_10.evtx` | win_lsass_dump | 1 | event_code=10; target_image=C:\Windows\system32\lsass.exe; access_mask=0x00001410 |
 | `discovery_psloggedon.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
-| `Sysmon_Exec_CompiledHTML.evtx` | win_lolbin_proxy_execution | 1 | event_code=1; command="C:\Windows\System32\cmd.exe" /c copy /Y C:\Windows\system32\rundll32.exe %%TEMP |
 | `exec_persist_rundll32_mshta_scheduledtask_sysmon_1_3_11.evtx` | win_lolbin_proxy_execution | 4 | event_code=1; command=cmd.exe  /C rundll32.exe javascript:"\..\mshtml,RunHTMLApplication ";document.wr |
 | `exec_sysmon_1_7_jscript9_defense_evasion.evtx` | win_lolbin_proxy_execution | 1 | event_code=1; command=/u /s /i:https://raw.githubusercontent.com/3gstudent/SCTPersistence/master/calc. |
 | `susp_explorer_exec.evtx` | win_encoded_powershell | 1 | command="c:\windows\system32\wscript.exe" /E:vbs c:\windows\temp\icon.ico "powershell -e; event_code=1 |
 | `sysmon_1_11_rundll32_cpl_ostap.evtx` | win_lolbin_proxy_execution | 1 | event_code=1; command="C:\Windows\system32\rundll32.exe" Shell32.dll,Control_RunDLL "C:\Users\IEUser\D |
+| `Sysmon_Exec_CompiledHTML.evtx` | win_lolbin_proxy_execution | 1 | event_code=1; command="C:\Windows\System32\cmd.exe" /c copy /Y C:\Windows\system32\rundll32.exe %%TEMP |
 | `sysmon_lolbas_rundll32_zipfldr_routethecall_shell.evtx` | win_encoded_powershell | 1 | command="c:\windows\system32\wscript.exe" /E:vbs c:\windows\temp\icon.ico "powershell -e; event_code=1 |
 | `LM_4624_mimikatz_sekurlsa_pth_source_machine.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
+| `lm_remote_registry_sysmon_1_13_3.evtx` | win_registry_run_persistence | 1 | event_code=13; target_object=HKU\S-1-5-21-3461203602-4096304019-2269080069-1000\Software\Microsoft\Windows\Cu; image=C:\Windows\system32\svchost.exe |
 | `LM_ScheduledTask_ATSVC_target_host.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
-| `LM_WMIC_4648_rpcss.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `LM_sysmon_psexec_smb_meterpreter.evtx` | win_encoded_powershell | 3 | command=C:\Windows\system32\cmd.exe /b /c start /b /min powershell.exe -nop -w hidden -n; event_code=1 |
 | `LM_wmi_PoisonHandler_Mr-Un1k0d3r_sysmon_1_13.evtx` | win_lolbin_proxy_execution | 2 | event_code=1; command=rundll32 url.dll,FileProtocolHandler ms-browser:// |
 | `LM_wmi_PoisonHandler_Mr-Un1k0d3r_sysmon_1_13.evtx` | win_wmi_spawned_shell | 3 | event_code=1; parent_image=C:\Windows\System32\wbem\WmiPrvSE.exe; image=C:\Windows\System32\rundll32.exe |
-| `lm_remote_registry_sysmon_1_13_3.evtx` | win_registry_run_persistence | 1 | event_code=13; target_object=HKU\S-1-5-21-3461203602-4096304019-2269080069-1000\Software\Microsoft\Windows\Cu; image=C:\Windows\system32\svchost.exe |
+| `LM_WMIC_4648_rpcss.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `net_share_drive_5142.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `remote task update 4624 4702 same logonid.evtx` | win_log_cleared | 1 | event_code=1102; provider=Microsoft-Windows-Eventlog |
 | `smbmap_upload_exec_sysmon.evtx` | win_wmi_spawned_shell | 3 | event_code=1; parent_image=C:\Windows\System32\wbem\WmiPrvSE.exe; image=C:\Windows\System32\cmd.exe |
