@@ -218,7 +218,7 @@ class Campaign:
 
         # Step 1 — recon (service discovery).
         recon_raw = self._safe_run("recon", target)
-        live = recon_confirms(recon_raw)
+        live = recon_confirms(recon_raw, target)
         self._log(round_no, "recon", target, "service discovery", "open" if live else "none")
         finding.chain.append(
             ChainStep(order=1, target=target, technique="T1046",
@@ -229,7 +229,7 @@ class Campaign:
 
         # Step 2 — web vulnerability scan (reached only because a service is live).
         web_raw = self._safe_run("web_scan", target)
-        hits = web_vuln_hits(web_raw)
+        hits = web_vuln_hits(web_raw, target)
         self._log(round_no, "web_scan", target, "web vulnerability scan",
                   "vuln" if hits else "none", hits[0][:80] if hits else "")
         finding.chain.append(
@@ -237,12 +237,15 @@ class Campaign:
                       description="Web vulnerability scan", evidence=web_raw[:_MAX_EVIDENCE])
         )
         if hits:
+            # The chain only *proposes* the escalation. Scan text seen here is never
+            # trusted by itself: the finding goes through the same VerifierRegistry as
+            # every other path, which re-runs the scan and decides the status.
             finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
             finding.mitre_technique_id = "T1190"
             finding.stride_category = "Tampering"
-            finding.exploit_status = "verified"
-            finding.verified_poc = "\n".join(hits)
-            self._log(round_no, "verify", target, "confirm exploit", "confirmed")
+            self.registry.verify(finding, self.executor)
+            self._log(round_no, "verify", target, "confirm exploit",
+                      "confirmed" if finding.is_verified else finding.exploit_status)
         return finding
 
     def _safe_run(self, tool: str, target: str) -> str:
