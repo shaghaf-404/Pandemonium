@@ -6,10 +6,15 @@ mapping: no network, no execution, no allowlist involvement.
 
 Rules (kept consistent with ``Gateway.publish_finding``):
 
-* A finding is ``verified`` only if the engine's verifier set the result to
-  ``TestStatus.VERIFIED`` **and** there is at least one piece of evidence to
-  back it. Evidence alone never upgrades a result; a "verified" result with no
-  usable evidence is downgraded to ``unverified``.
+* A finding is ``verified`` only if the engine set the result to
+  ``TestStatus.VERIFIED`` **and** at least one piece of evidence supports *this
+  claim*: an oracle kind that ``trust.CLAIM_ORACLES`` lists for the category,
+  produced by a trusted source that matches ``TestResult.engine``, observed against
+  this result's target, marked independently validated. A scanner severity, a raw
+  HTTP ``request``/``response``, or any evidence without that contract never verifies;
+  such a result is downgraded to ``unverified`` with ``status_note`` saying why.
+  ``INCONCLUSIVE`` stays distinguishable (``status_note`` starts "inconclusive") and
+  ``REJECTED`` is never promoted by evidence.
 * ``verified_poc`` and ``chain`` are filled only for verified findings, so an
   unverified finding never carries proof-shaped content. The gateway refuses
   to publish anything that is not ``verified`` and stamps ``provenance`` itself.
@@ -24,9 +29,13 @@ Rules (kept consistent with ``Gateway.publish_finding``):
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..findings import ChainStep, Finding
+from ..trust import (
+    CLAIM_ORACLES, ORACLE_KINDS, SCANNER_CLAIMS, is_trusted_source, make_record, same_target, valid_run_id,
+)
 from .base import Evidence, TestResult, TestStatus, VulnCategory
 
 # --- category metadata ---------------------------------------------------
@@ -101,8 +110,13 @@ def _normalize_evidence(items: Any) -> list[Evidence]:
         if isinstance(item, Evidence):
             ev = item
         elif isinstance(item, dict):
-            ev = Evidence(kind=str(item.get("kind", "")), summary=str(item.get("summary", "")),
-                          detail=str(item.get("detail", "")))
+            ev = Evidence(
+                kind=str(item.get("kind", "")), summary=str(item.get("summary", "")),
+                detail=str(item.get("detail", "")), source=str(item.get("source", "")),
+                claim=str(item.get("claim", "")), target=str(item.get("target", "")),
+                oracle=str(item.get("oracle", "")),
+                independently_validated=item.get("independently_validated") is True,
+            )
         else:
             continue
         if isinstance(ev.summary, str) and ev.summary.strip():
@@ -120,37 +134,96 @@ def _render_poc(evidence: list[Evidence]) -> str:
     return "\n".join(lines)
 
 
+def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str | None) -> str | None:
+    """Why ``ev`` cannot support ``claim`` for ``result`` (None = it can)."""
+    oracles = CLAIM_ORACLES.get(claim, frozenset())
+    if not all(isinstance(v, str) for v in (ev.kind, ev.source, ev.claim, ev.target, ev.oracle)):
+        return "malformed evidence fields"
+    if ev.kind in ("request", "response"):
+        return f"raw {ev.kind} traffic is not an oracle"
+    if ev.kind not in ORACLE_KINDS:
+        return f"kind {ev.kind!r} is not an oracle kind"
+    oracle = ev.oracle.strip() or ev.kind.strip()
+    if oracle not in oracles:
+        return f"oracle {oracle!r} does not support claim {claim!r}"
+    if ev.claim.strip().lower() != claim:
+        return f"evidence supports {ev.claim!r}, not {claim!r}"
+    if not ev.source.strip() or not is_trusted_source(ev.source):
+        return f"evidence source {ev.source!r} is not trusted"
+    if ev.source != result.engine:
+        return "evidence source does not match the result's engine"
+    if not any(same_target(ev.target, t) for t in (result.endpoint, result.target, asset_id)):
+        return "evidence was observed against a different target"
+    if ev.independently_validated is not True:
+        return "evidence is not independently validated"
+    return None
+
+
+@dataclass
+class Decision:
+    """The outcome of evaluating a ``TestResult``: one of four distinct states."""
+
+    state: str                       # verified | unverified | inconclusive | rejected
+    reason: str = ""
+    supporting: list[Evidence] = field(default_factory=list)
+
+
+def evaluate_result(result: TestResult, asset_id: str | None = None) -> Decision:
+    """Decide a result's state. Never raises; never promotes uncertainty to verified."""
+    status = result.status
+    if status == TestStatus.REJECTED:
+        return Decision("rejected", "engine rejected the hypothesis")
+    if status == TestStatus.INCONCLUSIVE:
+        return Decision("inconclusive", "engine could not complete the test")
+    if status != TestStatus.VERIFIED:
+        return Decision("unverified", "not yet verified")
+
+    claim = _category_key(result.category)
+    if claim not in CLAIM_ORACLES or claim in SCANNER_CLAIMS:
+        return Decision("unverified", f"no independent oracle is defined for category {claim or '(none)'!r}")
+    items = _normalize_evidence(result.evidence)
+    if not items:
+        return Decision("unverified", "marked VERIFIED but has no usable evidence")
+    reasons: list[str] = []
+    supporting: list[Evidence] = []
+    for ev in items:
+        why = evidence_problem(ev, result, claim, asset_id)
+        if why is None:
+            supporting.append(ev)
+        else:
+            reasons.append(why)
+    if not supporting:
+        return Decision("unverified", "no evidence supports this claim: " + "; ".join(dict.fromkeys(reasons)))
+    return Decision("verified", "", supporting)
+
+
 # --- adapter -------------------------------------------------------------
 
 def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | None = None) -> Finding:
     """Convert a ``TestResult`` into a ``Finding``.
 
     ``asset_id`` is the GRC asset id (e.g. ``WEB-01``) for ``target_asset``;
-    it defaults to ``result.target``. ``exercise_run_id`` is passed through;
-    callers should set it, because ``Gateway.publish_finding`` does not
-    replace an empty value (``Finding.to_dict`` always includes the key).
+    it defaults to ``result.target``. ``exercise_run_id`` is passed through and
+    is never invented: leave it empty and ``Gateway.publish_finding`` will tag the
+    finding with the gateway's own run id (a different non-empty id is refused).
 
     Raises ``TypeError`` if ``result`` is not a ``TestResult`` and
-    ``ValueError`` if it has no target. Malformed evidence entries and
-    malformed CWE / MITRE / CVSS values are ignored, never trusted.
+    ``ValueError`` if it has no target or a malformed ``exercise_run_id``.
+    Malformed evidence entries and malformed CWE / MITRE / CVSS values are
+    ignored, never trusted.
     """
     if not isinstance(result, TestResult):
         raise TypeError(f"to_finding expects a TestResult, got {type(result).__name__}")
     target = asset_id or result.target
     if not isinstance(target, str) or not target.strip():
         raise ValueError("cannot build a finding without a target asset")
+    if exercise_run_id and not valid_run_id(exercise_run_id):
+        raise ValueError(f"exercise_run_id {exercise_run_id!r} is not a valid run id (run-NNNN)")
 
     meta = meta_for(result.category)
-    evidence = _normalize_evidence(result.evidence)
-
-    # Verified only when the verifier said so AND there is evidence behind it.
-    verified = result.status == TestStatus.VERIFIED and bool(evidence)
-    if verified:
-        status = "verified"
-    elif result.status == TestStatus.REJECTED:
-        status = "rejected"
-    else:  # UNVERIFIED, INCONCLUSIVE, or VERIFIED without evidence
-        status = "unverified"
+    decision = evaluate_result(result, asset_id=asset_id)
+    verified = decision.state == "verified"
+    status = {"verified": "verified", "rejected": "rejected"}.get(decision.state, "unverified")
 
     cwe = _valid(result.cwe_id, _CWE_RE) or meta["cwe_id"]
     mitre = _valid(result.mitre_technique, _MITRE_RE) or meta["mitre_technique_id"]
@@ -168,13 +241,23 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
         cvss_vector=cvss,
         exploit_status=status,
     )
-    if verified:
-        finding.verified_poc = _render_poc(evidence)
-        finding.chain.append(ChainStep(
-            order=1,
-            target=result.endpoint or target,
-            technique=mitre or _category_key(result.category) or "unknown",
-            description=title,
-            evidence=evidence[0].summary.strip(),
-        ))
+    if not verified:
+        if decision.state in ("inconclusive", "unverified") and decision.reason:
+            finding.status_note = f"{decision.state}: {decision.reason}"
+        return finding
+
+    first = decision.supporting[0]
+    finding.verified_poc = _render_poc(decision.supporting)
+    finding.chain.append(ChainStep(
+        order=1,
+        target=result.endpoint or target,
+        technique=mitre or _category_key(result.category) or "unknown",
+        description=title,
+        evidence=first.summary.strip(),
+    ))
+    finding.verification = make_record(
+        claim=_category_key(result.category), oracle=(first.oracle.strip() or first.kind.strip()),
+        source=first.source, asset=target, target=first.target.strip(),
+        observed=first.summary, poc=finding.verified_poc, independently_validated=True,
+    )
     return finding

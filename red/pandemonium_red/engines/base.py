@@ -71,11 +71,29 @@ class Hypothesis:
 
 @dataclass
 class Evidence:
-    """One normalized piece of proof, with a stable kind so it can be rendered."""
+    """One normalized piece of proof, with a stable kind so it can be rendered.
+
+    ``kind``/``summary``/``detail`` are the original fields. The rest is the contract
+    that lets evidence support a *specific* claim (see ``pandemonium_red.trust``):
+
+    * ``source``  — the engine that produced it (must match ``TestResult.engine``)
+    * ``claim``   — the vulnerability category it is meant to support
+    * ``target``  — the endpoint / asset it was observed against
+    * ``oracle``  — the method that observed it (defaults to ``kind``)
+    * ``independently_validated`` — True only when a deterministic oracle check
+      produced it; raw ``request`` / ``response`` traffic never qualifies
+
+    Fields left empty are treated as missing, never as satisfied.
+    """
 
     kind: str          # request | response | header | oob | db_oracle | dom | diff
     summary: str
     detail: str = ""
+    source: str = ""
+    claim: str = ""
+    target: str = ""
+    oracle: str = ""
+    independently_validated: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -111,8 +129,22 @@ class TestResult:
     def verified(self) -> bool:
         return self.status == TestStatus.VERIFIED
 
-    def add_evidence(self, kind: str, summary: str, detail: str = "") -> None:
-        self.evidence.append(Evidence(kind=kind, summary=summary, detail=detail))
+    def add_evidence(self, kind: str, summary: str, detail: str = "", *,
+                     oracle: str = "", independently_validated: bool | None = None) -> None:
+        """Record evidence stamped with this result's engine, category and endpoint.
+
+        ``independently_validated`` defaults to True only for oracle-class kinds
+        (db_oracle, oob, dom, diff, header); ``request`` / ``response`` traffic is never
+        independently validated unless the caller says so explicitly.
+        """
+        if independently_validated is None:
+            independently_validated = kind in {"db_oracle", "oob", "dom", "diff", "header"}
+        category = self.category.value if isinstance(self.category, VulnCategory) else str(self.category)
+        self.evidence.append(Evidence(
+            kind=kind, summary=summary, detail=detail, source=self.engine, claim=category,
+            target=self.endpoint or self.target, oracle=oracle or kind,
+            independently_validated=independently_validated,
+        ))
 
     def to_dict(self) -> dict:
         data = asdict(self)
