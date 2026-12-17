@@ -39,6 +39,36 @@ class ChainStep:
 
 
 @dataclass
+class VerificationRecord:
+    """What, exactly, backs a ``verified`` status.
+
+    Written only by the verification layer (``VerifierRegistry`` verifiers, or the
+    engine evidence adapter) and re-checked by ``Gateway.publish_finding``. A
+    ``verified`` finding without a valid record is never published.
+
+    ``independently_validated`` is True only when the observation was produced by a
+    check the verification layer itself ran (a re-scan, an out-of-band callback, a
+    differential request) — never when it was copied from the party that proposed the
+    finding. ``strength`` says how strong the oracle is: ``"oracle"`` (a
+    deterministic check of the specific claim) or ``"scanner"`` (a scanner's own
+    template match: real tool output, but not an exploit proof).
+    """
+
+    claim: str                      # the vulnerability claim this supports
+    oracle: str                     # the method that observed it
+    source: str                     # producing engine / verifier
+    asset: str                      # the finding's asset id this was verified for
+    target: str                     # address / endpoint the observation was made against
+    observed: str                   # what was actually observed
+    independently_validated: bool = False
+    strength: str = "oracle"        # "oracle" | "scanner"
+    binding: str = ""               # digest tying the record to asset + proof text
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
 class Finding:
     """A single verified (or pending) finding."""
 
@@ -54,6 +84,10 @@ class Finding:
     verified_poc: str = ""  # reproducible evidence, filled by the verifier
     chain: list[ChainStep] = field(default_factory=list)
     created_at: str = field(default_factory=_now)
+    # why the finding is not verified (e.g. "inconclusive: ...") — informational only
+    status_note: str = ""
+    # what backs a "verified" status; required by Gateway.publish_finding
+    verification: VerificationRecord | None = None
 
     def __post_init__(self) -> None:
         if self.exploit_status not in EXPLOIT_STATUS:
@@ -65,6 +99,7 @@ class Finding:
     def to_dict(self) -> dict:
         data = asdict(self)
         data["chain"] = [step.to_dict() for step in self.chain]
+        data["verification"] = self.verification.to_dict() if self.verification else None
         return data
 
     def to_json(self, indent: int = 2) -> str:

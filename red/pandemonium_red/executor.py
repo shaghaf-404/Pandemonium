@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 
 from .allowlist import Allowlist, extract_host
 from .exceptions import PandemoniumRedError
+from .target import InvalidTargetError, validate_target
+from .toolargs import validate_tool_args
 
 
 class ExecutorError(PandemoniumRedError):
@@ -48,9 +50,20 @@ class Executor(ABC):
         self.allowlist = allowlist
 
     def run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        # The choke point: refuse anything outside the allowlist, always.
-        self.allowlist.enforce(target)
-        return self._run(tool, target, **kwargs)
+        # The choke point. Order matters and nothing below may be skipped:
+        # 1) validate the WHOLE target string (scheme, authority, port, path),
+        # 2) enforce the allowlist on the validated form, and
+        # 3) only ever hand the validated canonical form to ``_run`` — the
+        #    original untrusted string is never used again.
+        checked = validate_target(target)
+        host = self.allowlist.enforce(checked.canonical)
+        if host.strip("[]").lower() != checked.host:  # parsers must agree on the host
+            raise InvalidTargetError(checked.canonical, "allowlist and validator disagree on the host")
+        # 4) tool arguments are default-deny: only the validated COPY is passed on,
+        #    the caller's kwargs are never used again (see ``toolargs``). Raises
+        #    InvalidToolArgumentError before anything is built or sent.
+        args = validate_tool_args(tool, kwargs)
+        return self._run(tool, checked.canonical, **args)
 
     @abstractmethod
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
@@ -160,6 +173,10 @@ class HexStrikeExecutor(Executor):
             supported = ", ".join(sorted(self._TOOL_ROUTES))
             raise ExecutorError(f"unknown tool {tool!r}; supported: {supported}")
 
+        # Defence in depth: ``run`` already validated, but ``_run`` is also reachable
+        # directly (subclasses, tests). Validation is idempotent, so re-checking is free
+        # and guarantees no request is ever built from unvalidated arguments.
+        kwargs = validate_tool_args(key, kwargs)
         body = self._build_body(key, target, **kwargs)
         data = self._send(endpoint, body)
         result = self._parse(tool, target, endpoint, body, data)

@@ -23,6 +23,7 @@ from pathlib import Path
 from .allowlist import Allowlist
 from .exceptions import PandemoniumRedError
 from .findings import Finding
+from .trust import TrustError, require_publishable
 
 DEFAULT_GRC_URL = "http://127.0.0.1:8765"
 FIXTURE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "assets.sample.json"
@@ -121,15 +122,23 @@ class Gateway:
 
     # --- API-03: publish a verified finding ---------------------------
     def publish_finding(self, finding: Finding) -> dict:
+        """Publish a verified finding to GRC — the final trust boundary.
+
+        Refuses anything whose ``exploit_status`` is not ``verified`` AND anything whose
+        verification does not hold up on its own (see ``trust.require_publishable``): the
+        status string is not taken on faith. Nothing is mutated: an empty
+        ``exercise_run_id`` is filled from this gateway's own run id in the outgoing
+        payload only; a different or malformed one is refused. ``provenance`` is stamped
+        ``verified`` only after those checks pass.
+        """
         # M04-03 anti-hallucination gate: never publish what isn't verified.
-        if finding.exploit_status != "verified":
-            raise GatewayError(
-                f"refusing to publish finding {finding.finding_id}: exploit_status "
-                f"is {finding.exploit_status!r}, not 'verified'"
-            )
+        try:
+            run_id = require_publishable(finding, self.exercise_run_id)
+        except TrustError as exc:
+            raise GatewayError(str(exc)) from exc
         payload = finding.to_dict()
-        payload.setdefault("exercise_run_id", self.exercise_run_id)
-        payload.setdefault("provenance", "verified")
+        payload["exercise_run_id"] = run_id
+        payload["provenance"] = "verified"
 
         if self.mode == "standalone":
             self.out_dir.mkdir(parents=True, exist_ok=True)
