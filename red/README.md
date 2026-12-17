@@ -339,6 +339,85 @@ Not required for `demo`/`status`; `status` shows whether they're connected.
 - **Ollama** — the live LLM brain. `ollama pull llama3`, then `pandemo run --brain llm`.
 - **HexStrike** — the real tool runner. `python3 hexstrike_server.py --port 8888`.
 
+## Docker
+
+Red ships as a container for the CLI. It is a run-to-completion tool, not a
+daemon: no ports, no HTTP server, no restart loop. HexStrike and Ollama are
+**not** built by this repository, so Compose has no service for them; Red
+reaches them over the network at the URLs you configure.
+
+**Prerequisites:** Docker Engine 24+ with the Compose plugin (v2).
+Run every command below from the `red/` directory.
+
+```bash
+cp .env.example .env                     # placeholders only; .env is git-ignored
+docker compose build                     # builds the `runtime` image
+docker compose up                        # safe mock-data `pandemo demo`, then exits
+docker compose run --rm red status       # is HexStrike / Ollama reachable?
+docker compose run --rm red check 172.16.10.5
+docker compose run --rm red run --brain rule --out out
+docker compose run --rm red console      # interactive console (needs a TTY)
+docker compose logs red                  # output of the last `up`
+docker compose down                      # stop; add -v to also delete the out/ volume
+```
+
+Without Compose: `docker build -t pandemonium-red:0.1.0 .` then
+`docker run --rm -v red-out:/work/out pandemonium-red:0.1.0 demo`
+(the image's entrypoint is `pandemo`, so everything after the image name is a `pandemo` command).
+
+**Configuration (`.env` / environment).** Red has no config file for these;
+three optional variables set the endpoint defaults, and an explicit CLI flag
+(`--hexstrike`, `--ollama`, `--grc`) always wins:
+
+| Variable | Default in Compose | Used by |
+|---|---|---|
+| `PANDEMO_HEXSTRIKE_URL` | `http://host.docker.internal:8888` | real tool runs (`run`, `campaign`, `chess`, `status`) |
+| `PANDEMO_OLLAMA_URL` | `http://host.docker.internal:11434` | `--brain llm` |
+| `PANDEMO_GRC_URL` | *(blank → Red's own default)* | `--mode integrated` |
+
+Inside a container `127.0.0.1` is the container itself, so never point these at
+`localhost`. Host services are reached through `host.docker.internal`
+(Compose adds `extra_hosts: host.docker.internal:host-gateway`, which also
+works on Linux). If you later run HexStrike or Ollama as another service in
+the same Compose project, use its service name, e.g.
+`PANDEMO_HEXSTRIKE_URL=http://hexstrike:8888`. Keep the HexStrike API bound to
+localhost/private interfaces; do not publish it. A host-side HexStrike must
+listen on an address the Docker bridge can reach (not only `127.0.0.1`).
+
+The target allowlist is unchanged and default-deny: the image ships
+`config/allowlist.example.yaml`, and Red refuses anything outside it before any
+tool runs. `PANDEMO_ASSETS_DIR` (set to `/opt/pandemo-red` in the image) tells
+Red where `config/`, `fixtures/` and `schemas/` live when they are not next to
+the package.
+
+**Results** (report, SARIF, findings, ledger) are written to `/work/out`,
+backed by the `red-out` named volume. Copy them out with
+`docker run --rm -v pandemonium-red_red-out:/o -v "$PWD":/h busybox cp -r /o /h/out`
+or mount a host directory instead (the container user is UID 10001).
+
+**Security defaults:** non-root (UID 10001), read-only root filesystem
+(`/work/out` and a 64 MB `/tmp` tmpfs are the only writable paths), all
+capabilities dropped, `no-new-privileges`, no published ports, no Docker
+socket, no host networking, not privileged, no secrets in the image.
+
+**Tests in a container:**
+
+```bash
+docker build --target test -t pandemonium-red:test .
+docker run --rm pandemonium-red:test            # full pytest suite, non-root
+```
+
+**Known limitations**
+- Red has no health endpoint, so the image has no `HEALTHCHECK`; use
+  `docker compose run --rm red status` to check connectivity.
+- `SIGTERM` stops the CLI immediately (it has no daemon loop to drain); a
+  round in progress is not resumed. Results already written to `out/` remain.
+- The image installs the one optional dependency (PyYAML) for the YAML allowlist;
+  jsonschema is only in the `test` target.
+- Real scans need a reachable HexStrike server; without one, `run`/`campaign`
+  complete with 0 verified findings (every attempt rejected). Use `demo` for a
+  no-setup run and `status` to check HexStrike first.
+
 ## Feature coverage
 
 - **M01** cross-course interop (asset profiles, run-id headers, findings API)

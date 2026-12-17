@@ -1,0 +1,55 @@
+# Pandemonium Red — Docker Compose.
+#
+#   cp .env.example .env        # then edit; .env is git-ignored
+#   docker compose build
+#   docker compose run --rm red status
+#   docker compose up           # runs the safe mock-data demo once and exits
+#
+# Run from this directory (red/). There is deliberately no HexStrike or Ollama
+# service here: neither is built or deployed by this repository (HexStrike is
+# an external project, Ollama is a host install), so they are reached over the
+# network at the URLs you configure in .env.
+name: pandemonium-red
+
+services:
+  red:
+    image: pandemonium-red:0.1.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    # Red is a run-to-completion CLI, not a daemon: restarting a finished
+    # `demo` or `run` would just repeat it, so no restart policy.
+    restart: "no"
+    # Default: the built-in mock round (sends nothing over the network).
+    # Override per run, e.g.:  docker compose run --rm red run --brain llm
+    command: ["demo"]
+    environment:
+      # Red reads these three itself (see README "Docker"). Inside a container
+      # 127.0.0.1 is the container, so the defaults point at the Docker host.
+      PANDEMO_HEXSTRIKE_URL: ${PANDEMO_HEXSTRIKE_URL:-http://host.docker.internal:8888}
+      PANDEMO_OLLAMA_URL: ${PANDEMO_OLLAMA_URL:-http://host.docker.internal:11434}
+      PANDEMO_GRC_URL: ${PANDEMO_GRC_URL:-}
+    extra_hosts:
+      # Lets host.docker.internal resolve on Linux as well as Docker Desktop.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - red-out:/work/out
+    # No `ports:` — Red listens on nothing reachable from outside.
+    # Hardening: unprivileged, no capabilities, read-only root filesystem with
+    # a small tmpfs for scratch space; only /work/out is writable.
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    init: true
+    stdin_open: true
+    tty: true
+
+volumes:
+  red-out:
