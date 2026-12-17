@@ -1,0 +1,25 @@
+# Keep the build context to exactly what the Dockerfile COPYs.
+.git
+.github
+.gitignore
+.dockerignore
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+build
+dist
+out
+.pytest_cache
+.coverage
+htmlcov
+hexstrike-ai
+# Never send local secrets or env files into the build context.
+.env
+.env.*
+!.env.example
+# Not needed by any build stage.
+install.sh
+compose.yaml
+Dockerfile
