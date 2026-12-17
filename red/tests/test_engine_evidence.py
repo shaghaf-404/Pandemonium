@@ -20,6 +20,7 @@ SQLI_VECTOR = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 
 
 def _result(status=TestStatus.VERIFIED, evidence=True, **kw) -> TestResult:
+    kw.setdefault("engine", "web-session")  # evidence must name a trusted producing engine
     r = TestResult(test_id="test-1", category=VulnCategory.SQLI, target="WEB-01",
                    endpoint="http://172.16.10.10:3000/search", status=status, **kw)
     if evidence:
@@ -98,9 +99,15 @@ def test_malformed_evidence_is_ignored():
     r = _result(evidence=False)
     r.evidence = [None, 5, "text", {"kind": "x"}, Evidence("response", "   ")]
     assert to_finding(r).exploit_status == "unverified"
+    # A bare HTTP response is no longer proof of SQL injection (TASK 007) ...
     r.evidence.append({"kind": "response", "summary": "ok", "detail": "d"})
+    assert to_finding(r).exploit_status == "unverified"
+    # ... a well-formed oracle record for this claim, target and engine is.
+    r.evidence.append({"kind": "db_oracle", "summary": "ok", "detail": "d", "source": "web-session",
+                       "claim": "sqli", "target": "http://172.16.10.10:3000/search",
+                       "oracle": "db_oracle", "independently_validated": True})
     f = to_finding(r)
-    assert f.exploit_status == "verified" and "[response] ok" in f.verified_poc
+    assert f.exploit_status == "verified" and "[db_oracle] ok" in f.verified_poc
     r.evidence = "not a list"
     assert to_finding(r).exploit_status == "unverified"
 
