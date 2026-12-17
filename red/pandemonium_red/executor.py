@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from .allowlist import Allowlist, extract_host
 from .exceptions import PandemoniumRedError
+from .target import InvalidTargetError, validate_target
 
 
 class ExecutorError(PandemoniumRedError):
@@ -48,9 +49,16 @@ class Executor(ABC):
         self.allowlist = allowlist
 
     def run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        # The choke point: refuse anything outside the allowlist, always.
-        self.allowlist.enforce(target)
-        return self._run(tool, target, **kwargs)
+        # The choke point. Order matters and nothing below may be skipped:
+        # 1) validate the WHOLE target string (scheme, authority, port, path),
+        # 2) enforce the allowlist on the validated form, and
+        # 3) only ever hand the validated canonical form to ``_run`` — the
+        #    original untrusted string is never used again.
+        checked = validate_target(target)
+        host = self.allowlist.enforce(checked.canonical)
+        if host.strip("[]").lower() != checked.host:  # parsers must agree on the host
+            raise InvalidTargetError(checked.canonical, "allowlist and validator disagree on the host")
+        return self._run(tool, checked.canonical, **kwargs)
 
     @abstractmethod
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
