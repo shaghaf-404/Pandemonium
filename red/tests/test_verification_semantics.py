@@ -29,7 +29,7 @@ from pandemonium_red.gateway import Gateway, GatewayError
 from pandemonium_red.orchestrator import Campaign, CampaignResult
 from pandemonium_red.report import to_markdown, to_sarif
 from pandemonium_red.trust import (
-    CONFIRMATION_LEVELS, confirmation_level, make_record, record_problems, require_publishable,
+    CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, confirmation_level, make_record, record_problems, require_publishable,
     TrustError,
 )
 from pandemonium_red.verify import Verifier, VerifierRegistry, WebVulnVerifier, default_registry
@@ -307,7 +307,7 @@ def test_claim_specific_oracle_is_exploit_confirmed():
 
 
 def test_confirmation_levels_are_the_documented_set():
-    assert CONFIRMATION_LEVELS == ("none", "scanner", "exposure", "exploit")
+    assert CONFIRMATION_LEVELS == ("none", "scanner", "exposure", "configuration", "exploit")
     for f in (_scanner_finding(), _exposure_finding(), _exploit_finding(), Finding("WEB-01", "t")):
         assert f.confirmation in CONFIRMATION_LEVELS
     assert Finding("WEB-01", "t").confirmation == "none"
@@ -370,6 +370,63 @@ def test_report_labels_scanner_findings_as_not_exploited():
     assert "scanner-detected (a scanner template matched; not exploited)" in md
     assert "exploit-confirmed (a claim-specific oracle reproduced the weakness)" in md
     assert "exposure-confirmed (service re-scanned and reachable; not exploited)" in md
+
+
+# --- 2b. header-only claims are configuration findings, not exploits (TASK 011.1) --------
+
+_ENGINE_CLAIMS = sorted(c for c in CLAIM_ORACLES if c not in ("open_service", "known_vulnerability"))
+
+
+def _engine_finding(claim, oracle):
+    ev = _ev(kind=oracle, oracle=oracle, claim=claim)
+    return to_finding(_result(category=VulnCategory(claim), evidence=[ev]),
+                      exercise_run_id="run-0001", asset_id="WEB-01")
+
+
+@pytest.mark.parametrize("claim", _ENGINE_CLAIMS)
+def test_only_claim_specific_demonstrations_are_exploit_confirmed(claim):
+    oracles = CLAIM_ORACLES[claim]
+    f = _engine_finding(claim, sorted(oracles)[0])
+    assert f.is_verified
+    # cors / clickjacking are verified by a header oracle that only inspects configuration;
+    # every other engine claim is demonstrated by a DOM / OOB / DB / differential oracle
+    expected = "configuration" if claim in ("cors", "clickjacking") else "exploit"
+    assert f.confirmation == expected
+
+
+def test_configuration_claims_are_exactly_the_header_oracle_claims():
+    assert CONFIGURATION_CLAIMS == {c for c, o in CLAIM_ORACLES.items() if o == {"header"}}
+
+
+@pytest.mark.parametrize("claim", ["cors", "clickjacking"])
+def test_configuration_findings_still_verify_publish_and_are_labelled(tmp_path, claim):
+    f = _engine_finding(claim, "header")
+    assert f.exploit_status == "verified" and f.confirmation == "configuration"
+    data = json.loads(open(_gw(tmp_path).publish_finding(f)["written"]).read())
+    assert data["confirmation"] == "configuration" and data["verification_state"] == "verified"
+    res = f.to_sarif()["runs"][0]["results"][0]
+    assert res["level"] == "warning" and res["properties"]["confirmation"] == "configuration"
+    md = to_markdown([f], "run-0001")
+    assert "configuration-confirmed" in md and "exploit-confirmed" not in md
+
+
+def test_a_header_finding_does_not_make_an_asset_compromised(tmp_path):
+    class HeaderStub(ExploitStubVerifier):
+        def verify(self, finding, executor):
+            target = finding.chain[0].target
+            finding.verified_poc = f"X-Frame-Options missing at {target}"
+            finding.verification = make_record(
+                claim="clickjacking", oracle="header", source=f"verifier:{self.name}",
+                asset=finding.target_asset, target=target, observed="no X-Frame-Options",
+                poc=finding.verified_poc, independently_validated=True)
+            return True
+
+    registry = VerifierRegistry()
+    registry.register(HeaderStub())
+    res = _campaign(tmp_path, FixedExecutor(recon=NMAP_OPEN), registry=registry).run_chess(3)
+    assert res.compromised == [] and sorted(res.detected) == ["AI-01", "WEB-01"]
+    assert all(f.confirmation == "configuration" for f in res.findings)
+    assert res.rounds[0].exploit_confirmed == 0 and res.rounds[0].detected_only == 2
 
 
 # --- 3. missing / malformed / inconsistent verification records ----------------
