@@ -65,6 +65,21 @@ def resolve_ips(host: str) -> list[IPAddress]:
     return ips
 
 
+@dataclass(frozen=True)
+class ApprovedDestination:
+    """What the policy approved: a host and the exact IPs it may connect to.
+
+    ``ips`` is the single resolution the policy judged. A transport that
+    connects to these addresses (and not to a fresh DNS answer) connects to
+    exactly what was approved. ``ips`` is empty only for a hostname that is
+    allowed *by name* (``resolve=False``): the operator trusts the name, so no
+    address was judged and the transport must resolve it once and pin that.
+    """
+
+    host: str
+    ips: tuple = ()
+
+
 @dataclass
 class Allowlist:
     """A default-deny allowlist of lab networks and hostnames."""
@@ -100,14 +115,17 @@ class Allowlist:
     def _ip_allowed(self, ip: IPAddress) -> bool:
         return any(ip in net for net in self.networks)
 
-    def check(self, target: str) -> str:
-        """Return the host if the target is allowed, else raise.
+    def approve(self, target: str) -> ApprovedDestination:
+        """Judge ``target`` once and return the approved destination.
 
         A raw IP is allowed when it falls inside an allowed network. A
         hostname is allowed when every IP it resolves to falls inside an
         allowed network (so a lab name pointing at a lab subnet passes, but a
         name that resolves outside the lab is refused). With ``resolve=False``
         a hostname is allowed only if it is explicitly listed.
+
+        The returned IPs are the ones that were checked; connect to *them*
+        rather than resolving the name again (see :class:`ApprovedDestination`).
         """
         host = extract_host(target)
 
@@ -118,12 +136,12 @@ class Allowlist:
 
         if ip is not None:
             if self._ip_allowed(ip):
-                return host
+                return ApprovedDestination(host, (ip,))
             raise TargetNotAllowedError(target, f"IP {host} is outside every allowed network")
 
         if not self.resolve:
             if host.lower() in self.hostnames:
-                return host
+                return ApprovedDestination(host, ())
             raise TargetNotAllowedError(target, "hostname not in allowlist (resolution disabled)")
 
         ips = resolve_ips(host)
@@ -132,7 +150,13 @@ class Allowlist:
             raise TargetNotAllowedError(
                 target, f"host resolves outside the lab: {', '.join(outside)}"
             )
-        return host
+        if not ips:
+            raise TargetNotAllowedError(target, "host resolved to no addresses")
+        return ApprovedDestination(host, tuple(dict.fromkeys(ips)))
+
+    def check(self, target: str) -> str:
+        """Return the host if the target is allowed, else raise."""
+        return self.approve(target).host
 
     def is_allowed(self, target: str) -> bool:
         """Boolean form of :meth:`check` — never raises."""
