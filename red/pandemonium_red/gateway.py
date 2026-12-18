@@ -135,7 +135,11 @@ class Gateway:
         status string is not taken on faith. Nothing is mutated: an empty
         ``exercise_run_id`` is filled from this gateway's own run id in the outgoing
         payload only; a different or malformed one is refused. ``provenance`` is stamped
-        ``verified`` only after those checks pass.
+        ``verified`` only after those checks pass. The checks include the finding's
+        verification state (an inconclusive finding is refused whatever its status says)
+        and its record's strength; the payload carries ``verification_state`` and
+        ``confirmation`` (``scanner`` | ``exposure`` | ``exploit``) so a scanner match is
+        never presented as an exploited weakness.
         """
         # M04-03 anti-hallucination gate: never publish what isn't verified.
         try:

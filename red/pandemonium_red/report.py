@@ -20,6 +20,13 @@ from .findings import Finding
 
 _SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"]
 
+# What each confirmation level means, in the words the report uses.
+_CONFIRMATION_TEXT = {
+    "exploit": "exploit-confirmed (a claim-specific oracle reproduced the weakness)",
+    "exposure": "exposure-confirmed (service re-scanned and reachable; not exploited)",
+    "scanner": "scanner-detected (a scanner template matched; not exploited)",
+}
+
 
 def severity_of(finding: Finding) -> str:
     """Best-effort severity, read from the evidence a scan actually produced."""
@@ -60,6 +67,7 @@ def to_sarif(findings: list[Finding], run_id: str) -> dict:
 def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
     """Render a professional engagement report as Markdown."""
     verified = [f for f in findings if f.is_verified]
+    unverified = [f for f in findings if not f.is_verified]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     # Severity tally over verified findings.
@@ -76,6 +84,14 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
     lines.append("")
     lines.append(f"- Targets attacked: **{len(findings)}**")
     lines.append(f"- Verified findings: **{len(verified)}**")
+    for level in ("exploit", "exposure", "scanner"):
+        count = sum(1 for f in verified if f.confirmation == level)
+        if count:
+            lines.append(f"  - {_CONFIRMATION_TEXT[level].split(' (')[0]}: **{count}**")
+    if unverified:
+        inconclusive = sum(1 for f in unverified if f.verification_state == "inconclusive")
+        lines.append(f"- Not verified (not counted above): **{len(unverified)}**"
+                     + (f", of which **{inconclusive}** inconclusive" if inconclusive else ""))
     if result is not None:
         lines.append(f"- Published to GRC: **{result.published}**")
     lines.append("")
@@ -99,6 +115,8 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
         lines.append(f"- **Asset:** {f.target_asset}")
         lines.append(f"- **Technique:** {f.mitre_technique_id or '—'}")
         lines.append(f"- **Status:** {f.exploit_status}")
+        lines.append("- **Confirmation:** " + _CONFIRMATION_TEXT.get(
+            f.confirmation, "none (no valid verification record)"))
         lines.append(f"- **Finding ID:** `{f.finding_id}`")
         lines.append("")
         lines.append("**Attack chain**")
@@ -117,6 +135,19 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
             lines.append(f.verified_poc.strip())
             lines.append("```")
             lines.append("")
+
+    if unverified:
+        lines.append("## Not verified")
+        lines.append("")
+        lines.append("_These were attempted but are not confirmed vulnerabilities, and are not published to GRC._")
+        lines.append("")
+        lines.append("| Asset | Finding | State | Why |")
+        lines.append("|---|---|---|---|")
+        for f in unverified:
+            why = " ".join((f.status_note or "no reason recorded").split())[:160].replace("|", "/")
+            title = " ".join(f.title.split())[:80].replace("|", "/")
+            lines.append(f"| {f.target_asset} | {title} | {f.verification_state} | {why} |")
+        lines.append("")
 
     techs = _techniques(findings)
     lines.append("## MITRE ATT&CK coverage")

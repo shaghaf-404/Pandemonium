@@ -37,10 +37,21 @@ class RoundResult:
     findings: list[Finding] = field(default_factory=list)
 
     @property
+    def exploit_confirmed(self) -> int:
+        """Findings whose own oracle reproduced the weakness."""
+        return sum(1 for f in self.findings if f.confirmation == "exploit")
+
+    @property
+    def detected_only(self) -> int:
+        """Verified findings that were detected (scanner match / reachable service), not exploited."""
+        return sum(1 for f in self.findings if f.confirmation in ("scanner", "exposure"))
+
+    @property
     def summary(self) -> str:
         return (
             f"round: {self.targets} target(s), {self.attempts} attempt(s) -> "
-            f"{self.verified} verified, {self.rejected} rejected, "
+            f"{self.verified} verified ({self.exploit_confirmed} exploit-confirmed, "
+            f"{self.detected_only} detected only), {self.rejected} rejected, "
             f"{self.published} published to GRC"
         )
 
@@ -51,7 +62,8 @@ class CampaignResult:
 
     exercise_run_id: str
     rounds: list[RoundResult] = field(default_factory=list)
-    compromised: list[str] = field(default_factory=list)
+    compromised: list[str] = field(default_factory=list)   # exploit-confirmed only
+    detected: list[str] = field(default_factory=list)      # scanner / exposure only, not exploited
 
     @property
     def findings(self) -> list[Finding]:
@@ -66,6 +78,7 @@ class CampaignResult:
         return (
             f"campaign: {len(self.rounds)} round(s), "
             f"{len(self.compromised)} asset(s) compromised, "
+            f"{len(self.detected)} detected only, "
             f"{self.published} finding(s) published to GRC"
         )
 
@@ -191,17 +204,25 @@ class Campaign:
         early once a round makes no new progress — the campaign has converged.
         """
         out = CampaignResult(exercise_run_id=self.gateway.exercise_run_id)
-        compromised: set[str] = set()
+        compromised: set[str] = set()   # exploit-confirmed
+        detected: set[str] = set()      # scanner / exposure confirmed: detected, not exploited
         for n in range(1, rounds + 1):
-            round_result = self.run_campaign(skip=compromised, round_no=n)
+            round_result = self.run_campaign(skip=compromised | detected, round_no=n)
             if round_result.targets == 0:
-                break  # every remaining target is already compromised
+                break  # every remaining target is already resolved
             out.rounds.append(round_result)
-            new = {f.target_asset for f in round_result.findings if f.is_verified}
-            if not new:
+            # A scanner match is evidence of a vulnerability, not of a compromise: only an
+            # exploit-level confirmation marks an asset compromised.
+            new_exploited = {f.target_asset for f in round_result.findings if f.confirmation == "exploit"}
+            new_detected = {f.target_asset for f in round_result.findings
+                            if f.confirmation in ("scanner", "exposure")} - compromised
+            if not new_exploited and not new_detected:
                 break  # no further progress this round: campaign has converged
-            compromised |= new
+            compromised |= new_exploited
+            detected |= new_detected
+        detected -= compromised
         out.compromised = sorted(compromised)
+        out.detected = sorted(detected)
         return out
 
     def _chain_attack(self, asset: AssetProfile, round_no: int = 0) -> Finding:
@@ -239,13 +260,18 @@ class Campaign:
         if hits:
             # The chain only *proposes* the escalation. Scan text seen here is never
             # trusted by itself: the finding goes through the same VerifierRegistry as
-            # every other path, which re-runs the scan and decides the status.
-            finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
+            # every other path, which re-runs the scan and decides the status. The title
+            # claims only what a scan saw; it is promoted only to what verification proved.
+            finding.title = f"Web vulnerability scan match on {asset.asset_id}"
             finding.mitre_technique_id = "T1190"
             finding.stride_category = "Tampering"
             self.registry.verify(finding, self.executor)
-            self._log(round_no, "verify", target, "confirm exploit",
-                      "confirmed" if finding.is_verified else finding.exploit_status)
+            level = finding.confirmation
+            if level == "exploit":   # a scanner verifier words its own title ("not exploited")
+                finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
+            outcome = {"scanner": "scanner-confirmed", "exploit": "exploit-confirmed",
+                       "exposure": "exposure-confirmed"}.get(level, finding.verification_state)
+            self._log(round_no, "verify", target, "confirm web vulnerability", outcome)
         return finding
 
     def _safe_run(self, tool: str, target: str) -> str:

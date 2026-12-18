@@ -102,7 +102,10 @@ class Verifier(ABC):
 class VerifierRegistry:
     """Routes a finding to the first verifier that applies to it.
 
-    This is the only place a finding becomes ``verified``. Registering a verifier
+    This is the only place a finding becomes ``verified``. The resulting
+    ``Finding.confirmation`` records how far: ``scanner`` for a scanner template match
+    (detected, not exploited), ``exposure`` for a re-scanned open service, ``exploit``
+    only for a claim whose own oracle reproduced the weakness. Registering a verifier
     trusts its name (``verifier:<name>``) as an evidence source.
     """
 
@@ -129,12 +132,22 @@ class VerifierRegistry:
         finding.verified_poc = ""
         finding.verification = None
         finding.status_note = ""
+        finding.inconclusive = False
+        finding.unverified_evidence = []
         for verifier in self._verifiers:
             if verifier.applies_to(finding):
                 try:
                     ok = verifier.verify(finding, executor)
                 except PandemoniumRedError:
                     ok = False
+                if finding.inconclusive:
+                    # A verifier that could not complete its check neither verifies nor
+                    # rejects the finding, whatever it returned: it stays unverified.
+                    finding.exploit_status = "unverified"
+                    finding.verified_poc = ""
+                    finding.verification = None
+                    finding.status_note = finding.status_note or "inconclusive: verifier could not complete the check"
+                    return finding
                 if not ok:
                     finding.exploit_status = "rejected"
                     finding.verified_poc = ""
@@ -258,6 +271,9 @@ class WebVulnVerifier(Verifier):
             f"ran web scan on {target}; scanner template match (detected by nuclei, "
             "not exploited):\n" + "\n".join(line for line, _, _ in hits)
         ).strip()
+        # A scanner match proves a known weakness was detected, not that it was exploited:
+        # whatever the proposer called the finding, it leaves verification worded accordingly.
+        finding.title = f"Scanner-detected web vulnerability on {finding.target_asset} (not exploited)"
         finding.verification = make_record(
             claim="known_vulnerability", oracle="scanner_template_match",
             source=f"verifier:{self.name}", asset=finding.target_asset, target=target,
