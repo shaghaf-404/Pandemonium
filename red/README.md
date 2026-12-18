@@ -460,6 +460,7 @@ A finding's state is explicit, and what it was confirmed *by* is explicit too.
 |---|---|---|
 | `scanner` | a scanner template matched (nuclei, claim `known_vulnerability`, `strength: scanner`) | not exploited |
 | `exposure` | a re-scan independently showed the service reachable (`open_service`) | not exploited |
+| `configuration` | response headers show a weak configuration (`cors`, `clickjacking`: header-only oracle) | the attack (cross-origin read, framing) was not demonstrated |
 | `exploit` | a claim-specific oracle (DOM, OOB, DB, diff, header) reproduced the weakness | |
 | `none` | not verified, or the record does not hold up | |
 
@@ -467,10 +468,10 @@ The Gateway re-derives this from the record in `trust.require_publishable`: a fi
 inconclusive is refused even if its status says `verified`; an unknown strength, a scanner
 claim recorded as an oracle result (or the reverse), or a record that no longer matches its
 proof is refused. The payload carries `verification_state` and `confirmation`; SARIF carries them
-in `properties` with level `error` for `exploit`, `warning` for `scanner`/`exposure` and `note`
+in `properties` with level `error` for `exploit`, `warning` for `scanner`/`exposure`/`configuration` and `note`
 otherwise; the Markdown report labels each finding and lists not-verified ones in a
 "Not verified" section. In a campaign an asset counts as **compromised** only on an `exploit`
-confirmation; scanner or exposure confirmations are reported as **detected only**.
+confirmation; scanner, exposure or configuration confirmations are reported as **detected only**.
 
 Limit: GRC does not read `confirmation`. It accepts any `verified` finding, so a scanner-only
 finding is scored by GRC like any other verified one. The distinction is carried in Red's
