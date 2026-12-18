@@ -18,6 +18,7 @@ Every command also works one-shot for scripting, e.g. `pandemo demo`.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -28,11 +29,29 @@ from .exceptions import TargetNotAllowedError
 from .executor import Executor, HexStrikeExecutor, ToolResult
 from .gateway import DEFAULT_GRC_URL, Gateway
 from .orchestrator import Campaign
+from .paths import assets_root
 from .planner import LLMPlanner, build_planner
 
-DEFAULT_ALLOWLIST = Path(__file__).resolve().parent.parent / "config" / "allowlist.example.yaml"
+DEFAULT_ALLOWLIST = assets_root() / "config" / "allowlist.example.yaml"
 DEFAULT_HEXSTRIKE = "http://127.0.0.1:8888"
 DEFAULT_OLLAMA = "http://127.0.0.1:11434"
+
+# Optional endpoint overrides. A container cannot reach a host service through
+# 127.0.0.1 (that is the container itself), so deployments set these instead of
+# repeating the URL on every command. Explicit CLI flags still win.
+HEXSTRIKE_ENV = "PANDEMO_HEXSTRIKE_URL"
+OLLAMA_ENV = "PANDEMO_OLLAMA_URL"
+GRC_ENV = "PANDEMO_GRC_URL"
+
+
+def _endpoint(env_name: str, default: str) -> str:
+    """Return the http(s) URL in ``env_name``, or ``default`` when unset/blank."""
+    value = os.environ.get(env_name, "").strip()
+    if not value:
+        return default
+    if not (value.startswith("http://") or value.startswith("https://")):
+        raise SystemExit(f"{env_name} must be an http:// or https:// URL, got {value!r}")
+    return value
 
 # Built-in lab allowlist, used when no allowlist file is present (e.g. after a
 # plain `pip install`), so `pandemo` works with zero extra files.
@@ -97,10 +116,10 @@ def _default_settings() -> dict:
     return {
         "brain": "rule",
         "model": "llama3",
-        "ollama": DEFAULT_OLLAMA,
-        "hexstrike": DEFAULT_HEXSTRIKE,
+        "ollama": _endpoint(OLLAMA_ENV, DEFAULT_OLLAMA),
+        "hexstrike": _endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE),
         "mode": "standalone",
-        "grc": DEFAULT_GRC_URL,
+        "grc": _endpoint(GRC_ENV, DEFAULT_GRC_URL),
         "run_id": "run-0001",
         "out": "out",
         "evade": False,
@@ -341,10 +360,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
-    p_run.add_argument("--ollama", default=DEFAULT_OLLAMA)
-    p_run.add_argument("--hexstrike", default=DEFAULT_HEXSTRIKE)
+    p_run.add_argument("--ollama", default=_endpoint(OLLAMA_ENV, DEFAULT_OLLAMA))
+    p_run.add_argument("--hexstrike", default=_endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE))
     p_run.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
-    p_run.add_argument("--grc", default=DEFAULT_GRC_URL)
+    p_run.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL))
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")

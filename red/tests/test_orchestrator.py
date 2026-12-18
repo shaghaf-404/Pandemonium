@@ -87,13 +87,15 @@ def test_targets_ordered_most_critical_first(tmp_path):
 class ChainExecutor(Executor):
     """Tool-aware fake: recon shows an open service, web_scan shows a vuln."""
 
-    def __init__(self, recon="22/tcp open ssh", web="[CVE-1] [http] [high] x") -> None:
+    def __init__(self, recon="22/tcp open ssh", web=None) -> None:
         super().__init__(LAB)
         self._recon = recon
         self._web = web
 
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        raw = self._web if "web" in tool.lower() else self._recon
+        # A real nuclei match line names the URL it matched, on the scanned target.
+        web = self._web if self._web is not None else f"[CVE-1] [http] [high] {target}/x"
+        raw = web if "web" in tool.lower() else self._recon
         return ToolResult(tool=tool, target=target, ok=True, raw=raw)
 
 

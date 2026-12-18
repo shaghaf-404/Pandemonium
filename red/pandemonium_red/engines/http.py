@@ -1,29 +1,75 @@
 """A reusable, safety-enforcing HTTP client and response parser.
 
-Every request passes through two gates — the **allowlist** (so an engine can
-never reach an out-of-scope host) and the **request budget** (so a run stays
-bounded). Redirects are NOT followed automatically; if a caller opts in, each
-hop is re-validated against the allowlist (closing the redirect-escape gap).
-Stdlib only, so engines run offline against local fixtures.
+Every request passes through the same gates, on **every hop**, before any
+network activity:
+
+1. **URL/target validation** — the URL is parsed once, strictly, here. Only
+   ``http``/``https`` are accepted (no ``file://``, ``ftp://``), and the
+   origin (``scheme://host[:port]``) must pass :func:`target.validate_target`
+   (no userinfo, ``%``-escapes, odd IPv4 spellings, ...). The connection is
+   then made to the host/port *we* parsed, never to a second parse of the URL.
+2. **Allowlist** — :meth:`Allowlist.approve` judges the destination and returns
+   the exact IP addresses it approved.
+3. **Request budget** — a run stays bounded.
+
+The connection is **pinned** to those approved IPs: the socket is opened to the
+IP literal, so no second DNS lookup can change where the request goes
+(DNS-rebinding TOCTOU). ``Host`` is the original hostname and TLS verifies the
+certificate and sends SNI for the original hostname, not the IP. Environment
+proxies (``HTTP_PROXY`` etc.) are deliberately **not** used: a proxy would
+resolve and connect to the destination itself, outside the policy.
+
+Redirects are not followed unless the caller opts in; each hop is then fully
+re-validated, ``https`` -> ``http`` downgrades and loops are refused, and
+credentials/bodies do not follow a redirect to another origin.
+
+Responses are bounded (size and wall-clock time). Stdlib only, so engines run
+offline against local fixtures.
 """
 from __future__ import annotations
 
+import http.client
+import re
+import socket
+import ssl
+import sys
+import threading
 import time
-import urllib.error
-import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-from ..allowlist import Allowlist, extract_host
+from ..allowlist import Allowlist, ApprovedDestination, resolve_ips
+from ..exceptions import PandemoniumRedError, TargetNotAllowedError
+from ..target import InvalidTargetError, validate_target
 from .budget import RequestBudget
 
+DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+DEFAULT_TOTAL_TIMEOUT = 30.0
+MAX_URL_LENGTH = 8192
 
-class _NoAutoRedirect(urllib.request.HTTPRedirectHandler):
-    """Stops urllib from silently following redirects — we re-validate each hop."""
+_REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+_CREDENTIAL_HEADERS = {"authorization", "cookie", "proxy-authorization"}
+_BODY_HEADERS = {"content-type", "content-length", "content-encoding", "transfer-encoding"}
+_URL_RE = re.compile(r"(https?)://([^/?#]*)([^#]*)(?:#.*)?", re.IGNORECASE)
+_METHOD_RE = re.compile(r"[A-Z]{3,10}")
+_USER_AGENT = "Python-urllib/%d.%d" % sys.version_info[:2]
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+
+class HttpPolicyError(PandemoniumRedError):
+    """The HTTP client refused or aborted a request on a safety rule."""
+
+
+class RedirectError(HttpPolicyError):
+    """A redirect was refused (loop, too many hops, TLS downgrade, bad target)."""
+
+
+class ResponseTooLargeError(HttpPolicyError):
+    """The response exceeded the configured size limit."""
+
+
+class HttpTimeoutError(HttpPolicyError, TimeoutError):
+    """The request did not finish within its total time limit."""
 
 
 @dataclass
@@ -41,8 +87,144 @@ class Response:
         return default
 
 
+# --- URL parsing (the one and only parse) ----------------------------------
+
+@dataclass(frozen=True)
+class _ParsedUrl:
+    scheme: str
+    host: str          # canonical: lowercase name / dotted-quad / compressed IPv6
+    port: int
+    origin: str        # scheme://host[:port], canonical, validated
+    target: str        # request-target: path plus optional query, never empty
+
+
+def _refuse(url, reason: str) -> InvalidTargetError:
+    return InvalidTargetError(url[:200] if isinstance(url, str) else repr(url)[:200], reason)
+
+
+def _parse_request_url(url) -> _ParsedUrl:
+    """Strictly parse an absolute http(s) URL, or raise ``InvalidTargetError``.
+
+    The origin goes through :func:`validate_target`, the same rules every other
+    Red entry point uses. Engines legitimately send paths and query strings
+    (which ``validate_target`` forbids for *targets*), so those are checked
+    separately: printable ASCII only, no whitespace/control characters, no
+    backslashes. The fragment is never sent and is dropped.
+    """
+    if not isinstance(url, str):
+        raise _refuse(url, "URL must be a string")
+    if not url or len(url) > MAX_URL_LENGTH:
+        raise _refuse(url, "empty or over-long URL")
+    if any(ord(ch) < 0x21 or ord(ch) > 0x7E for ch in url):
+        raise _refuse(url, "whitespace, control or non-ASCII characters are not allowed")
+    if "\\" in url:
+        raise _refuse(url, "backslashes are not allowed")
+    m = _URL_RE.fullmatch(url)
+    if m is None:
+        raise _refuse(url, "only absolute http:// and https:// URLs are accepted")
+    scheme, authority, rest = m.group(1).lower(), m.group(2), m.group(3)
+    vt = validate_target(f"{scheme}://{authority}")   # raises InvalidTargetError
+    if rest == "":
+        target = "/"
+    elif rest.startswith("?"):
+        target = "/" + rest
+    else:
+        target = rest   # starts with "/" because the authority stopped at it
+    port = vt.port if vt.port is not None else (443 if scheme == "https" else 80)
+    return _ParsedUrl(scheme, vt.host, port, vt.canonical, target)
+
+
+# --- policy token: the transport only accepts what the gate produced -------
+
+_GATE = object()
+
+
+class _Approved:
+    """A request that passed every gate. Only :meth:`HttpClient._authorize` builds one."""
+
+    __slots__ = ("parsed", "ips")
+
+    def __init__(self, gate, parsed: _ParsedUrl, ips: tuple) -> None:
+        if gate is not _GATE:
+            raise HttpPolicyError("_Approved can only be created by the policy gate")
+        self.parsed = parsed
+        self.ips = ips
+
+
+# --- pinned transport ------------------------------------------------------
+
+def _connect_pinned(ips, port: int, timeout: float, deadline: float) -> socket.socket:
+    """Open a TCP connection to one of the approved IP literals (no DNS)."""
+    last: Exception | None = None
+    for ip in ips:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise HttpTimeoutError("request exceeded its total time limit while connecting")
+        try:
+            sock = socket.create_connection((str(ip), port), timeout=min(timeout, remaining))
+        except OSError as exc:
+            last = exc
+            continue
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:  # pragma: no cover - best effort
+            pass
+        return sock
+    raise last if last is not None else OSError("no approved address to connect to")
+
+
+def _check_deadline(deadline: float) -> None:
+    # The watchdog can fire before a socket exists to abort; catch that here.
+    if time.monotonic() >= deadline:
+        raise HttpTimeoutError("request exceeded its total time limit")
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, port, *, ips, timeout, deadline):
+        super().__init__(host, port, timeout=timeout)
+        self._ips, self._deadline = ips, deadline
+        self.live_sock = None    # kept for the watchdog: http.client drops .sock once a response starts
+
+    def connect(self):
+        self.sock = self.live_sock = _connect_pinned(self._ips, self.port, self.timeout, self._deadline)
+        _check_deadline(self._deadline)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connects to the pinned IP but verifies TLS against the *hostname*."""
+
+    def __init__(self, host, port, *, ips, timeout, deadline, context):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._ips, self._deadline = ips, deadline
+        self.live_sock = None
+
+    def connect(self):
+        sock = _connect_pinned(self._ips, self.port, self.timeout, self._deadline)
+        try:
+            # server_hostname drives both SNI and certificate hostname checking.
+            self.sock = self.live_sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            _check_deadline(self._deadline)
+        except BaseException:
+            sock.close()
+            raise
+
+
+def _abort(conn) -> None:
+    sock = getattr(conn, "live_sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 class HttpClient:
-    """Allowlist- and budget-enforced HTTP client."""
+    """Allowlist-, budget- and pinning-enforced HTTP client.
+
+    Public interface: ``request`` / ``get`` / ``post`` (unchanged). There is no
+    lower-level public method; the transport (:meth:`_send`) accepts only a
+    request the policy gate approved.
+    """
 
     def __init__(
         self,
@@ -51,15 +233,97 @@ class HttpClient:
         timeout: float = 10.0,
         follow_redirects: bool = False,
         max_redirects: int = 3,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+        total_timeout: float = DEFAULT_TOTAL_TIMEOUT,
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self.allowlist = allowlist
         self.budget = budget
         self.timeout = timeout
         self.follow_redirects = follow_redirects
         self.max_redirects = max_redirects
-        # Our own opener so 3xx responses come back to us instead of being
-        # followed silently; we re-validate every hop against the allowlist.
-        self._opener = urllib.request.build_opener(_NoAutoRedirect)
+        self.max_response_bytes = max_response_bytes
+        self.total_timeout = total_timeout
+        self._ssl_context = ssl_context or ssl.create_default_context()
+
+    # -- the policy gate ----------------------------------------------------
+
+    def _authorize(self, url: str) -> _Approved:
+        """Validate, approve and budget one hop. Nothing touches the network."""
+        parsed = _parse_request_url(url)                       # InvalidTargetError
+        approved: ApprovedDestination = self.allowlist.approve(parsed.origin)
+        ips = approved.ips
+        if not ips:
+            # Allowed by name only (resolve=False): resolve exactly once, here,
+            # and pin that answer; the transport never resolves again.
+            ips = tuple(dict.fromkeys(resolve_ips(parsed.host)))
+            if not ips:
+                raise TargetNotAllowedError(url, "host resolved to no addresses")
+        self.budget.spend(parsed.host)                         # BudgetExceeded
+        return _Approved(_GATE, parsed, ips)
+
+    # -- the transport ------------------------------------------------------
+
+    def _send(self, approved: _Approved, method: str, headers: dict, body: bytes | None):
+        if not isinstance(approved, _Approved):
+            raise TypeError("_send requires a request approved by the policy gate")
+        p = approved.parsed
+        started = time.monotonic()
+        deadline = started + self.total_timeout
+        timeout = min(self.timeout, self.total_timeout)
+        if p.scheme == "https":
+            conn = _PinnedHTTPSConnection(p.host, p.port, ips=approved.ips, timeout=timeout,
+                                          deadline=deadline, context=self._ssl_context)
+        else:
+            conn = _PinnedHTTPConnection(p.host, p.port, ips=approved.ips, timeout=timeout,
+                                         deadline=deadline)
+        expired = threading.Event()
+
+        def _on_deadline() -> None:
+            expired.set()
+            _abort(conn)
+
+        watchdog = threading.Timer(self.total_timeout, _on_deadline)
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            try:
+                conn.request(method, p.target, body=body, headers=headers)
+                resp = conn.getresponse()
+                declared = resp.getheader("Content-Length")
+                if declared is not None and declared.strip().isdigit() \
+                        and int(declared) > self.max_response_bytes:
+                    raise ResponseTooLargeError(
+                        f"response declares {int(declared)} bytes; limit is {self.max_response_bytes}")
+                chunks: list[bytes] = []
+                total = 0
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > self.max_response_bytes:
+                        raise ResponseTooLargeError(
+                            f"response exceeded the {self.max_response_bytes}-byte limit")
+                    chunks.append(chunk)
+                status, resp_headers = resp.status, dict(resp.getheaders())
+            except HttpPolicyError:
+                raise
+            except (OSError, http.client.HTTPException) as exc:
+                if expired.is_set() or isinstance(exc, TimeoutError):
+                    raise HttpTimeoutError(
+                        f"request timed out (limit {self.timeout}s per operation, "
+                        f"{self.total_timeout}s total)") from exc
+                raise
+            if expired.is_set():
+                raise HttpTimeoutError(f"request exceeded {self.total_timeout}s total")
+        finally:
+            watchdog.cancel()
+            conn.close()
+        raw = b"".join(chunks).decode("utf-8", "replace")
+        return status, resp_headers, raw, time.monotonic() - started
+
+    # -- public API ---------------------------------------------------------
 
     def request(
         self,
@@ -69,39 +333,64 @@ class HttpClient:
         data: bytes | str | None = None,
         auth=None,
     ) -> Response:
-        hops = 0
+        method = method.upper() if isinstance(method, str) else method
+        if not isinstance(method, str) or not _METHOD_RE.fullmatch(method):
+            raise HttpPolicyError(f"invalid HTTP method {method!r}")
+        hdrs = dict(headers or {})
+        if auth is not None:
+            hdrs.update(getattr(auth, "headers", {}) or {})
+        body = data.encode("utf-8") if isinstance(data, str) else data
+
         current = url
+        seen: set = set()
+        hops = 0
         while True:
-            # --- the two safety gates, on EVERY hop ---------------------
-            self.allowlist.enforce(current)             # may raise TargetNotAllowedError
-            self.budget.spend(extract_host(current))    # may raise BudgetExceeded
+            # --- the safety gates, on EVERY hop, before any network I/O ---
+            approved = self._authorize(current)
+            seen.add((method, current))
+            sent = self._with_defaults(hdrs, body)
+            status, resp_headers, raw, elapsed = self._send(approved, method, sent, body)
+            response = Response(status, resp_headers, raw, current, elapsed)
 
-            hdrs = dict(headers or {})
-            if auth is not None:
-                hdrs.update(getattr(auth, "headers", {}) or {})
-            body = data.encode("utf-8") if isinstance(data, str) else data
+            if not (self.follow_redirects and status in _REDIRECT_STATUSES):
+                return response
+            location = response.header("Location")
+            if not location:
+                return response
 
-            req = urllib.request.Request(current, data=body, method=method.upper(), headers=hdrs)
-            started = time.monotonic()
+            # --- redirects: never silently cross scope --------------------
+            if hops >= self.max_redirects:
+                raise RedirectError(f"more than {self.max_redirects} redirects (last: {current[:200]})")
+            nxt = urljoin(current, location)
             try:
-                with self._opener.open(req, timeout=self.timeout) as resp:
-                    raw = resp.read().decode("utf-8", "replace")
-                    response = Response(resp.status, dict(resp.headers), raw, current,
-                                        time.monotonic() - started)
-            except urllib.error.HTTPError as exc:
-                raw = exc.read().decode("utf-8", "replace")
-                response = Response(exc.code, dict(exc.headers or {}), raw, current,
-                                    time.monotonic() - started)
+                nxt_parsed = _parse_request_url(nxt)       # same strict rules as hop 0
+            except InvalidTargetError as exc:
+                raise RedirectError(f"redirect to an invalid target refused: {exc}") from exc
+            if approved.parsed.scheme == "https" and nxt_parsed.scheme != "https":
+                raise RedirectError("redirect from https to http refused (TLS downgrade)")
+            if nxt_parsed.origin != approved.parsed.origin:     # cross-origin hop
+                hdrs = {k: v for k, v in hdrs.items() if k.lower() not in _CREDENTIAL_HEADERS}
+            if status == 303 or (status in (301, 302) and method not in ("GET", "HEAD")):
+                method, body = "GET", None
+                hdrs = {k: v for k, v in hdrs.items() if k.lower() not in _BODY_HEADERS}
+            if (method, nxt) in seen:
+                raise RedirectError(f"redirect loop detected at {nxt[:200]}")
+            current = nxt
+            hops += 1
+            # loop: the next hop is re-authorized (allowlist, IPs, budget) from scratch
 
-            # --- redirects: never silently cross scope ------------------
-            if self.follow_redirects and response.status in (301, 302, 303, 307, 308) \
-                    and hops < self.max_redirects:
-                location = response.header("Location")
-                if location:
-                    current = urljoin(current, location)
-                    hops += 1
-                    continue  # loop re-validates the new host against the allowlist
-            return response
+    @staticmethod
+    def _with_defaults(headers: dict, body: bytes | None) -> dict:
+        """Add the headers urllib used to add, so traffic is unchanged."""
+        out = dict(headers)
+        names = {k.lower() for k in out}
+        if "user-agent" not in names:
+            out["User-Agent"] = _USER_AGENT
+        if "connection" not in names:
+            out["Connection"] = "close"
+        if body is not None and "content-type" not in names:
+            out["Content-Type"] = "application/x-www-form-urlencoded"
+        return out
 
     def get(self, url, **kw) -> Response:
         return self.request("GET", url, **kw)

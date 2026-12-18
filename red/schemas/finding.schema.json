@@ -17,6 +17,23 @@
     "cvss_vector": { "type": ["string", "null"] },
     "exploit_status": { "type": "string", "enum": ["unverified", "verified", "failed", "rejected"] },
     "verified_poc": { "type": "string" },
+    "status_note": { "type": "string", "description": "Why the finding is not verified (informational), e.g. 'inconclusive: ...'." },
+    "verification": {
+      "type": ["object", "null"],
+      "description": "What backs a verified status. Red re-checks it before publishing; GRC may ignore it.",
+      "required": ["claim", "oracle", "source", "asset", "target", "observed", "independently_validated"],
+      "properties": {
+        "claim": { "type": "string", "minLength": 1 },
+        "oracle": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "asset": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 },
+        "observed": { "type": "string", "minLength": 1 },
+        "independently_validated": { "type": "boolean" },
+        "strength": { "type": "string", "enum": ["oracle", "scanner"] },
+        "binding": { "type": "string" }
+      }
+    },
     "created_at": { "type": "string" },
     "chain": {
       "type": "array",

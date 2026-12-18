@@ -23,10 +23,11 @@ from pathlib import Path
 from .allowlist import Allowlist
 from .exceptions import PandemoniumRedError
 from .findings import Finding
+from .paths import assets_root
 from .trust import TrustError, require_publishable
 
 DEFAULT_GRC_URL = "http://127.0.0.1:8765"
-FIXTURE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "assets.sample.json"
+FIXTURE_PATH = assets_root() / "fixtures" / "assets.sample.json"
 
 # Attack order: most critical first (M02-01).
 _CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
