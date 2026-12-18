@@ -339,6 +339,37 @@ Not required for `demo`/`status`; `status` shows whether they're connected.
 - **Ollama** — the live LLM brain. `ollama pull llama3`, then `pandemo run --brain llm`.
 - **HexStrike** — the real tool runner. `python3 hexstrike_server.py --port 8888`.
 
+## HTTP client safety
+
+Every engine request goes through `engines/http.py` (`HttpClient`). On **every
+hop**, before any network activity, it (1) parses the URL once and validates the
+origin with the same `target.validate_target` rules as the rest of Red (only
+`http`/`https`; no userinfo, `%`-escapes, hex/short IPv4, zone ids, control
+characters), (2) asks the allowlist (`Allowlist.approve`) and (3) spends the
+request budget. Public methods are unchanged (`request`/`get`/`post`); the
+transport only accepts a request the gate approved.
+
+- **DNS pinning.** The allowlist judges one DNS answer and returns those IPs; the
+  socket is then opened to exactly those IP literals, so a second lookup cannot
+  change the destination (DNS rebinding). `Host` stays the original name, and TLS
+  sends SNI and verifies the certificate for the **name**, not the IP. Each
+  redirect hop is resolved and judged again.
+- **Redirects** are off by default. When enabled: `https`→`http` is refused, loops
+  and more than `max_redirects` hops raise `RedirectError`, `Authorization`/`Cookie`
+  are dropped on a cross-origin hop, and 301/302/303 turn `POST` into `GET`.
+- **Limits.** `timeout` (per socket operation), `total_timeout` (30 s wall clock per
+  hop, enforced by a watchdog so slow-drip responses cannot stall a run) and
+  `max_response_bytes` (5 MiB; larger responses raise `ResponseTooLargeError`).
+- **Proxies are never used** (`HTTP_PROXY` and friends are ignored): a proxy would
+  resolve and connect to the destination itself, outside the policy.
+
+Known limits: a hostname allowed *by name* with `resolve: false` is trusted by the
+operator, so its (single, pinned) address is not range-checked; the same-origin
+pinning guarantee covers `HttpClient` only — the control-plane calls to HexStrike,
+GRC and Ollama (`executor.py`, `gateway.py`, `planner.py`) use `urllib` against
+operator-configured URLs and are out of scope here; the OS-level network (firewall,
+routing) is the final backstop, not this code.
+
 ## Docker
 
 Red ships as a container for the CLI. It is a run-to-completion tool, not a
