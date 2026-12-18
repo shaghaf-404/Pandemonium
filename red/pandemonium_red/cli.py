@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import __version__, banner
 from .allowlist import Allowlist
+from .backend import BackendError, parse_backend_url
 from .config import load_allowlist
 from .exceptions import TargetNotAllowedError
 from .executor import Executor, HexStrikeExecutor, ToolResult
@@ -42,16 +43,40 @@ DEFAULT_OLLAMA = "http://127.0.0.1:11434"
 HEXSTRIKE_ENV = "PANDEMO_HEXSTRIKE_URL"
 OLLAMA_ENV = "PANDEMO_OLLAMA_URL"
 GRC_ENV = "PANDEMO_GRC_URL"
+_SERVICE_NAMES = {HEXSTRIKE_ENV: "HexStrike", OLLAMA_ENV: "Ollama", GRC_ENV: "GRC"}
+
+
+def _backend_url(value: str, service: str, source: str) -> str:
+    """Validate a backend-service URL (env var or flag); exit with a safe message if bad.
+
+    The message never echoes credentials: see ``backend.sanitize_url_for_display``.
+    """
+    try:
+        parse_backend_url(value, service)
+        return value
+    except BackendError as exc:
+        raise SystemExit(f"{source}: {exc}") from None
 
 
 def _endpoint(env_name: str, default: str) -> str:
-    """Return the http(s) URL in ``env_name``, or ``default`` when unset/blank."""
+    """Return the validated http(s) URL in ``env_name``, or ``default`` when unset/blank.
+
+    Precedence for each backend (HexStrike, GRC, Ollama) is: built-in default, then the
+    ``PANDEMO_*_URL`` environment variable, then the explicit ``--hexstrike``/``--grc``/
+    ``--ollama`` flag. Every value is validated by the same backend-service policy.
+    """
     value = os.environ.get(env_name, "").strip()
     if not value:
         return default
-    if not (value.startswith("http://") or value.startswith("https://")):
-        raise SystemExit(f"{env_name} must be an http:// or https:// URL, got {value!r}")
-    return value
+    return _backend_url(value, _SERVICE_NAMES.get(env_name, "backend"), env_name)
+
+
+def _url_flag(service: str, flag: str):
+    """argparse ``type=`` for a backend URL flag."""
+    def _check(value: str) -> str:
+        return _backend_url(value.strip(), service, flag)
+    return _check
+
 
 # Built-in lab allowlist, used when no allowlist file is present (e.g. after a
 # plain `pip install`), so `pandemo` works with zero extra files.
@@ -360,10 +385,13 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
-    p_run.add_argument("--ollama", default=_endpoint(OLLAMA_ENV, DEFAULT_OLLAMA))
-    p_run.add_argument("--hexstrike", default=_endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE))
+    p_run.add_argument("--ollama", default=_endpoint(OLLAMA_ENV, DEFAULT_OLLAMA),
+                       type=_url_flag("Ollama", "--ollama"))
+    p_run.add_argument("--hexstrike", default=_endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE),
+                       type=_url_flag("HexStrike", "--hexstrike"))
     p_run.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
-    p_run.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL))
+    p_run.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                       type=_url_flag("GRC", "--grc"))
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
