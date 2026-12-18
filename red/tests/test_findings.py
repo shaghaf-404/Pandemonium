@@ -55,7 +55,10 @@ def test_sarif_shape():
     sarif = f.to_sarif()
     assert sarif["version"] == "2.1.0"
     result = sarif["runs"][0]["results"][0]
-    assert result["level"] == "error"
+    # A bare "verified" string with no verification record proves nothing (TASK 011): it
+    # is reported as a note with confirmation "none", never as an error.
+    assert result["level"] == "note"
+    assert result["properties"]["confirmation"] == "none"
     assert result["properties"]["exercise_run_id"] == "run-002"
     assert result["properties"]["verified_poc"]
 

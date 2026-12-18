@@ -124,13 +124,16 @@ def test_campaign_stops_at_recon_when_nothing_live(tmp_path):
 
 # --- multi-round chess campaign -----------------------------------------
 
-def test_chess_converges_after_compromising_everything(tmp_path):
+def test_chess_converges_after_resolving_everything(tmp_path):
     res = Campaign(_gateway(tmp_path), ChainExecutor()).run_chess(rounds=5)
     assert isinstance(res, CampaignResult)
-    # Round 1 compromises both in-scope assets; round 2 has nothing left,
+    # Round 1 resolves both in-scope assets; round 2 has nothing left,
     # so the campaign stops early instead of playing all 5 rounds.
     assert len(res.rounds) == 1
-    assert sorted(res.compromised) == ["AI-01", "WEB-01"]
+    # The chain's evidence is a nuclei template match: a vulnerability was *detected*, but
+    # nothing was exploited, so no asset counts as compromised (TASK 011).
+    assert res.compromised == []
+    assert sorted(res.detected) == ["AI-01", "WEB-01"]
     assert res.published == 2
 
 
