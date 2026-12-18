@@ -432,6 +432,8 @@ def test_invalid_flags_are_rejected_before_anything_runs(monkeypatch, tripwire, 
 
 def test_compose_and_env_example_urls_pass_the_backend_policy():
     """TASK 008 deployment: host.docker.internal defaults must stay valid backends."""
+    if not ((ROOT / "compose.yaml").exists() and (ROOT / ".env.example").exists()):
+        pytest.skip("deployment files are not part of this checkout (e.g. the Docker test image)")
     urls = []
     for name in ("compose.yaml", ".env.example"):
         text = (ROOT / name).read_text(encoding="utf-8")
