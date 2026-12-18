@@ -24,6 +24,7 @@ _SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"]
 _CONFIRMATION_TEXT = {
     "exploit": "exploit-confirmed (a claim-specific oracle reproduced the weakness)",
     "exposure": "exposure-confirmed (service re-scanned and reachable; not exploited)",
+    "configuration": "configuration-confirmed (response headers show a weak configuration; not exploited)",
     "scanner": "scanner-detected (a scanner template matched; not exploited)",
 }
 
@@ -84,7 +85,7 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
     lines.append("")
     lines.append(f"- Targets attacked: **{len(findings)}**")
     lines.append(f"- Verified findings: **{len(verified)}**")
-    for level in ("exploit", "exposure", "scanner"):
+    for level in ("exploit", "configuration", "exposure", "scanner"):
         count = sum(1 for f in verified if f.confirmation == level)
         if count:
             lines.append(f"  - {_CONFIRMATION_TEXT[level].split(' (')[0]}: **{count}**")

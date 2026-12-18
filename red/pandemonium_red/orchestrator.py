@@ -20,6 +20,7 @@ from .findings import ChainStep, Finding
 from .gateway import AssetProfile, Gateway, GatewayError
 from .ledger import RunLedger
 from .planner import AttackAction, Planner, RulePlanner
+from .trust import DETECTED_LEVELS
 from .verify import VerifierRegistry, default_registry, recon_confirms, web_vuln_hits
 
 _MAX_EVIDENCE = 600  # keep chain-step evidence readable
@@ -44,7 +45,7 @@ class RoundResult:
     @property
     def detected_only(self) -> int:
         """Verified findings that were detected (scanner match / reachable service), not exploited."""
-        return sum(1 for f in self.findings if f.confirmation in ("scanner", "exposure"))
+        return sum(1 for f in self.findings if f.confirmation in DETECTED_LEVELS)
 
     @property
     def summary(self) -> str:
@@ -63,7 +64,7 @@ class CampaignResult:
     exercise_run_id: str
     rounds: list[RoundResult] = field(default_factory=list)
     compromised: list[str] = field(default_factory=list)   # exploit-confirmed only
-    detected: list[str] = field(default_factory=list)      # scanner / exposure only, not exploited
+    detected: list[str] = field(default_factory=list)      # scanner / exposure / configuration only
 
     @property
     def findings(self) -> list[Finding]:
@@ -205,7 +206,7 @@ class Campaign:
         """
         out = CampaignResult(exercise_run_id=self.gateway.exercise_run_id)
         compromised: set[str] = set()   # exploit-confirmed
-        detected: set[str] = set()      # scanner / exposure confirmed: detected, not exploited
+        detected: set[str] = set()      # scanner / exposure / configuration: detected, not exploited
         for n in range(1, rounds + 1):
             round_result = self.run_campaign(skip=compromised | detected, round_no=n)
             if round_result.targets == 0:
@@ -215,7 +216,7 @@ class Campaign:
             # exploit-level confirmation marks an asset compromised.
             new_exploited = {f.target_asset for f in round_result.findings if f.confirmation == "exploit"}
             new_detected = {f.target_asset for f in round_result.findings
-                            if f.confirmation in ("scanner", "exposure")} - compromised
+                            if f.confirmation in DETECTED_LEVELS} - compromised
             if not new_exploited and not new_detected:
                 break  # no further progress this round: campaign has converged
             compromised |= new_exploited
@@ -270,7 +271,8 @@ class Campaign:
             if level == "exploit":   # a scanner verifier words its own title ("not exploited")
                 finding.title = f"Exploitable web vulnerability on {asset.asset_id}"
             outcome = {"scanner": "scanner-confirmed", "exploit": "exploit-confirmed",
-                       "exposure": "exposure-confirmed"}.get(level, finding.verification_state)
+                       "exposure": "exposure-confirmed",
+                       "configuration": "configuration-confirmed"}.get(level, finding.verification_state)
             self._log(round_no, "verify", target, "confirm web vulnerability", outcome)
         return finding
 

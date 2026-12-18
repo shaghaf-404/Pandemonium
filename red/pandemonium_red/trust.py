@@ -146,8 +146,14 @@ def make_record(*, claim: str, oracle: str, source: str, asset: str, target: str
 
 # Claims that show a service is reachable, not that a weakness was exploited.
 EXPOSURE_CLAIMS = frozenset({"open_service"})
+# Claims whose "header" oracle only inspects response headers / configuration (a permissive
+# CORS policy, missing frame protection). That shows a weak configuration, not that a
+# cross-origin read or a clickjacking attack was demonstrated, so it is never ``exploit``.
+CONFIGURATION_CLAIMS = frozenset({"cors", "clickjacking"})
 STRENGTHS = ("oracle", "scanner")
-CONFIRMATION_LEVELS = ("none", "scanner", "exposure", "exploit")
+CONFIRMATION_LEVELS = ("none", "scanner", "exposure", "configuration", "exploit")
+#: Verified, but detected only: no level in here means anything was exploited.
+DETECTED_LEVELS = ("scanner", "exposure", "configuration")
 
 
 def record_problems(finding: Finding) -> list[str]:
@@ -189,12 +195,12 @@ def record_problems(finding: Finding) -> list[str]:
 
 
 def confirmation_level(finding: Finding) -> str:
-    """``none`` | ``scanner`` | ``exposure`` | ``exploit`` for a finding, from its record.
+    """``none`` | ``scanner`` | ``exposure`` | ``configuration`` | ``exploit`` for a finding, from its record.
 
     Anything that is not ``verified`` (or is flagged inconclusive), or whose record does
     not hold up, is ``none``. Otherwise the level follows the record's claim: a scanner
-    claim is ``scanner``, an exposure claim is ``exposure``, every other claim was
-    reproduced by its own oracle and is ``exploit``. A scanner match is never ``exploit``.
+    claim is ``scanner``, an exposure claim is ``exposure``, a header/configuration claim is
+    ``configuration``, every other claim was reproduced by its own oracle and is ``exploit``. A scanner match is never ``exploit``.
     """
     if not isinstance(finding, Finding) or not finding.is_verified or record_problems(finding):
         return "none"
@@ -203,6 +209,8 @@ def confirmation_level(finding: Finding) -> str:
         return "scanner"
     if claim in EXPOSURE_CLAIMS:
         return "exposure"
+    if claim in CONFIGURATION_CLAIMS:
+        return "configuration"
     return "exploit"
 
 

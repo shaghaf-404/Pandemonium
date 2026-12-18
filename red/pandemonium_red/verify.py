@@ -104,7 +104,7 @@ class VerifierRegistry:
 
     This is the only place a finding becomes ``verified``. The resulting
     ``Finding.confirmation`` records how far: ``scanner`` for a scanner template match
-    (detected, not exploited), ``exposure`` for a re-scanned open service, ``exploit``
+    (detected, not exploited), ``exposure`` for a re-scanned open service, ``configuration`` for a header-only check, ``exploit``
     only for a claim whose own oracle reproduced the weakness. Registering a verifier
     trusts its name (``verifier:<name>``) as an evidence source.
     """

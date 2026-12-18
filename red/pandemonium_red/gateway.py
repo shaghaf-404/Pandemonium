@@ -138,7 +138,7 @@ class Gateway:
         ``verified`` only after those checks pass. The checks include the finding's
         verification state (an inconclusive finding is refused whatever its status says)
         and its record's strength; the payload carries ``verification_state`` and
-        ``confirmation`` (``scanner`` | ``exposure`` | ``exploit``) so a scanner match is
+        ``confirmation`` (``scanner`` | ``exposure`` | ``configuration`` | ``exploit``) so a scanner match is
         never presented as an exploited weakness.
         """
         # M04-03 anti-hallucination gate: never publish what isn't verified.

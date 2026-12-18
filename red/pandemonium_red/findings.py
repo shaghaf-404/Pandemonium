@@ -119,9 +119,10 @@ class Finding:
     def to_sarif(self) -> dict:
         """Wrap this finding as a minimal SARIF 2.1.0 log (one result)."""
         # Only an exploit-level confirmation is an "error"; a scanner match or a confirmed
-        # exposure is a "warning" (detected, not exploited); anything unverified is a "note".
+        # exposure or configuration weakness is a "warning" (detected, not exploited); anything unverified is a "note".
         confirmation = self.confirmation
-        level = {"exploit": "error", "exposure": "warning", "scanner": "warning"}.get(confirmation, "note")
+        level = {"exploit": "error", "exposure": "warning", "configuration": "warning",
+                 "scanner": "warning"}.get(confirmation, "note")
         return {
             "version": "2.1.0",
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -177,11 +178,12 @@ class Finding:
 
     @property
     def confirmation(self) -> str:
-        """How strongly the finding is confirmed: ``none`` | ``scanner`` | ``exposure`` | ``exploit``.
+        """How strongly the finding is confirmed: ``none`` | ``scanner`` | ``exposure`` | ``configuration`` | ``exploit``.
 
         ``scanner``: a scanner template matched; nothing was exploited. ``exposure``: a
         re-scan independently showed the service is reachable; nothing was exploited.
-        ``exploit``: a claim-specific oracle reproduced the weakness. ``none``: not verified,
+        ``configuration``: response headers show a weak configuration (CORS, framing); the attack
+        was not demonstrated. ``exploit``: a claim-specific oracle reproduced the weakness. ``none``: not verified,
         or the verification record does not hold up. Derived from the record, never stored.
         """
         from .trust import confirmation_level  # local import: trust imports this module
