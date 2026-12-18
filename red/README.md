@@ -214,7 +214,7 @@ $ pandemo demo
   mode   standalone (run run-0001)
   style  chained kill-chain (M03)
 
-  round: 4 target(s), 8 attempt(s) -> 4 verified, 0 rejected, 4 published to GRC
+  round: 4 target(s), 8 attempt(s) -> 3 verified (0 exploit-confirmed, 3 detected only), 1 rejected, 3 published to GRC
   report  out/report-run-0001.md
   sarif   out/findings-run-0001.sarif
 ```
@@ -227,8 +227,9 @@ $ pandemo chess --demo
   hands  mock (demo data, nothing sent)
   style  chess campaign — up to 3 rounds
 
-  round 1  4 verified, 4 published
-  campaign: 1 round(s), 4 asset(s) compromised, 4 finding(s) published to GRC
+  round 1  3 verified, 3 published
+  round 2  0 verified, 0 published
+  campaign: 2 round(s), 0 asset(s) compromised, 3 detected only, 3 finding(s) published to GRC
   report  out/report-run-0001.md
   sarif   out/findings-run-0001.sarif
   ledger  out/ledger-run-0001.jsonl  (16 events)
@@ -272,8 +273,9 @@ Each run writes three deliverables to `out/`.
 attack chain with evidence:
 
 ```markdown
-### 1. Exploitable web vulnerability on DC-01  ·  HIGH
-- Asset: DC-01 · Technique: T1190 · Status: verified
+### 1. Scanner-detected web vulnerability on APP-01 (not exploited)  ·  HIGH
+- Asset: APP-01 · Technique: T1190 · Status: verified
+- Confirmation: scanner-detected (a scanner template matched; not exploited)
 
 | Step | Technique | Action                 | Evidence                             |
 | 1    | T1046     | Service discovery      | 22/tcp open ssh                      |
@@ -286,7 +288,7 @@ attack chain with evidence:
 ```json
 {"exercise_run_id":"run-0001","round":1,"stage":"recon",   "target":"10.10.30.10","outcome":"open"}
 {"exercise_run_id":"run-0001","round":1,"stage":"web_scan","target":"10.10.30.10","outcome":"vuln"}
-{"exercise_run_id":"run-0001","round":1,"stage":"verify",  "target":"10.10.30.10","outcome":"confirmed"}
+{"exercise_run_id":"run-0001","round":1,"stage":"verify",  "target":"10.10.30.10","outcome":"scanner-confirmed"}
 {"exercise_run_id":"run-0001","round":1,"stage":"publish", "target":"DC-01",      "outcome":"published"}
 ```
 
@@ -308,7 +310,7 @@ The engagement is a closed loop, and each role is a separate, swappable layer:
 pick target (by criticality)
    └─ recon (T1046) --service?--> web scan (T1190) --vuln?--> verify --> publish to GRC
                                                                  (every move logged, run-id correlated)
-round after round: skip what's compromised, stop when converged
+round after round: skip what's resolved (compromised or detected), stop when converged
 ```
 
 Two guarantees hold on every step: the **allowlist** refuses anything outside
@@ -438,6 +440,41 @@ address, and the first lookup is not cryptographically authenticated. Plain `htt
 remote host is cleartext. Name resolution itself (`getaddrinfo`) cannot be interrupted,
 so it is not covered by the total timeout. The network (firewall, Docker network) is
 the final backstop.
+
+## Verification semantics
+
+A finding's state is explicit, and what it was confirmed *by* is explicit too.
+
+**State** (`Finding.verification_state`; `exploit_status` keeps the GRC contract values):
+
+| `verification_state` | `exploit_status` | Meaning |
+|---|---|---|
+| `verified` | `verified` | A valid verification record backs it (see below). Only this reaches GRC. |
+| `unverified` | `unverified` | Tested or proposed, not proven. |
+| `inconclusive` | `unverified` | The engine could not complete the test. Keeps the engine's reason in `status_note` ("inconclusive: ...") and what it observed in `unverified_evidence`. Never verified, never published, never counted as verified in reports. |
+| `rejected` | `rejected` | The check ran and did not confirm the hypothesis. |
+
+**Confirmation** (`Finding.confirmation`, derived from the verification record, never stored):
+
+| `confirmation` | Set when | What it does **not** mean |
+|---|---|---|
+| `scanner` | a scanner template matched (nuclei, claim `known_vulnerability`, `strength: scanner`) | not exploited |
+| `exposure` | a re-scan independently showed the service reachable (`open_service`) | not exploited |
+| `exploit` | a claim-specific oracle (DOM, OOB, DB, diff, header) reproduced the weakness | |
+| `none` | not verified, or the record does not hold up | |
+
+The Gateway re-derives this from the record in `trust.require_publishable`: a finding flagged
+inconclusive is refused even if its status says `verified`; an unknown strength, a scanner
+claim recorded as an oracle result (or the reverse), or a record that no longer matches its
+proof is refused. The payload carries `verification_state` and `confirmation`; SARIF carries them
+in `properties` with level `error` for `exploit`, `warning` for `scanner`/`exposure` and `note`
+otherwise; the Markdown report labels each finding and lists not-verified ones in a
+"Not verified" section. In a campaign an asset counts as **compromised** only on an `exploit`
+confirmation; scanner or exposure confirmations are reported as **detected only**.
+
+Limit: GRC does not read `confirmation`. It accepts any `verified` finding, so a scanner-only
+finding is scored by GRC like any other verified one. The distinction is carried in Red's
+payload, report and SARIF, and in the finding's title ("... (not exploited)").
 
 ## Docker
 
