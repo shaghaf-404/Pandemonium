@@ -65,6 +65,36 @@ class OpenApiTest(unittest.TestCase):
         self.assertEqual(committed, openapi.build(), "run: python grc/openapi.py > grc/docs/openapi.yaml")
 
 
+class DashboardContractTest(unittest.TestCase):
+    """The dashboard offers the 21 functions and calls only documented endpoints."""
+
+    PAGES = ("overview", "assets", "register", "assessment", "threats", "frameworks", "upload", "mapping",
+             "gaps", "conflicts", "optimizer", "approvals", "bia", "recovery", "sla", "timeline", "breach",
+             "aar", "ai", "finops", "audit")
+
+    def setUp(self):
+        self.page = (GRC / "dashboard.html").read_text(encoding="utf-8")
+
+    def test_all_21_sections_are_defined(self):
+        block = self.page[self.page.index("const PAGES = {"):self.page.index("let clockData")]
+        defined = re.findall(r"^  ([a-z]+): \{ title:", block, flags=re.M)
+        self.assertEqual(tuple(defined), self.PAGES)
+
+    def test_every_endpoint_the_dashboard_calls_is_in_the_spec(self):
+        documented = set(openapi.build()["paths"])
+        called = {m.split("?")[0].split("$")[0] for m in re.findall(r'"(/api/v1/[a-z0-9/_-]+)', self.page)}
+        called |= {m for m in re.findall(r"`(/api/v1/[a-z0-9/_-]+)", self.page)}
+        self.assertTrue(called)
+        self.assertEqual(sorted(called - documented), [])
+
+    def test_no_hardcoded_figures_in_kpis(self):
+        # KPI tiles are built from API responses, never from literal numbers.
+        tiles = re.findall(r"tiles\(\[(.*?)\]\)", self.page, flags=re.S)
+        self.assertTrue(tiles)
+        for block in tiles:
+            self.assertIsNone(re.search(r"\[\s*\d+(\.\d+)?\s*,", block), block[:80])
+
+
 class ServedSpecTest(GrcFixture):
     def test_spec_is_served(self):
         status, spec = self.call("/api/v1/openapi.json")

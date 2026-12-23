@@ -24,7 +24,7 @@ from auth import Directory
 import recovery
 from recovery import RecoveryValidationError, validate_objectives, validate_plan
 from compliance import assess_compliance, extract_document, objects, text_field
-from governance import after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
+from governance import IMPACTS, after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
 from optimizer import select_treatments
 from policies import assess_ai_systems, generate_policy
 from resilience import NOTIFICATION_PRESETS, add_working_days, continuity_review, dependency_review, utc_timestamp
@@ -325,6 +325,10 @@ class Handler(BaseHTTPRequestHandler):
                     "criticality_tier": self.assets[asset_id]["criticality_tier"],
                     "finding_id": finding["finding_id"], "likelihood_basis": finding["likelihood_basis"],
                     "inherent_score": finding["inherent_score"], "residual_score": finding["residual_score"],
+                    "impact": IMPACTS[self.assets[asset_id]["criticality_tier"]],
+                    "likelihood_inherent": finding["likelihood"]["inherent"],
+                    "likelihood_residual": finding["likelihood"]["residual"],
+                    "risk_reduction": finding["risk_reduction"],
                     "level": finding["residual"]["level"], "status": status,
                     "compliance_drift": [c["control_id"] for c in finding["compliance_drift"]["controls"]],
                     "notification_review": bool(finding["compliance_drift"]["notification_review"]),

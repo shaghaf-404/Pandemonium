@@ -7,482 +7,537 @@
 <style>
 .viz-root {
   color-scheme: light;
-  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
-  --grid: #e7e7e7; --series-1: #257de0; --series-2: #f47230;
+  --page: #f6f7f9; --surface-1: #ffffff; --surface-2: #f1f3f6; --text-primary: #191919; --text-secondary: #5f6368;
+  --grid: #e3e5e8; --series-1: #257de0; --series-2: #f47230; --accent: #1b64be;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --seq-100: #cce3fd; --seq-200: #9dc8f7; --seq-300: #6aabf1; --seq-400: #338ced; --seq-500: #2370cd; --seq-600: #1757ac; --seq-700: #0e3d7e;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
-    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
-    --grid: #303030; --series-1: #338ced; --series-2: #e76624;
+    --page: #0b0b0b; --surface-1: #171819; --surface-2: #1f2022; --text-primary: #efefef; --text-secondary: #a0a4a8;
+    --grid: #303236; --series-1: #338ced; --series-2: #e76624; --accent: #6aabf1; --good: #2ebd4a;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; padding: 20px 24px 40px; }
-h1 { font-size: 20px; margin: 0 0 2px; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; display: grid; grid-template-columns: 236px 1fr; }
+nav { background: var(--surface-1); border-right: 1px solid var(--grid); padding: 14px 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+nav .brand { font-weight: 700; font-size: 16px; padding: 4px 8px 12px; }
+nav .group { color: var(--text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 12px 8px 4px; }
+nav a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text-primary); text-decoration: none; font-size: 13px; }
+nav a[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
+main { padding: 18px 24px 48px; min-width: 0; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 14px 0 6px; }
 .sub { color: var(--text-secondary); font-size: 12px; }
-.filters { display: flex; gap: 12px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 select, input, textarea, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; }
 button { cursor: pointer; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
-.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 16px; overflow-x: auto; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.tile { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 12px 14px; }
-.tile .v { font-size: 26px; font-weight: 650; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+textarea { width: 100%; min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 14px; overflow-x: auto; }
+.wide { grid-column: 1 / -1; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; }
+.tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tile .l { color: var(--text-secondary); font-size: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
 td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
 .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
-.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
-.chart { position: relative; }
-.tooltip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; min-width: 150px; }
-.tooltip b { font-size: 14px; }
-.muted { color: var(--text-secondary); }
-textarea { width: 100%; min-height: 110px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.stale { opacity: .55; transition: opacity .2s; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin: 14px 0 0; flex-wrap: wrap; }
-.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--text-secondary); }
-.tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--text-primary); font-weight: 600; }
-[data-role-panel] { display: none; }
-[data-role-panel].active { display: block; }
-.clock { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 16px; }
-.trace li { margin: 2px 0; }
+.muted { color: var(--text-secondary); }
+.state { padding: 12px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); font-size: 13px; }
+.state.error { color: var(--critical); }
+.state.ok { color: var(--good); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin: 4px 0; }
+.legend i { display: inline-block; width: 14px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.chart { position: relative; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.14); display: none; min-width: 140px; z-index: 5; }
+details { border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
+summary { cursor: pointer; }
+.clock { font-variant-numeric: tabular-nums; font-weight: 650; }
+.pill { font-size: 12px; border: 1px solid var(--grid); border-radius: 999px; padding: 3px 9px; }
+.bar { height: 10px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 4px; background: var(--series-1); }
+@media (max-width: 860px) { .viz-root { grid-template-columns: 1fr; } nav { position: static; height: auto; } }
 </style>
 </head>
 <body>
 <div class="viz-root">
-  <h1>Pandemonium GRC</h1>
-  <div class="sub" id="engine">Governance view of the live exercise. Refreshes every 3 seconds.</div>
-
-  <div class="tabs" role="tablist">
-    <button role="tab" data-role="ciso">CISO / Risk owner</button>
-    <button role="tab" data-role="compliance">Compliance officer</button>
-    <button role="tab" data-role="analyst">Risk analyst</button>
-    <button role="tab" data-role="admin">Admin &amp; AI governance</button>
-  </div>
-  <div class="filters">
-    <label>Asset <select id="asset"></select></label>
-    <label>Run <select id="run"><option value="">All runs</option></select></label>
-    <label>Risk method
-      <select id="method">
-        <option value="product">Likelihood × impact</option>
-        <option value="qualitative">Qualitative (NIST 800-30)</option>
-        <option value="iso27005">ISO 27005</option>
-        <option value="octave_allegro">OCTAVE Allegro</option>
-        <option value="cramm">CRAMM</option>
-        <option value="mehari">MEHARI</option>
-        <option value="ebios">EBIOS RM</option>
-      </select>
-    </label>
-  </div>
-
-  <section data-role-panel="ciso">
-    <div class="tiles" id="tiles"></div>
-    <div class="grid">
-      <div class="card">
-        <h2>Breach notification clocks</h2>
-        <div class="sub">Started when a verified finding on a personal-data asset has a matching Blue detection. Awareness time is provisional until the DPO confirms it.</div>
-        <table><thead><tr><th>Clock</th><th>Authority</th><th>Deadline (UTC)</th><th>Time left</th><th>Status</th></tr></thead><tbody id="clocks"></tbody></table>
+  <nav aria-label="GRC sections" id="nav"></nav>
+  <main>
+    <header>
+      <div><h1 id="title">Executive overview</h1><div class="sub" id="engine">Connecting…</div></div>
+      <div class="row">
+        <span class="pill" id="health">health: …</span>
+        <span class="pill" id="who">not signed in</span>
+        <input id="token" type="password" placeholder="Bearer token" autocomplete="off" style="width:160px">
+        <button id="signin">Sign in</button>
+        <button id="signout">Sign out</button>
       </div>
-      <div class="card">
-        <h2>Waiting for CISO approval</h2>
-        <table><thead><tr><th>Treatment</th><th>Run</th><th>Decision</th><th>Action</th><th>State</th></tr></thead><tbody id="pending"></tbody></table>
-      </div>
-      <div class="card" style="grid-column: 1 / -1">
-        <h2>Risk register</h2>
-        <table><thead><tr><th>Risk</th><th>Asset</th><th>Owner</th><th>Inherent</th><th>Residual</th><th>Status</th><th>Basis</th></tr></thead><tbody id="register"></tbody></table>
-      </div>
+    </header>
+    <div class="row" id="roles" style="margin-bottom:10px" aria-label="Role workspaces">
+      <span class="sub">Workspace</span>
+      <button data-role-panel="all" aria-pressed="true">All 21 functions</button>
+      <button data-role-panel="ciso" aria-pressed="false">CISO</button>
+      <button data-role-panel="compliance" aria-pressed="false">Compliance officer</button>
+      <button data-role-panel="analyst" aria-pressed="false">Risk analyst</button>
+      <button data-role-panel="admin" aria-pressed="false">Administrator / auditor</button>
     </div>
-  </section>
-
-  <section data-role-panel="compliance">
-    <div class="grid">
-      <div class="card">
-        <h2>Map a new regulatory document</h2>
-        <div class="sub">Paste clause text (blank lines separate clauses). Synthetic text only.</div>
-        <input id="docsource" placeholder="Document title" style="width:100%;margin:8px 0">
-        <textarea id="doctext" placeholder="Article 1. ..."></textarea>
-        <div style="margin-top:8px"><button id="mapbtn">Map against pre-loaded frameworks</button> <span id="mapstatus" class="muted"></span></div>
-        <div id="mapresult"></div>
-      </div>
-      <div class="card">
-        <h2>Coverage of the organization's controls</h2>
-        <div id="coverage" class="muted">Loading…</div>
-      </div>
-      <div class="card" style="grid-column: 1 / -1">
-        <h2>Mapped documents</h2>
-        <table><thead><tr><th>Report</th><th>Source</th><th>Clauses</th><th>Mapped</th><th>Partial</th><th>Gaps</th><th>Conflicts</th><th>Tensions</th></tr></thead><tbody id="reports"></tbody></table>
-      </div>
+    <div class="row" id="filters" style="margin-bottom:12px">
+      <label>Asset <select id="asset"></select></label>
+      <label>Run <select id="run"></select></label>
+      <label>Method <select id="method">
+        <option value="product">Likelihood × impact</option><option value="qualitative">NIST SP 800-30 (qualitative)</option>
+        <option value="iso27005">ISO 27005</option><option value="octave_allegro">OCTAVE Allegro</option>
+        <option value="cramm">CRAMM</option><option value="mehari">MEHARI</option><option value="ebios">EBIOS RM</option>
+      </select></label>
+      <button id="refresh">Refresh</button>
     </div>
-  </section>
-
-  <section data-role-panel="analyst">
-    <div class="grid">
-      <div class="card">
-        <h2>Risk score per recorded event</h2>
-        <div class="sub" id="history-sub">Likelihood × impact, 1–25. Each point is a finding, incident or treatment GRC received.</div>
-        <div class="legend"><span><i style="background:repeating-linear-gradient(90deg,var(--series-1) 0 6px,transparent 6px 9px)"></i>Inherent (dashed)</span><span><i style="background:var(--series-2)"></i>Residual</span></div>
-        <div class="chart" id="chart"><div class="tooltip" id="tip"></div></div>
-      </div>
-      <div class="card">
-        <h2>Selected asset: risk detail</h2>
-        <div id="detail" class="muted">Select an asset and run.</div>
-      </div>
-      <div class="card" style="grid-column: 1 / -1">
-        <h2>End-to-end trace</h2>
-        <div class="sub">Requirement → organizational control → policy → Red and Blue evidence → risk register → after-action review.</div>
-        <div id="trace" class="muted">No risks for this selection.</div>
-      </div>
-      <div class="card">
-        <h2>Treatments</h2>
-        <table><thead><tr><th>Treatment</th><th>Decision</th><th>Action</th><th>State</th><th>By</th></tr></thead><tbody id="treatments"></tbody></table>
-      </div>
-      <div class="card">
-        <h2>Event history (table view)</h2>
-        <table><thead><tr><th>Time (UTC)</th><th>Asset</th><th>Run</th><th>Event</th><th>Inherent</th><th>Residual</th></tr></thead><tbody id="historytable"></tbody></table>
-      </div>
-    </div>
-  </section>
-
-  <section data-role-panel="admin">
-    <div class="grid">
-      <div class="card" style="grid-column: 1 / -1">
-        <h2>Asset register</h2>
-        <table><thead><tr><th>Asset</th><th>Hostname</th><th>Type</th><th>Tier</th><th>Level</th><th>Standards</th><th>Version</th></tr></thead><tbody id="assets"></tbody></table>
-      </div>
-      <div class="card">
-        <h2>AI system register (ISO/IEC 42001)</h2>
-        <table><thead><tr><th>System</th><th>Autonomy</th><th>Model risk</th><th>Deployable</th><th>Top issue</th></tr></thead><tbody id="aisystems"></tbody></table>
-      </div>
-      <div class="card">
-        <h2>Audit log</h2>
-        <div class="sub" id="auditstate"></div>
-        <table><thead><tr><th>#</th><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody id="audit"></tbody></table>
-      </div>
-    </div>
-  </section>
+    <div id="page"><div class="state">Loading…</div></div>
+  </main>
 </div>
+<div class="tooltip" id="tip"></div>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const api = async (path, body) => {
-  const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || response.status);
+let token = "";
+try { token = sessionStorage.getItem("grc-token") || ""; } catch (e) { token = ""; }
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const response = await fetch(path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
+  let data = null;
+  try { data = await response.json(); } catch (e) { data = { error: "Non-JSON response" }; }
+  if (!response.ok) {
+    const err = new Error(data && data.error ? data.error : "HTTP " + response.status);
+    err.status = response.status; err.body = data; throw err;
+  }
   return data;
-};
+}
 function el(tag, text, attrs) {
-  const node = document.createElement(tag);
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  if (attrs) for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  return node;
+  const n = document.createElement(tag);
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) { if (k === "on") for (const [e, f] of Object.entries(v)) n.addEventListener(e, f); else n.setAttribute(k, v); }
+  return n;
 }
-function row(cells) {
-  const tr = document.createElement("tr");
-  for (const cell of cells) {
-    const td = document.createElement("td");
-    if (cell instanceof Node) td.appendChild(cell); else td.textContent = cell ?? "";
-    tr.appendChild(td);
-  }
-  return tr;
+function kids(parent, ...children) { for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) parent.appendChild(c instanceof Node ? c : document.createTextNode(String(c))); return parent; }
+function card(title, sub, ...content) { const c = el("div", null, { class: "card" }); kids(c, el("h2", title)); if (sub) c.appendChild(el("div", sub, { class: "sub", style: "margin:-6px 0 8px" })); kids(c, ...content); return c; }
+function wideCard(...a) { const c = card(...a); c.classList.add("wide"); return c; }
+function stateBox(text, kind) { return el("div", text, { class: "state" + (kind ? " " + kind : "") }); }
+function table(headers, rows, empty) {
+  if (!rows.length) return stateBox(empty || "Nothing to show yet.");
+  const t = el("table"); const h = el("tr"); headers.forEach((x) => h.appendChild(el("th", x))); t.appendChild(h);
+  for (const r of rows) { const tr = el("tr"); for (const c of r) { const td = el("td"); if (c instanceof Node) td.appendChild(c); else td.textContent = c === null || c === undefined ? "–" : String(c); tr.appendChild(td); } t.appendChild(tr); }
+  return t;
 }
-const STATUS = {
-  open: ["critical", "Open"], contained: ["serious", "Contained, not fixed"], treated: ["good", "Treated"],
-  accepted: ["warning", "Accepted"], transferred: ["warning", "Transferred"], avoided: ["good", "Avoided"],
-  proposed: ["warning", "Awaiting approval"], PENDING_CISO_APPROVAL: ["warning", "Pending CISO approval"], approved: ["serious", "Approved"], applied: ["good", "Applied"],
-  failed: ["critical", "Failed"], rolled_back: ["serious", "Rolled back"],
-};
-function badge(status) {
-  const [tone, label] = STATUS[status] || ["serious", status];
-  const span = el("span", null, { class: "badge" });
-  span.appendChild(el("span", null, { class: "dot", style: `background:var(--${tone})` }));
-  span.appendChild(document.createTextNode(label));
-  return span;
+const TONE = { open: "critical", contained: "serious", treated: "good", accepted: "warning", transferred: "warning", avoided: "good",
+  PROPOSED: "warning", PENDING_CISO_APPROVAL: "warning", APPROVED: "serious", APPLIED: "good", FAILED: "critical", ROLLED_BACK: "serious", REJECTED: "critical",
+  valid: "good", invalid: "critical", invalid_after_asset_change: "critical", running: "warning", overdue: "critical", notified: "good", not_reportable: "good",
+  approved_for_sending: "serious", genuine_conflict: "critical", different_scope: "serious", regulatory_tension: "serious", partial_overlap: "warning",
+  different_applicability: "warning", missing_evidence: "warning", pending_human_review: "warning", confirmed: "good", rejected: "critical",
+  rule_based: "serious", ai_inferred: "warning", deterministic_graph_analysis: "good", ok: "good", degraded: "warning", down: "critical",
+  not_configured: "serious", configured_untested: "warning", warning: "warning", critical: "critical", good: "good", serious: "serious" };
+function badge(status, label) { const b = el("span", null, { class: "badge" }); b.appendChild(el("span", null, { class: "dot", style: `background:var(--${TONE[status] || "serious"})` })); b.appendChild(document.createTextNode(label || String(status).replaceAll("_", " "))); return b; }
+function tiles(items) { const box = el("div", null, { class: "tiles" }); for (const [v, l] of items) { const t = el("div", null, { class: "tile" }); kids(t, el("div", v, { class: "v" }), el("div", l, { class: "l" })); box.appendChild(t); } return box; }
+function download(name, text, type) { const a = el("a", null, { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.appendChild(a); a.click(); a.remove(); }
+function csv(rows) { return rows.map((r) => r.map((c) => { const s = c === null || c === undefined ? "" : typeof c === "object" ? JSON.stringify(c) : String(c); return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s; }).join(",")).join("\n"); }
+function exportButtons(name, headers, rows, raw) {
+  return kids(el("div", null, { class: "row", style: "margin-top:8px" }),
+    el("button", "Export CSV", { on: { click: () => download(name + ".csv", "\ufeff" + csv([headers, ...rows]), "text/csv;charset=utf-8") } }),
+    el("button", "Export JSON", { on: { click: () => download(name + ".json", JSON.stringify(raw, null, 2), "application/json") } }));
 }
-function fill(tbody, rows, empty) {
-  tbody.replaceChildren(...(rows.length ? rows : [row([empty])]));
-}
-const state = { asset: "", run: "", method: "product", assets: [], role: "ciso" };
+function ts(v) { return v ? String(v).replace("T", " ").slice(0, 19) : "–"; }
+function errorBox(e) { if (e.status === 403 || e.status === 401) return stateBox("Not authorized: " + e.message + ". Sign in with a token that has the needed role.", "error"); return stateBox("Error: " + e.message, "error"); }
+const tip = $("tip");
+function showTip(evt, lines) { tip.replaceChildren(...lines.map((l) => el("div", l))); tip.style.display = "block"; tip.style.left = Math.min(evt.pageX + 12, window.innerWidth - 220) + "px"; tip.style.top = evt.pageY + 12 + "px"; }
+function hideTip() { tip.style.display = "none"; }
+const NS = "http://www.w3.org/2000/svg";
+function svg(w, h, label) { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.setAttribute("width", "100%"); s.setAttribute("style", `max-width:${w}px`); s.setAttribute("role", "img"); s.setAttribute("aria-label", label); return s; }
+function mk(parent, tag, attrs, text) { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; parent.appendChild(n); return n; }
 
-async function loadAssets() {
-  const assets = await api("/api/v1/assets/profile");
-  state.assets = assets;
-  const select = $("asset");
-  if (!select.options.length) {
-    for (const a of assets) select.appendChild(el("option", `${a.asset_id} (${a.criticality_tier})`, { value: a.asset_id }));
-    state.asset = assets[0]?.asset_id || "";
-  }
-}
-
-function drawChart(points) {
-  const box = $("chart");
-  box.querySelector("svg")?.remove();
-  const W = Math.max(360, box.clientWidth || 480), H = 230, m = { l: 34, r: 92, t: 12, b: 28 };
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", W); svg.setAttribute("height", H);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Inherent and residual risk score after each recorded event");
-  const mk = (tag, attrs, text) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; svg.appendChild(n); return n; };
-  const maxY = 25;
-  const x = (i) => m.l + (points.length < 2 ? (W - m.l - m.r) / 2 : i * (W - m.l - m.r) / (points.length - 1));
-  const y = (v) => m.t + (1 - v / maxY) * (H - m.t - m.b);
-  for (const v of [0, 5, 10, 15, 20, 25]) {
-    mk("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 });
-    mk("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", fill: "var(--text-secondary)", "font-size": 11 }, v);
-  }
-  if (!points.length) {
-    mk("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: "var(--text-secondary)", "font-size": 12 }, "No events yet for this selection");
-    box.appendChild(svg); return;
-  }
-  mk("text", { x: m.l, y: H - 8, fill: "var(--text-secondary)", "font-size": 11 }, "first event");
-  mk("text", { x: W - m.r, y: H - 8, "text-anchor": "end", fill: "var(--text-secondary)", "font-size": 11 }, "latest");
-  for (const [key, color] of [["residual", "var(--series-2)"], ["inherent", "var(--series-1)"]]) {
-    const d = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p[key])}`).join("");
-    mk("path", { d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", ...(key === "inherent" ? { "stroke-dasharray": "6 4" } : {}) });
-    points.forEach((p, i) => mk("circle", { cx: x(i), cy: y(p[key]), r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }));
-    const last = points[points.length - 1];
-    mk("text", { x: x(points.length - 1) + 8, y: y(last[key]) + (key === "inherent" ? -4 : 12), fill: "var(--text-primary)", "font-size": 12 }, `${key === "inherent" ? "Inherent" : "Residual"} ${last[key]}`);
-  }
-  const hair = mk("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" });
-  const hit = mk("rect", { x: m.l - 10, y: 0, width: W - m.l - m.r + 20, height: H, fill: "transparent", tabindex: 0 });
-  const tip = $("tip");
-  const show = (i) => {
-    const p = points[i];
-    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
-    tip.replaceChildren();
-    for (const [key, color, label] of [["inherent", "var(--series-1)", "Inherent"], ["residual", "var(--series-2)", "Residual"]]) {
-      const line = el("div");
-      line.appendChild(el("span", null, { style: `display:inline-block;width:12px;height:2px;background:${color};vertical-align:middle;margin-right:6px` }));
-      line.appendChild(el("b", p[key])); line.appendChild(document.createTextNode(" " + label));
-      tip.appendChild(line);
+// ---------------------------------------------------------------- charts: every value comes from the API
+function heatmap(risks) {
+  if (!risks.length) return stateBox("No verified risks yet: the heatmap fills as Red findings arrive.");
+  const counts = {}; for (const r of risks) { const k = `${r.impact}-${r.likelihood_residual}`; counts[k] = (counts[k] || []).concat(r.risk_id); }
+  const max = Math.max(...Object.values(counts).map((v) => v.length));
+  const cell = 46, m = { l: 40, t: 10, b: 40 }, W = m.l + cell * 5 + 10, H = m.t + cell * 5 + m.b;
+  const s = svg(W, H, "Residual risk heatmap: impact by likelihood, count of risks per cell");
+  const ramp = ["--seq-200", "--seq-300", "--seq-400", "--seq-500", "--seq-600", "--seq-700"];
+  for (let i = 1; i <= 5; i++) for (let l = 1; l <= 5; l++) {
+    const list = counts[`${i}-${l}`] || []; const x = m.l + (l - 1) * cell, y = m.t + (5 - i) * cell;
+    const idx = list.length ? Math.min(ramp.length - 1, Math.round((list.length / max) * (ramp.length - 1))) : -1;
+    const r = mk(s, "rect", { x: x + 1, y: y + 1, width: cell - 2, height: cell - 2, rx: 4, fill: idx >= 0 ? `var(${ramp[idx]})` : "var(--surface-2)" });
+    if (list.length) {
+      mk(s, "text", { x: x + cell / 2, y: y + cell / 2 + 5, "text-anchor": "middle", "font-size": 14, "font-weight": 650, fill: idx >= 2 ? "#fff" : "#191919", "pointer-events": "none" }, list.length);
+      r.addEventListener("mousemove", (e) => showTip(e, [`Impact ${i} × likelihood ${l}`, `${list.length} risk(s)`, ...list.slice(0, 5)]));
+      r.addEventListener("mouseleave", hideTip);
     }
-    tip.appendChild(el("div", `${p.trigger} · ${p.asset_id} · ${p.exercise_run_id}`, { class: "muted" }));
-    tip.appendChild(el("div", p.recorded_at.replace("T", " ").slice(0, 19), { class: "muted" }));
-    tip.style.display = "block";
-    tip.style.left = Math.min(x(i) + 12, W - 190) + "px"; tip.style.top = "10px";
-  };
-  const nearest = (clientX) => {
-    const r = svg.getBoundingClientRect();
-    let best = 0, dist = Infinity;
-    points.forEach((_, i) => { const d = Math.abs(x(i) - (clientX - r.left)); if (d < dist) { dist = d; best = i; } });
-    return best;
-  };
-  let focused = points.length - 1;
-  hit.addEventListener("pointermove", (e) => show(nearest(e.clientX)));
-  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
-  hit.addEventListener("focus", () => show(focused));
-  hit.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") focused = Math.max(0, focused - 1);
-    else if (e.key === "ArrowRight") focused = Math.min(points.length - 1, focused + 1);
-    else return;
-    show(focused);
+  }
+  for (let i = 1; i <= 5; i++) mk(s, "text", { x: m.l - 8, y: m.t + (5 - i) * cell + cell / 2 + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text-secondary)" }, i);
+  for (let l = 1; l <= 5; l++) mk(s, "text", { x: m.l + (l - 1) * cell + cell / 2, y: m.t + 5 * cell + 14, "text-anchor": "middle", "font-size": 11, fill: "var(--text-secondary)" }, l);
+  mk(s, "text", { x: m.l + 2.5 * cell, y: H - 6, "text-anchor": "middle", "font-size": 11, fill: "var(--text-secondary)" }, "Residual likelihood →");
+  mk(s, "text", { x: 12, y: m.t + 2.5 * cell, "font-size": 11, fill: "var(--text-secondary)", transform: `rotate(-90 12 ${m.t + 2.5 * cell})`, "text-anchor": "middle" }, "Impact →");
+  return kids(el("div", null, { class: "chart" }), s);
+}
+function pairedBars(risks) {
+  if (!risks.length) return stateBox("No risks to compare yet.");
+  const rows = risks.slice(0, 12), rowH = 30, m = { l: 200, r: 40, t: 8 }, W = 620, H = m.t + rows.length * rowH + 22;
+  const s = svg(W, H, "Inherent and residual risk score per risk"); const x = (v) => m.l + (v / 25) * (W - m.l - m.r);
+  for (const v of [0, 5, 10, 15, 20, 25]) { mk(s, "line", { x1: x(v), x2: x(v), y1: m.t, y2: H - 20, stroke: "var(--grid)" }); mk(s, "text", { x: x(v), y: H - 6, "text-anchor": "middle", "font-size": 10, fill: "var(--text-secondary)" }, v); }
+  rows.forEach((r, i) => {
+    const y = m.t + i * rowH;
+    mk(s, "text", { x: m.l - 8, y: y + 17, "text-anchor": "end", "font-size": 11, fill: "var(--text-primary)" }, r.risk_id.length > 28 ? r.risk_id.slice(0, 27) + "…" : r.risk_id);
+    const a = mk(s, "rect", { x: m.l, y: y + 3, width: Math.max(2, x(r.inherent_score) - m.l), height: 10, rx: 3, fill: "var(--series-1)" });
+    const b = mk(s, "rect", { x: m.l, y: y + 15, width: Math.max(2, x(r.residual_score) - m.l), height: 10, rx: 3, fill: "var(--series-2)" });
+    mk(s, "text", { x: x(r.inherent_score) + 4, y: y + 12, "font-size": 10, fill: "var(--text-primary)" }, r.inherent_score);
+    mk(s, "text", { x: x(r.residual_score) + 4, y: y + 24, "font-size": 10, fill: "var(--text-primary)" }, r.residual_score);
+    for (const n of [a, b]) { n.addEventListener("mousemove", (e) => showTip(e, [r.risk_id, `Inherent ${r.inherent_score} → residual ${r.residual_score}`, `Reduction ${r.risk_reduction ? r.risk_reduction.percent + "%" : "–"}`, `Status ${r.status}`])); n.addEventListener("mouseleave", hideTip); }
   });
-  hit.addEventListener("blur", () => { tip.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
-  box.appendChild(svg);
+  return kids(el("div", null, { class: "chart" }), kids(el("div", null, { class: "legend" }), kids(el("span"), el("i", null, { style: "background:var(--series-1)" }), "Inherent"), kids(el("span"), el("i", null, { style: "background:var(--series-2)" }), "Residual")), s);
 }
-
-const fmtLeft = (sec) => {
-  const sign = sec < 0 ? "-" : "";
-  sec = Math.abs(Math.round(sec));
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
-  return `${sign}${h}h ${String(m).padStart(2, "0")}m ${String(x).padStart(2, "0")}s`;
-};
-let clockData = { clocks: [], fetched: Date.now(), serverOffset: 0 };
-function renderClocks() {
-  const nowMs = Date.now() + clockData.serverOffset;
-  fill($("clocks"), clockData.clocks.map((c) => {
-    const left = (Date.parse(c.due_at) - nowMs) / 1000;
-    const open = c.status === "assessment_pending";
-    const status = open ? (left < 0 ? "overdue" : "running") : c.status;
-    const tone = { running: "warning", overdue: "critical", notified: "good", not_reportable: "good" }[status] || "serious";
-    const b = el("span", null, { class: "badge" });
-    b.appendChild(el("span", null, { class: "dot", style: `background:var(--${tone})` }));
-    b.appendChild(document.createTextNode(status.replace("_", " ")));
-    return row([el("span", `${c.regime} · ${c.incident_id}`, { class: "mono" }), `${c.authority} (${c.rule_ref})`,
-      c.due_at.replace("T", " ").slice(0, 16), el("span", open ? fmtLeft(left) : "closed", { class: "clock" }), b]);
-  }), "No running clocks.");
-}
-
-async function refreshCiso(register) {
-  const risks = register.risks;
-  const open = risks.filter((r) => r.status === "open" || r.status === "contained");
-  const clocks = await api("/api/v1/breach-clocks");
-  clockData = { clocks: clocks.clocks, serverOffset: Date.parse(clocks.server_time) - Date.now() };
-  renderClocks();
-  const runs = [...new Set(risks.map((r) => r.exercise_run_id))];
-  const pending = [];
-  for (const run of runs) {
-    for (const t of await api(`/api/v1/treatments?exercise_run_id=${encodeURIComponent(run)}`)) {
-      if (t.workflow_state === "PENDING_CISO_APPROVAL" || t.workflow_state === "PROPOSED") pending.push([t, run]);
-    }
+function trend(points) {
+  if (!points.length) return stateBox("No recorded events for this asset and run.");
+  const W = 620, H = 220, m = { l: 34, r: 92, t: 12, b: 26 }; const s = svg(W, H, "Inherent and residual risk after each recorded event");
+  const x = (i) => m.l + (points.length < 2 ? (W - m.l - m.r) / 2 : (i * (W - m.l - m.r)) / (points.length - 1)); const y = (v) => m.t + (1 - v / 25) * (H - m.t - m.b);
+  for (const v of [0, 5, 10, 15, 20, 25]) { mk(s, "line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--grid)" }); mk(s, "text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 10, fill: "var(--text-secondary)" }, v); }
+  for (const [key, color, dash] of [["inherent", "var(--series-1)", "6 4"], ["residual", "var(--series-2)", ""]]) {
+    mk(s, "path", { d: points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p[key])}`).join(""), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": dash });
+    points.forEach((p, i) => { const c = mk(s, "circle", { cx: x(i), cy: y(p[key]), r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }); c.addEventListener("mousemove", (e) => showTip(e, [`${p.trigger}`, `inherent ${p.inherent} · residual ${p.residual}`, ts(p.recorded_at)])); c.addEventListener("mouseleave", hideTip); });
+    const last = points[points.length - 1]; mk(s, "text", { x: x(points.length - 1) + 8, y: y(last[key]) + (key === "inherent" ? -4 : 12), "font-size": 12, fill: "var(--text-primary)" }, `${key === "inherent" ? "Inherent" : "Residual"} ${last[key]}`);
   }
-  const tiles = [
-    [risks.length, "risks in register"],
-    [open.length, "open or only contained"],
-    [risks.length ? Math.max(...risks.map((r) => r.residual_score)) : "–", "highest residual (1–25)"],
-    [clocks.clocks.filter((c) => c.status === "assessment_pending").length, "breach clocks running"],
-    [pending.filter(([t]) => t.workflow_state === "PENDING_CISO_APPROVAL").length, "waiting for CISO sign-off"],
-  ];
-  $("tiles").replaceChildren(...tiles.map(([v, l]) => { const t = el("div", null, { class: "tile" }); t.appendChild(el("div", v, { class: "v" })); t.appendChild(el("div", l, { class: "l" })); return t; }));
-  fill($("pending"), pending.map(([t, run]) => row([el("span", t.treatment_id, { class: "mono" }), run, t.current.decision || "–", t.current.action, el("span", t.workflow_state, { class: "mono" })])), "Nothing waiting.");
-  fill($("register"), risks.map((r) => row([el("span", r.risk_id, { class: "mono" }), r.asset_id, r.owner || "", r.inherent_score, r.residual_score, badge(r.status), r.likelihood_basis])), "No verified findings yet.");
+  return kids(el("div", null, { class: "chart" }), kids(el("div", null, { class: "legend" }), kids(el("span"), el("i", null, { style: "background:var(--series-1)" }), "Inherent (dashed)"), kids(el("span"), el("i", null, { style: "background:var(--series-2)" }), "Residual")), s);
 }
-
-async function refreshCompliance() {
-  const reports = await api("/api/v1/compliance/reports");
-  fill($("reports"), reports.map((r) => row([el("span", r.report_id, { class: "mono" }), r.source, r.summary.clauses, r.summary.mapped || 0, r.summary.partially_mapped || 0, r.summary.gap || 0, r.summary.conflicts, r.summary.tensions])), "No documents mapped yet.");
-  const org = await api("/api/v1/org-controls");
-  if (!org.length) { $("coverage").textContent = "No organizational controls stored."; return; }
-  const gaps = await api("/api/v1/compliance/gaps", { org_controls: org });
+function hbars(items, max, unit) {
+  if (!items.length) return stateBox("No data.");
   const box = el("div");
-  const table = el("table"); const head = el("tr");
-  for (const h of ["Framework", "Covered", "Partial", "Gap", "% covered"]) head.appendChild(el("th", h));
-  table.appendChild(head);
-  for (const [fid, f] of Object.entries(gaps.frameworks)) table.appendChild(row([fid, f.covered, f.partial, f.gap, f.percent_covered + "%"]));
-  box.appendChild(table);
-  if (gaps.satisfies_one_not_other.length) {
-    box.appendChild(el("h2", "Satisfies one framework, not the other", { style: "margin-top:12px" }));
-    const list = el("ul");
-    for (const g of gaps.satisfies_one_not_other.slice(0, 8)) list.appendChild(el("li", `${g.satisfied} ✓ → ${g.not_satisfied} (${g.status_of_second}) via ${g.via.join(", ")}: ${g.why}`));
-    box.appendChild(list);
+  for (const [label, value, note] of items) {
+    const row = el("div", null, { style: "margin:6px 0" });
+    kids(row, kids(el("div", null, { class: "row", style: "justify-content:space-between" }), el("span", label), el("span", `${value}${unit || ""}${note ? " · " + note : ""}`, { class: "muted" })));
+    const bar = el("div", null, { class: "bar" }); bar.appendChild(el("span", null, { style: `width:${Math.max(0, Math.min(100, (100 * value) / (max || 1)))}%` })); row.appendChild(bar); box.appendChild(row);
   }
-  $("coverage").replaceChildren(box);
+  return box;
 }
 
-async function refreshAnalyst(history) {
-  const points = history.filter((h) => h.asset_id === state.asset && (!state.run || h.exercise_run_id === state.run));
-  drawChart(points);
-  fill($("historytable"), history.slice().reverse().map((h) => row([h.recorded_at.replace("T", " ").slice(0, 19), h.asset_id, h.exercise_run_id, h.trigger, h.inherent, h.residual])), "No events yet.");
-  if (!state.run) return;
-  const treatments = await api(`/api/v1/treatments?exercise_run_id=${encodeURIComponent(state.run)}`);
-  fill($("treatments"), treatments.map((t) => row([el("span", t.treatment_id, { class: "mono" }), t.current.decision || "–", t.current.action, el("span", t.workflow_state, { class: "mono" }), t.current.approved_by || ""])), "No treatments for this run.");
-  const detail = await api(`/api/v1/risk?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}&method=${state.method}`);
-  const box = el("div");
-  box.appendChild(el("div", detail.method, { class: "sub" }));
-  if (!detail.findings.length) box.appendChild(el("p", `Baseline score ${detail.baseline_score}. No verified findings for this asset in ${state.run}.`, { class: "muted" }));
-  for (const f of detail.findings) {
-    box.appendChild(el("p", `${f.finding_id}: ${f.inherent.score} (${f.inherent.level}) → ${f.residual.score} (${f.residual.level}) · ${f.likelihood_basis}${f.verified_containment ? " · verified containment" : ""}`));
-    if (f.inherent.parameters) box.appendChild(el("p", "Parameters: " + Object.entries(f.inherent.parameters).map(([k, v]) => `${k} ${v}`).join(" · "), { class: "muted" }));
-    if (f.compliance_drift.notification_review.length) box.appendChild(el("p", "Breach-notice review: " + f.compliance_drift.notification_review.map((c) => c.control_id).join(", ")));
-  }
-  for (const i of detail.incidents) box.appendChild(el("p", `${i.incident_id}: MTTD ${i.mttd_sec ?? "?"}s · MTTC ${i.mttc_sec ?? "?"}s · MTTR ${i.mttr_sec ?? "?"}s · ${i.residual_status ?? "status unknown"}`, { class: "muted" }));
-  $("detail").replaceChildren(box);
-
-  const trace = await api(`/api/v1/traceability?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}`);
-  if (!trace.items.length) { $("trace").textContent = "No risks for this selection."; return; }
-  const out = el("div");
-  for (const item of trace.items) {
-    out.appendChild(el("p", `${item.risk_id}: ${item.inherent_score} → ${item.residual_score} (${item.status}). Red: ${item.red_finding.title} (${item.red_finding.chain_steps} steps). Blue: ${item.blue_incidents.map((i) => `${i.incident_id} ${i.residual_status || ""}`).join(", ") || "no incident yet"}.`));
-    const list = el("ul", null, { class: "trace" });
-    for (const r of item.requirements.slice(0, 8)) {
-      const owners = r.org_controls.map((o) => `${o.org_control} (${o.coverage}${o.policy_ref ? ", " + o.policy_ref : ""})`).join(", ") || "no organizational control: gap";
-      const clauses = r.regulatory_clauses.map((c) => `${c.source} ${c.citation}`).join("; ");
-      list.appendChild(el("li", `${r.control_id} ${r.title} → ${owners}${clauses ? " ← " + clauses : ""}`));
-    }
-    out.appendChild(list);
-    const tl = el("table"); const head = el("tr");
-    for (const h of ["Time (UTC)", "Event"]) head.appendChild(el("th", h));
-    tl.appendChild(head);
-    for (const e of item.timeline) tl.appendChild(row([String(e.at).replace("T", " ").slice(0, 19), e.event]));
-    out.appendChild(tl);
-    out.appendChild(el("p", "After-action review: " + item.after_action, { class: "muted mono" }));
-  }
-  $("trace").replaceChildren(out);
+// ---------------------------------------------------------------- shared state
+const state = { assets: [], runs: [], asset: "", run: "", method: "product", me: null };
+async function loadContext() {
+  state.assets = await api("/api/v1/assets/profile");
+  const history = await api("/api/v1/risk-history");
+  state.runs = [...new Set(history.map((h) => h.exercise_run_id))].sort();
+  const a = $("asset"), r = $("run");
+  if (!a.options.length) for (const x of state.assets) a.appendChild(el("option", `${x.asset_id} (level ${x.criticality_level})`, { value: x.asset_id }));
+  for (const run of state.runs) if (![...r.options].some((o) => o.value === run)) r.appendChild(el("option", run, { value: run }));
+  if (!state.asset) state.asset = a.value;
+  if (!state.run && state.runs.length) { state.run = state.runs[state.runs.length - 1]; r.value = state.run; }
+  return history;
 }
-
-async function refreshAdmin() {
-  fill($("assets"), state.assets.map((a) => row([el("span", a.asset_id, { class: "mono" }), a.hostname || "", a.asset_type || "", a.criticality_tier, a.criticality_level, (a.applicable_standards || []).join(", "), a.profile_version || 1])), "No assets.");
-  const ai = await api("/api/v1/ai-systems");
-  fill($("aisystems"), ai.systems.map((x) => row([x.name || x.system_id, x.autonomy, x.model_risk, x.deployable ? "yes" : "no", x.issues[0]?.finding || ""])), "No AI systems registered.");
-  const log = await api("/api/v1/audit-log");
-  $("auditstate").textContent = log.chain_valid ? `${log.entries.length} entries · hash chain intact` : "Hash chain broken: the log was modified";
-  fill($("audit"), log.entries.slice(-15).reverse().map((e) => row([e.seq, e.at.replace("T", " ").slice(0, 19), e.actor, e.action, e.target])), "No writes yet.");
-}
-
-async function refresh() {
-  document.querySelectorAll("[data-role-panel]").forEach((n) => n.classList.add("stale"));
+async function refreshHeader() {
   try {
-    await loadAssets();
-    const [register, history] = await Promise.all([api("/api/v1/risk-register"), api("/api/v1/risk-history")]);
-    const runs = [...new Set(history.map((h) => h.exercise_run_id))].sort();
-    const runSelect = $("run");
-    for (const r of runs) if (![...runSelect.options].some((o) => o.value === r)) runSelect.appendChild(el("option", r, { value: r }));
-    if (!state.run && runs.length) { state.run = runs[runs.length - 1]; runSelect.value = state.run; }
-    if (state.role === "ciso") await refreshCiso(register);
-    else if (state.role === "compliance") await refreshCompliance();
-    else if (state.role === "analyst") await refreshAnalyst(history);
-    else await refreshAdmin();
-  } catch (error) {
-    $("engine").textContent = "Could not reach the GRC API: " + error.message;
-  } finally {
-    document.querySelectorAll("[data-role-panel]").forEach((n) => n.classList.remove("stale"));
+    const h = await api("/api/v1/health");
+    $("health").replaceChildren(badge(h.status, `storage ${h.storage.status} · LLM ${h.llm.status} · auth ${h.auth_mode}`));
+    $("engine").textContent = `${h.corpus.frameworks} frameworks · ${h.corpus.controls} controls · ${h.corpus.indexed_document_clauses} indexed document clauses · ${h.assets} assets`;
+  } catch (e) { $("health").replaceChildren(badge("down", "API unreachable")); $("engine").textContent = "The GRC API did not answer."; }
+  try { state.me = await api("/api/v1/whoami"); $("who").textContent = state.me.authenticated ? `${state.me.user} (${state.me.roles.join(", ")})` : `not signed in · ${state.me.mode === "open_lab" ? "open lab mode" : "enforced"}`; } catch (e) { $("who").textContent = e.message; }
+}
+function form(fields, submitLabel, onSubmit) {
+  const f = el("form"); const inputs = {};
+  for (const [name, label, kind, options] of fields) {
+    const wrap = el("label", null, { style: "display:block;margin:6px 0" }); wrap.appendChild(el("div", label, { class: "sub" }));
+    let input;
+    if (kind === "select") { input = el("select"); for (const o of options) input.appendChild(el("option", o, { value: o })); }
+    else if (kind === "textarea") { input = el("textarea"); if (options) input.value = options; }
+    else { input = el("input", null, { type: kind || "text", style: "width:100%" }); if (options !== undefined) input.value = options; }
+    inputs[name] = input; wrap.appendChild(input); f.appendChild(wrap);
   }
+  const out = el("div", null, { style: "margin-top:8px" });
+  const btn = el("button", submitLabel, { class: "primary", type: "submit" });
+  f.appendChild(btn); f.appendChild(out);
+  f.addEventListener("submit", async (e) => { e.preventDefault(); btn.disabled = true; out.replaceChildren(stateBox("Working…")); try { out.replaceChildren(await onSubmit(inputs)); } catch (err) { out.replaceChildren(errorBox(err)); } finally { btn.disabled = false; } });
+  return f;
 }
+function jsonBlock(obj) { const d = el("details"); kids(d, el("summary", "Raw JSON"), el("pre", JSON.stringify(obj, null, 2), { class: "mono", style: "white-space:pre-wrap;max-height:320px;overflow:auto" })); return d; }
+async function allTreatments() { const rows = []; for (const run of state.runs) for (const t of await api(`/api/v1/treatments?exercise_run_id=${encodeURIComponent(run)}`)) rows.push([run, t]); return rows; }
 
-function selectRole(role) {
-  state.role = role;
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.role === role)));
-  document.querySelectorAll("[data-role-panel]").forEach((n) => n.classList.toggle("active", n.dataset.rolePanel === role));
-  document.querySelector(".filters").style.display = role === "analyst" ? "flex" : "none";
-  try { localStorage.setItem("grc-role", role); } catch (e) { /* storage unavailable */ }
-  if (location.hash !== "#" + role) history.replaceState(null, "", "#" + role);
-  refresh();
-}
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => selectRole(b.dataset.role)));
-window.addEventListener("hashchange", () => {
-  const role = location.hash.slice(1);
-  if (["ciso", "compliance", "analyst", "admin"].includes(role) && role !== state.role) selectRole(role);
-});
+// ---------------------------------------------------------------- pages
+const EXAMPLE_THREAT_MODEL = { services: [
+  { asset_id: "WEB-01", criticality_tier: "high", depends_on: ["APP-01"], zone: "dmz", data_classes: ["pii"], admin_interface: true, mtd_minutes: 60 },
+  { asset_id: "APP-01", criticality_tier: "high", depends_on: ["DB-01"], mtd_minutes: 60 },
+  { asset_id: "DB-01", criticality_tier: "critical", depends_on: [], data_classes: ["pii"], mtd_minutes: 45 }] };
+const EXAMPLE_OPTIONS = { budget: 100, options: [
+  { option_id: "waf", risk_id: "R-WEB", cost: 40, expected_risk_reduction: 9, strategy: "mitigate" },
+  { option_id: "cyber-insurance", risk_id: "R-WEB", cost: 25, expected_risk_reduction: 4, strategy: "transfer" },
+  { option_id: "mfa", risk_id: "R-DC", cost: 30, expected_risk_reduction: 8, strategy: "mitigate" },
+  { option_id: "decommission-ftp", risk_id: "R-LNX", cost: 10, expected_risk_reduction: 3, strategy: "avoid" }] };
+const OPEN_CLOCK = ["assessment_pending", "approved_for_sending"];
 
-$("asset").addEventListener("change", (e) => { state.asset = e.target.value; refresh(); });
-$("run").addEventListener("change", (e) => { state.run = e.target.value; refresh(); });
-$("method").addEventListener("change", (e) => { state.method = e.target.value; refresh(); });
-$("mapbtn").addEventListener("click", async () => {
-  $("mapstatus").textContent = "Mapping…";
-  try {
-    const report = await api("/api/v1/compliance/map", { source: $("docsource").value || "Uploaded document", text: $("doctext").value });
-    $("mapstatus").textContent = `${report.report_id} · ${report.engine.mode} engine · needs human review`;
+const PAGES = {
+  overview: { title: "Executive overview", group: "Overview", render: async () => {
+    const [register, clocks, reports, runs, health, treatments] = await Promise.all([api("/api/v1/risk-register"), api("/api/v1/breach-clocks"), api("/api/v1/compliance/reports"), api("/api/v1/optimizer-runs"), api("/api/v1/health"), allTreatments()]);
+    const pending = treatments.filter(([, t]) => t.workflow_state === "PENDING_CISO_APPROVAL").length;
+    const risks = register.risks; const conflicts = reports.reduce((n, r) => n + (r.summary.conflicts || 0) + (r.summary.tensions || 0), 0);
+    const invalidBia = state.assets.filter((a) => a.rto_minutes + a.wrt_minutes > a.mtd_minutes).length;
+    const plans = await api("/api/v1/recovery-plans"); const badPlans = plans.filter((p) => p.status !== "valid").length;
+    const budget = runs[runs.length - 1];
+    return [tiles([[risks.length, "risks in register"], [risks.filter((r) => r.status === "open" || r.status === "contained").length, "open or only contained"],
+      [risks.length ? Math.max(...risks.map((r) => r.residual_score)) : "–", "highest residual (1–25)"], [pending, "pending CISO approvals"],
+      [clocks.clocks.filter((c) => OPEN_CLOCK.includes(c.status)).length, "breach clocks running"],
+      [conflicts, "framework conflicts / tensions"], [budget ? budget.budget_utilization_percent + "%" : "–", "budget used (last optimization)"],
+      [invalidBia + badPlans ? `${invalidBia + badPlans} invalid` : "all valid", "recovery objectives & plans"]]),
+      kids(el("div", null, { class: "grid" }),
+        card("Residual risk heatmap", "Impact (criticality) by residual likelihood; darker cells hold more risks", heatmap(risks)),
+        card("Inherent vs residual risk", "Per risk, likelihood × impact (1–25)", pairedBars(risks)),
+        card("Service health", "Live from /api/v1/health", table(["Component", "Status", "Detail"], [["Storage", badge(health.storage.status), ""], ["LLM", badge(health.llm.status), health.llm.model || "not configured: deterministic fallback"], ["Authorization", badge(health.auth_mode === "enforced" ? "ok" : "warning", health.auth_mode), health.auth_mode === "enforced" ? "" : "lab mode: tokens optional except for reviewed decisions"]])),
+        card("Budget utilization", budget ? `Last optimization at ${ts(budget.at)}` : "Run the treatment optimizer to see utilization", budget ? hbars([["Spent", budget.total_cost, `of ${budget.budget}`]], budget.budget) : stateBox("No optimizer runs yet.")))];
+  } },
+  assets: { title: "Asset inventory", group: "Assets & risk", render: async () => {
+    const headers = ["Asset", "Hostname", "Type", "Tier", "Level", "RTO+WRT / MTD", "RPO", "Owner", "Version"];
+    const rows = state.assets.map((a) => [el("span", a.asset_id, { class: "mono" }), a.hostname, a.asset_type, a.criticality_tier, a.criticality_level,
+      badge(a.rto_minutes + a.wrt_minutes <= a.mtd_minutes ? "valid" : "invalid", `${a.rto_minutes + a.wrt_minutes} / ${a.mtd_minutes} min`), `${a.rpo_minutes} min`, a.owner, a.profile_version]);
+    return [wideCard("Synthetic asset register (API-01)", "Level 1 is the most critical. Every stored profile satisfies RTO + WRT ≤ MTD or it is rejected.", table(headers, rows, "No assets loaded."),
+      exportButtons("assets", ["asset_id", "hostname", "type", "tier", "level", "rto", "wrt", "mtd", "rpo", "owner"], state.assets.map((a) => [a.asset_id, a.hostname, a.asset_type, a.criticality_tier, a.criticality_level, a.rto_minutes, a.wrt_minutes, a.mtd_minutes, a.rpo_minutes, a.owner]), state.assets))];
+  } },
+  register: { title: "Risk register", group: "Assets & risk", render: async () => {
+    const reg = await api("/api/v1/risk-register"); const headers = ["Risk", "Asset", "Owner", "Inherent", "Residual", "Reduction", "Status", "Basis", "Drift controls"];
+    const rows = reg.risks.map((r) => [el("span", r.risk_id, { class: "mono" }), r.asset_id, r.owner, r.inherent_score, r.residual_score, r.risk_reduction ? r.risk_reduction.percent + "%" : "–", badge(r.status), r.likelihood_basis, r.compliance_drift.length]);
+    return [wideCard("Risk register", `Generated ${ts(reg.generated_at)} from verified evidence only`, table(headers, rows, "No verified findings yet."),
+      exportButtons("risk-register", headers, reg.risks.map((r) => [r.risk_id, r.asset_id, r.owner, r.inherent_score, r.residual_score, r.risk_reduction && r.risk_reduction.percent, r.status, r.likelihood_basis, r.compliance_drift.join(" ")]), reg))];
+  } },
+  assessment: { title: "Risk assessment", group: "Assets & risk", filters: true, render: async (history) => {
+    const points = history.filter((h) => h.asset_id === state.asset && (!state.run || h.exercise_run_id === state.run));
+    const out = [card("Risk trend", "Likelihood × impact after every finding, incident and treatment", trend(points))];
+    if (state.run) {
+      const d = await api(`/api/v1/risk?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}&method=${state.method}`);
+      const methods = await api("/api/v1/risk-methods");
+      const box = el("div"); box.appendChild(el("div", typeof d.method === "string" ? d.method : JSON.stringify(d.method), { class: "sub" }));
+      if (d.posture) box.appendChild(el("p", `Posture: baseline ${d.posture.baseline} → inherent ${d.posture.inherent} → residual ${d.posture.residual} (reduction ${d.posture.risk_reduction.percent}%)`));
+      box.appendChild(table(["Finding", "Inherent", "Residual", "Level", "Basis"], d.findings.map((f) => [f.finding_id, f.inherent.score, f.residual.score, f.residual.level, f.likelihood_basis]), "No verified findings for this asset and run."));
+      out.push(card("Calculation breakdown", "Transparent parameters; adapted methods are labelled as adaptations", box, jsonBlock({ method: (methods.methods || {})[state.method] || methods, findings: d.findings })));
+    } else out.push(stateBox("No exercise runs yet."));
+    return [kids(el("div", null, { class: "grid" }), out)];
+  } },
+  threats: { title: "Threat modeling", group: "Assets & risk", render: async () => {
+    const f = form([["model", "Services graph (synthetic JSON)", "textarea", JSON.stringify(EXAMPLE_THREAT_MODEL, null, 2)], ["ai", "AI assistance", "select", ["off", "on (needs a configured LLM)"]]], "Analyze", async (i) => {
+      const r = await api("/api/v1/threat-model", { ...JSON.parse(i.model.value), ai_assist: i.ai.value.startsWith("on") });
+      const sugg = [...(r.suggested_threats || []), ...(r.ai_suggested_threats || [])];
+      const confirm = (s) => el("button", "Confirm", { on: { click: async (e) => { e.target.disabled = true; try { await api("/api/v1/threat-model/review", { asset_id: s.asset_id, stride: s.stride, decision: "confirmed", rationale: "Confirmed in dashboard", reviewer: (state.me && state.me.user) || "dashboard-user", source_provenance: s.provenance }); e.target.textContent = "Confirmed"; } catch (err) { e.target.textContent = err.message.slice(0, 40); } } } });
+      return kids(el("div"), el("h3", "Single points of failure"), table(["Asset", "Impacts", "Business impact", "Provenance"], (r.single_points_of_failure || []).map((s) => [s.asset_id, (s.impacts || []).join(", "), s.business_impact ? s.business_impact.summary : "", badge(s.provenance)]), "No single point of failure found."),
+        el("h3", "Critical dependencies"), table(["Asset", "Transitive dependents"], (r.critical_dependencies || []).map((c) => [c.asset_id, c.transitive_dependents])),
+        el("h3", `STRIDE suggestions (AI: ${r.ai_status || "off"})`), table(["Asset", "STRIDE", "Why", "Recommendation", "Provenance", "Review", ""], sugg.map((s) => [s.asset_id, s.stride, s.why, s.recommendation, badge(s.provenance), badge(s.review_status || "pending_human_review"), confirm(s)])), jsonBlock(r));
+    });
+    return [wideCard("Dependency, SPOF and STRIDE modeling (M10)", "Rule-based and graph results always run; AI suggestions are validated against the graph and need human confirmation", f)];
+  } },
+  frameworks: { title: "Compliance frameworks", group: "Compliance", render: async () => {
+    const fw = await api("/api/v1/frameworks"); const detail = el("div");
+    const rows = fw.map((f) => [f.framework_id, f.name, f.version, f.coverage, badge(f.review_status === "needs_legal_verification" ? "warning" : "serious", f.review_status),
+      el("button", "Controls", { on: { click: async () => { try { const c = await api(`/api/v1/frameworks/controls?framework=${encodeURIComponent(f.framework_id)}`); detail.replaceChildren(el("h3", f.name), table(["Control", "Title", "Objective", "Evidence", "Source"], c.map((x) => [x.ref, x.title, (x.security_objective || []).join(", "), (x.required_evidence || []).join("; "), x.source_reference]))); } catch (e) { detail.replaceChildren(errorBox(e)); } } } })]);
+    return [wideCard("Pre-loaded knowledge base (M08-01)", "Summaries are team-written educational paraphrases, not official texts. PDPL entries need legal verification.", table(["ID", "Framework", "Version", "Coverage", "Review", ""], rows, "No frameworks loaded."), detail)];
+  } },
+  upload: { title: "Regulatory document upload", group: "Compliance", render: async () => {
+    const file = el("input", null, { type: "file", accept: "application/pdf" });
+    const f = form([["source", "Document title", "text", ""], ["text", "Or paste text (blank lines separate clauses)", "textarea", ""], ["synthetic", "Synthetic demonstration document", "select", ["yes", "no"]]], "Ingest and map", async (i) => {
+      const body = { source: i.source.value || "Uploaded document", synthetic: i.synthetic.value === "yes" };
+      if (file.files[0]) { const buf = new Uint8Array(await file.files[0].arrayBuffer()); let bin = ""; for (let k = 0; k < buf.length; k += 0x8000) bin += String.fromCharCode(...buf.subarray(k, k + 0x8000)); body.pdf_base64 = btoa(bin); }
+      else body.text = i.text.value;
+      const r = await api("/api/v1/compliance/map", body);
+      const stages = (r.processing && r.processing.stages) || [];
+      return kids(el("div"), r.duplicate ? stateBox("Duplicate of " + r.duplicate.of_report + ": nothing re-indexed", "ok") : stateBox(`Indexed ${r.report_id} · version ${r.document.version} · ${r.document.pages} page(s) · ${(r.document.languages || []).join(", ")}`, "ok"),
+        el("h3", "Processing"), table(["Stage", "Detail"], stages.map((s) => [s.stage, JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== "stage")))])),
+        (r.warnings || []).length ? kids(el("div"), el("h3", "Warnings"), ...r.warnings.map((w) => stateBox(w, "error"))) : null,
+        el("h3", "Clauses"), table(["Citation", "Status", "Mappings", "Flags"], (r.requirements || []).filter((q) => q.status !== "not_a_requirement").map((q) => [q.clause.citation, q.status, q.mappings.map((m) => `${m.control_id} (${m.classification})`).join(", ") || "gap", (q.clause.injection_flags || []).join(", ")])));
+    });
+    f.insertBefore(kids(el("label", null, { style: "display:block;margin:6px 0" }), el("div", "PDF file (scanned pages use OCR when available)", { class: "sub" }), file), f.firstChild);
+    const ask = form([["q", "Question", "text", "How long must audit logs be retained?"]], "Ask", async (i) => {
+      const a = await api("/api/v1/compliance/ask", { question: i.q.value });
+      return kids(el("div"), badge(a.status === "answered" ? "ok" : "warning", `${a.status} · ${a.method}`), a.status_note ? el("p", a.status_note, { class: "muted" }) : null,
+        table(["Claim", "Citations"], (a.claims || []).map((c) => [c.text, c.citations.join(", ")]), "No supported answer: insufficient evidence."),
+        el("h3", "Evidence"), table(["Citation", "Score", "Untrusted"], (a.evidence || []).map((e) => [e.citation, e.score, e.untrusted ? "yes (document text)" : "no"])));
+    });
+    return [kids(el("div", null, { class: "grid" }), card("Upload (M08-02)", "Page-by-page extraction, Arabic and English, OCR, duplicate detection, versioning", f), card("Grounded question answering", "Answers only from cited evidence; otherwise insufficient_evidence", ask))];
+  } },
+  mapping: { title: "Cross-framework mapping", group: "Compliance", render: async () => {
+    const reports = await api("/api/v1/compliance/reports"); if (!reports.length) return [stateBox("No documents mapped yet. Use Regulatory document upload.")];
+    const pick = el("select"); for (const r of reports) pick.appendChild(el("option", `${r.source} (${r.report_id})`, { value: r.report_id }));
     const out = el("div");
-    const s = report.summary;
-    out.appendChild(el("p", `${s.clauses} clauses: ${s.mapped || 0} mapped, ${s.partially_mapped || 0} partial, ${s.gap || 0} gaps; ${s.conflicts} conflicts, ${s.tensions} tensions.`));
-    const table = el("table"); const head = el("tr");
-    for (const h of ["Clause", "Status", "Proposed mappings"]) head.appendChild(el("th", h));
-    table.appendChild(head);
-    for (const r of report.requirements) {
-      if (r.status === "not_a_requirement") continue;
-      const related = r.related_documents.length ? ` · related: ${r.related_documents.map((d) => `${d.source} ${d.citation}`).join("; ")}` : "";
-      table.appendChild(row([`${r.clause.citation}: ${r.clause.text.replace(/^\s*(Article|Art\.?|Section|Clause)\s*[\w().-]+\s*[.:-]?\s*/i, "").slice(0, 80)}`, r.status, (r.mappings.map((m) => `${m.control_id} (${m.relationship})`).join(", ") || "none: new control needed") + related]));
-    }
-    out.appendChild(table);
-    for (const c of report.conflicts.filter((c) => c.kind !== "harmonize")) {
-      const who = [c.first, ...c.with].map((x) => x.control_id || `${x.source} ${x.citation || x.clause_id}`).join(" ↔ ");
-      out.appendChild(el("p", `${c.kind.toUpperCase()}: ${who}. ${c.explanation}`));
-    }
-    $("mapresult").replaceChildren(out);
-    refresh();
-  } catch (error) {
-    $("mapstatus").textContent = "Error: " + error.message;
-  }
-});
-
-api("/api/v1/engine").then((e) => {
-  $("engine").textContent = `Mapping engine: ${e.llm.mode}${e.llm.model ? " (" + e.llm.model + ")" : ""} · ${e.frameworks.length} frameworks pre-loaded · refreshes every 3 seconds.`;
-}).catch(() => {});
-let savedRole = location.hash.slice(1);
-if (!["ciso", "compliance", "analyst", "admin"].includes(savedRole)) {
-  try { savedRole = localStorage.getItem("grc-role") || "ciso"; } catch (e) { savedRole = "ciso"; }
+    const show = async () => { try { const r = await api(`/api/v1/compliance/reports?report_id=${encodeURIComponent(pick.value)}`); out.replaceChildren(...r.requirements.filter((q) => q.status !== "not_a_requirement").map((q) => { const d = el("details"); kids(d, el("summary", `${q.clause.citation} · ${q.status} · ${q.mappings.length} mapping(s)`), el("p", q.clause.text, { class: "muted", dir: "auto" }), table(["Target", "Class", "Conf.", "Common", "Missing", "Scope differences", "Rationale"], q.mappings.map((m) => [m.target ? `${m.target.framework} ${m.target.reference}` : m.control_id, m.classification, m.confidence, (m.common_obligations || []).join(", "), (m.missing_obligations || []).join(", "), (m.scope_differences || []).join(" "), m.rationale]), "Gap: framework-specific requirement")); return d; })); } catch (e) { out.replaceChildren(errorBox(e)); } };
+    pick.addEventListener("change", show); await show();
+    return [wideCard("Mapping reports (M09-01/02)", "Each link shows source, target, obligations, scope differences, rationale and confidence; all pending human review", pick, out)];
+  } },
+  gaps: { title: "Gap analysis", group: "Compliance", render: async () => {
+    const org = await api("/api/v1/org-controls"); if (!org.length) return [stateBox("No organizational controls stored.")];
+    const g = await api("/api/v1/compliance/gaps", { org_controls: org });
+    const items = Object.entries(g.frameworks || {}).map(([fid, f]) => [fid, f.percent_covered, `${f.covered} full · ${f.partial} partial · ${f.gap} gap`]);
+    return [kids(el("div", null, { class: "grid" }), card("Coverage by framework", "Share of catalogued requirements fully covered by organizational controls", hbars(items, 100, "%")),
+      card("Satisfies one framework, not the other (M09-03)", null, table(["Satisfied", "Not satisfied", "Via", "Why"], (g.satisfies_one_not_other || []).map((x) => [x.satisfied, `${x.not_satisfied} (${x.status_of_second})`, (x.via || []).join(", "), x.why]))))];
+  } },
+  conflicts: { title: "Conflict review", group: "Compliance", render: async () => {
+    const reports = await api("/api/v1/compliance/reports"); if (!reports.length) return [stateBox("No documents mapped yet.")];
+    const pick = el("select"); for (const r of reports) pick.appendChild(el("option", `${r.source} · ${r.summary.conflicts} conflicts, ${r.summary.tensions} tensions`, { value: r.report_id }));
+    const out = el("div");
+    const show = async () => { try { const r = await api(`/api/v1/compliance/reports?report_id=${encodeURIComponent(pick.value)}`); out.replaceChildren(...(r.conflicts.length ? r.conflicts.map((c) => { const d = el("details"); const refs = table(["Reference", "Detail"], (c.references || []).map((x) => [x.framework ? `${x.framework} ${x.ref}` : `${x.source || ""} ${x.citation || ""}`, x.summary || x.title || ""]));
+      kids(d, kids(el("summary"), badge(c.category), ` ${c.label || c.kind} · review: ${c.review_status}`), el("p", c.explanation), refs,
+        form([["decision", "Decision", "select", ["escalated_to_legal", "confirmed_conflict", "not_a_conflict", "resolved_by_exception", "accepted_with_mitigation"]], ["rationale", "Rationale", "text", ""]], "Record decision", async (i) => { const e = await api("/api/v1/compliance/conflicts/review", { report_id: r.report_id, conflict_id: c.conflict_id, decision: i.decision.value, rationale: i.rationale.value, reviewer: (state.me && state.me.user) || "dashboard-user" }); return stateBox(`Recorded ${e.decision} by ${e.reviewer} at ${ts(e.decided_at)}`, "ok"); })); return d; }) : [stateBox("No conflicts in this report.")])); } catch (e) { out.replaceChildren(errorBox(e)); } };
+    pick.addEventListener("change", show); await show();
+    return [wideCard("Regulatory conflicts (E03)", "GRC never resolves a conflict on its own. Both references are shown; a reviewer records the decision.", pick, out)];
+  } },
+  optimizer: { title: "Treatment optimizer", group: "Treatment", render: async () => {
+    const f = form([["body", "Budget and safeguard options (JSON)", "textarea", JSON.stringify(EXAMPLE_OPTIONS, null, 2)]], "Optimize", async (i) => {
+      const r = await api("/api/v1/treatments/optimize", JSON.parse(i.body.value));
+      return kids(el("div"), tiles([[r.total_cost, `spent of ${r.budget}`], [r.remaining_budget, "remaining"], [r.budget_utilization_percent + "%", "utilization"], [r.expected_risk_reduction, "risk reduction"]]),
+        el("p", r.explanation), el("h3", "Selected"), table(["Option", "Risk", "Strategy", "Cost", "Reduction", "ROI"], r.selected.map((s) => [s.option_id, s.risk_id, s.strategy, s.cost, s.expected_risk_reduction, s.roi])),
+        el("h3", "Rejected"), table(["Option", "Cost", "Reduction", "ROI", "Reason"], r.rejected.map((s) => [s.option_id, s.cost, s.expected_risk_reduction, s.roi, s.reason])));
+    });
+    const runs = await api("/api/v1/optimizer-runs");
+    return [kids(el("div", null, { class: "grid" }), wideCard("Budget-constrained ROI optimizer (M11-02)", "Exact 0/1 knapsack; options for the same risk are alternatives", f),
+      wideCard("Budget utilization history", null, hbars(runs.slice(-8).map((r) => [ts(r.at), r.budget_utilization_percent, `${r.total_cost} of ${r.budget}`]), 100, "%")))];
+  } },
+  approvals: { title: "CISO approvals", group: "Treatment", render: async () => {
+    const rows = await allTreatments();
+    const pending = rows.filter(([, t]) => t.workflow_state === "PENDING_CISO_APPROVAL" || t.workflow_state === "PROPOSED");
+    const decide = (t, status) => form([["reason", status === "approved" ? "Signed rationale" : "Rejection reason", "text", ""]], status === "approved" ? "Approve" : "Reject", async (i) => {
+      const body = Object.fromEntries(Object.entries(t.current).filter(([k]) => !["recorded_at", "signature_valid", "requested_by", "requested_by_authenticated", "workflow_state"].includes(k)));
+      Object.assign(body, { status, provenance: "human_approved" });
+      body[status === "approved" ? "approval_reason" : "rejection_reason"] = i.reason.value;
+      const r = await api("/api/v1/treatments", body); return stateBox(`${r.treatment_id}: ${r.workflow_state || r.status}`, "ok"); });
+    return [wideCard("Waiting for a decision (M11-03)", "Acceptance, transfer, avoidance and policy exceptions need an authorized CISO or risk owner; the requester cannot approve their own request",
+        pending.length ? kids(el("div"), ...pending.map(([, t]) => { const d = el("details"); kids(d, kids(el("summary"), badge(t.workflow_state), ` ${t.treatment_id} · ${t.current.decision || "mitigate"} · ${t.current.asset_id} · requested by ${t.current.requested_by || "–"}`), el("div", "Sign in with an approver token first.", { class: "sub" }), decide(t, "approved"), decide(t, "rejected")); return d; })) : stateBox("Nothing is waiting for approval.")),
+      wideCard("Decision history", "Signatures are verified on every read", table(["Run", "Treatment", "Decision", "State", "Requested by", "Decided by", "At", "Signature"], rows.map(([run, t]) => [run, t.treatment_id, t.current.decision, badge(t.workflow_state), t.current.requested_by, t.current.approved_by || t.current.rejected_by, ts(t.current.approved_at || t.current.rejected_at), t.current.signature_valid === undefined || t.current.signature_valid === null ? "–" : t.current.signature_valid ? "valid" : "INVALID"]), "No treatments recorded."))];
+  } },
+  bia: { title: "Business impact analysis", group: "Resilience", render: async () => {
+    const rows = state.assets.map((a) => [a.asset_id, a.rto_minutes, a.wrt_minutes, a.mtd_minutes, a.mtd_minutes - a.rto_minutes - a.wrt_minutes, a.rpo_minutes, badge(a.rto_minutes + a.wrt_minutes <= a.mtd_minutes ? "valid" : "invalid")]);
+    const f = form([["asset", "Asset", "select", state.assets.map((a) => a.asset_id)], ["rto", "Proposed RTO (min)", "number", 90], ["wrt", "Proposed WRT (min)", "number", 30], ["mtd", "MTD (min)", "number", 60], ["rpo", "RPO (min)", "number", 10]], "Validate", async (i) => {
+      try { const r = await api("/api/v1/bia", { asset_id: i.asset.value, rto_minutes: +i.rto.value, wrt_minutes: +i.wrt.value, mtd_minutes: +i.mtd.value, rpo_minutes: +i.rpo.value }); return kids(el("div"), stateBox("Valid configuration", "ok"), jsonBlock(r)); }
+      catch (e) { if (e.status === 422 && e.body && e.body.violations) return stateBox("Rejected (HTTP 422): " + e.body.violations.map((v) => v.message).join("; "), "error"); throw e; } });
+    return [kids(el("div", null, { class: "grid" }), card("Recovery objectives (M12-01)", "RTO + WRT ≤ MTD is enforced on every stored profile; RPO is a separate data-loss bound", table(["Asset", "RTO", "WRT", "MTD", "Headroom", "RPO", "Invariant"], rows, "No assets.")), card("Check a proposed configuration", "Invalid proposals are rejected with structured violations", f))];
+  } },
+  recovery: { title: "Recovery planning", group: "Resilience", render: async () => {
+    const plans = await api("/api/v1/recovery-plans");
+    const f = form([["asset", "Asset", "select", state.assets.map((a) => a.asset_id)], ["plan", "Plan ID", "text", "plan-1"], ["strategy", "Site", "select", ["hot", "warm", "cold", "mirrored", "shared"]], ["rec", "Recovery minutes", "number", 20], ["backup", "Backup interval minutes", "number", 5], ["cost", "Cost", "number", 100]], "Save plan", async (i) => {
+      try { const p = await api("/api/v1/recovery-plans", { asset_id: i.asset.value, plan_id: i.plan.value, strategy: i.strategy.value, recovery_minutes: +i.rec.value, backup_interval_minutes: +i.backup.value, cost: +i.cost.value }); return stateBox(`Saved ${p.plan_id} v${p.version} (${p.status})`, "ok"); }
+      catch (e) { if (e.status === 422 && e.body && e.body.violations) return stateBox("Rejected: " + e.body.violations.map((v) => v.message).join("; "), "error"); throw e; } });
+    return [kids(el("div", null, { class: "grid" }), card("Stored recovery plans", "Revalidated whenever the asset's objectives change", table(["Plan", "Asset", "Site", "Recovery", "Data loss", "Version", "Status"], plans.map((p) => [p.plan_id, p.asset_id, p.strategy, p.recovery_minutes, p.backup_interval_minutes ?? p.data_loss_minutes, p.version, badge(p.status)]), "No recovery plans yet.")), card("Create or update a plan (M12-02)", "Validated against the asset's MTD and RPO", f))];
+  } },
+  sla: { title: "SLA auditing", group: "Resilience", render: async () => {
+    const f = form([["asset", "Asset", "select", state.assets.map((a) => a.asset_id)], ["text", "SLA clauses (one per line)", "textarea", "The provider will use commercially reasonable efforts to restore service as soon as possible.\nThe provider shall restore service within 20 minutes, measured per calendar month; each miss earns a 10% service credit. Escalate to the on-call manager within 15 minutes."]], "Audit", async (i) => {
+      const lines = i.text.value.split("\n").filter((l) => l.trim());
+      const r = await api("/api/v1/continuity", { asset_id: i.asset.value, slas: lines.map((t, k) => ({ clause_ref: `Clause ${k + 1}`, text: t })) });
+      return kids(el("div"), table(["Clause", "Enforceable", "Issues", "Responsibility / escalation"], (r.sla_checks || []).map((c) => [c.clause_ref, badge(c.wording.enforceable ? "valid" : "invalid", c.wording.enforceable ? "yes" : "no"), (c.wording.issues || []).join(" "), (c.wording.responsibility_and_escalation_gaps || []).join(" ")])), jsonBlock(r));
+    });
+    return [wideCard("Vendor SLA audit (M12-02)", "Flags vague commitments, missing figures and penalties, and unclear responsibilities or escalation", f)];
+  } },
+  timeline: { title: "Incident timeline", group: "Resilience", filters: true, render: async () => {
+    const t = await api(`/api/v1/traceability?asset_id=${encodeURIComponent(state.asset)}${state.run ? "&exercise_run_id=" + encodeURIComponent(state.run) : ""}`);
+    if (!t.items || !t.items.length) return [stateBox("No risks for this asset and run yet.")];
+    return t.items.map((i) => wideCard(`${i.risk_id}: ${i.inherent_score} → ${i.residual_score}`, "Asset → exercise → verified finding → incident → containment → risk update → treatment → approval → AAR (E07)",
+      table(["Time (UTC)", "Event"], (i.timeline || []).map((e) => [ts(e.at), e.event])),
+      el("h3", "Requirement → organizational control → policy"), table(["Requirement", "Org controls", "Regulatory clauses"], (i.requirements || []).slice(0, 10).map((r) => [`${r.control_id} ${r.title}`, (r.org_controls || []).map((o) => `${o.org_control} (${o.coverage}${o.policy_ref ? ", " + o.policy_ref : ""})`).join(", ") || "gap", (r.regulatory_clauses || []).map((c) => `${c.source} ${c.citation}`).join("; ")])),
+      el("h3", "Treatment decisions"), table(["Treatment", "Decision", "State", "Decided by", "Signature"], (i.treatment_decisions || []).map((d) => [d.treatment_id, d.decision, badge(d.workflow_state), d.approved_by || d.rejected_by, d.signature_valid === null || d.signature_valid === undefined ? "–" : d.signature_valid ? "valid" : "INVALID"]), "No treatment decisions.")));
+  } },
+  breach: { title: "Breach notification", group: "Resilience", render: async () => {
+    const c = await api("/api/v1/breach-clocks"); clockData = { clocks: c.clocks, offset: Date.parse(c.server_time) - Date.now() };
+    const body = el("tbody", null, { id: "clockbody" });
+    const t = el("table"); kids(t, kids(el("tr"), ...["Clock", "Authority", "Deadline (UTC)", "Time left", "Status", "Action"].map((h) => el("th", h))), body);
+    setTimeout(renderClocks, 0);
+    return [wideCard("Statutory breach clocks (M12-03)", "Started only when a verified finding on a personal-data asset has a Blue detection; nothing is sent before DPO assessment and approval", c.clocks.length ? t : stateBox("No clocks running.")),
+      wideCard("Legal basis", "Verify with counsel before relying on it", table(["Regime", "Window", "Starts", "Source"], [["GDPR Art. 33(1)", "72 hours to the supervisory authority", "awareness of the breach", "Regulation (EU) 2016/679, EUR-Lex"], ["Egypt PDPL Art. 7; Executive Regulations Art. 5", "72 hours to the PDPC; data subjects within 3 working days (sources differ on the start of this window)", "awareness of the breach", "Law 151/2020; Ministerial Decision 816/2025"]]))];
+  } },
+  aar: { title: "After-action reviews", group: "Resilience", filters: true, render: async () => {
+    if (!state.run) return [stateBox("No exercise runs yet.")];
+    const r = await api(`/api/v1/after-action?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}`);
+    const metric = (s, k) => !s[k] || s[k].value === null || s[k].value === undefined ? "–" : `${s[k].value}s ${s[k].met ? "≤" : ">"} ${s[k].target}s`;
+    return [kids(el("div", null, { class: "grid" }), wideCard("Summary", r.status, el("p", r.summary)),
+      card("SLA comparison (MTTD / MTTC / MTTR)", null, table(["Incident", "MTTD", "MTTC", "MTTR"], (r.sla_comparison || []).map((s) => [s.incident_id, metric(s, "mttd_sec"), metric(s, "mttc_sec"), metric(s, "mttr_sec")]), "No incidents.")),
+      card("Containment and residual risk", null, table(["Incident", "Outcome", "Action"], (r.containment_outcome || []).map((c) => [c.incident_id, c.residual_status, c.containment_action]), "No containment recorded."), el("p", r.residual_risk ? `Residual ${r.residual_risk.residual} (reduction ${r.residual_risk.risk_reduction.percent}%)` : "")),
+      card("Lessons learned", null, (r.lessons_learned || []).length ? kids(el("ul"), ...r.lessons_learned.map((l) => el("li", l))) : stateBox("None recorded.")),
+      card("Corrective actions", null, table(["Action", "Owner", "Status"], (r.corrective_actions || []).map((a) => [a.action, a.owner, a.status]), "None.")),
+      card("Policy update proposals", null, table(["Policy", "Controls", "Approval"], (r.policy_update_proposals || []).map((p) => [p.policy, (p.controls || []).join(", "), p.approval_required_from]), "None.")),
+      card("Root cause", null, Array.isArray(r.root_cause) ? table(["Finding", "Basis", "Controls in question"], r.root_cause.map((x) => [x.finding_id, x.basis, (x.controls_in_question || []).join(", ")])) : stateBox("Root cause unknown: " + ((r.root_cause && r.root_cause.note) || "not enough evidence"))))];
+  } },
+  ai: { title: "AI governance", group: "AI", render: async () => {
+    const r = await api("/api/v1/ai-systems");
+    return [wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)", "The assessment is rule-based; reviews are recorded by people", table(["System", "Model / version", "Deployment", "Autonomy", "Risk", "Deployable", "Prompt-injection controls", "Top issue"], (r.systems || []).map((s) => [s.name, `${(s.model && s.model.name) || "–"} / ${(s.model && s.model.version) || "–"}`, s.model && s.model.deployment, s.autonomy, badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk), s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues && s.issues[0] ? s.issues[0].finding : ""]), "No AI systems registered."))];
+  } },
+  finops: { title: "AI FinOps", group: "AI", render: async () => {
+    const f = await api("/api/v1/finops");
+    const ops = Object.entries(f.by_operation || {});
+    return [tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"]]),
+      f.budget.warning ? stateBox(f.budget.warning, "error") : null,
+      kids(el("div", null, { class: "grid" }), card("By operation", f.notes, table(["Operation", "Calls", "Input", "Output", "Measured", "Estimated cost", "Unpriced"], ops.map(([k, v]) => [k, v.calls, v.input_tokens, v.output_tokens, v.measured_token_calls, v.estimated_cost, v.cost_unpriced_calls]), "No LLM calls recorded. Without a configured LLM, GRC runs deterministic logic and uses no tokens.")),
+        card("By document", null, table(["Document", "Calls", "Tokens"], Object.entries(f.by_document || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No document-level usage.")),
+        wideCard("History", "Only real calls are listed; estimated token counts are labelled", table(["At", "Operation", "Model", "Tokens in/out", "Source", "Latency (ms)", "Status", "Cost"], (f.history || []).slice().reverse().map((h) => [ts(h.at), h.operation, h.model, `${h.input_tokens}/${h.output_tokens}`, h.token_source, h.latency_ms, h.status, h.cost === null ? "unpriced" : h.cost]), "No history.")))];
+  } },
+  audit: { title: "Audit logs", group: "Audit", render: async () => {
+    const log = await api("/api/v1/audit-log"); const headers = ["#", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
+    const rows = log.entries.slice().reverse().map((e) => [e.seq, ts(e.at), e.actor, e.authenticated ? "yes" : "no", e.action, e.target, e.status, e.intact === false ? "NO" : "yes"]);
+    return [wideCard("Tamper-evident audit trail", log.chain_valid ? `${log.entries.length} entries · hash chain intact` : "HASH CHAIN BROKEN: a stored entry was modified", table(headers, rows, "No writes yet."), exportButtons("audit-log", headers, rows, log))];
+  } },
+};
+let clockData = { clocks: [], offset: 0 };
+function fmtLeft(sec) { const sign = sec < 0 ? "-" : ""; sec = Math.abs(Math.round(sec)); return `${sign}${Math.floor(sec / 3600)}h ${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}m ${String(sec % 60).padStart(2, "0")}s`; }
+function renderClocks() {
+  const body = $("clockbody"); if (!body) return; const nowMs = Date.now() + clockData.offset;
+  body.replaceChildren(...clockData.clocks.map((c) => {
+    const left = (Date.parse(c.due_at) - nowMs) / 1000; const open = OPEN_CLOCK.includes(c.status);
+    const status = open ? (left < 0 ? "overdue" : c.status === "approved_for_sending" ? "approved_for_sending" : "running") : c.status;
+    const action = (label, act, extra) => el("button", label, { on: { click: async (e) => { const rationale = prompt(`Rationale for "${label}"`); if (!rationale) return; try { await api("/api/v1/breach-clocks", { clock_id: c.clock_id, action: act, rationale, ...(extra ? extra() : {}) }); render(); } catch (err) { e.target.textContent = err.message.slice(0, 50); } } } });
+    const actions = kids(el("span", null, { class: "row" }), c.status === "assessment_pending" ? action("Approve notice", "approve_notification") : null, c.status === "assessment_pending" ? action("Not reportable", "not_reportable") : null, c.status === "approved_for_sending" ? action("Record sent", "notified", () => ({ notified_at: new Date().toISOString().slice(0, 19) + "Z" })) : null);
+    const tr = el("tr"); for (const cell of [el("span", `${c.regime} · ${c.incident_id}`, { class: "mono" }), c.authority, ts(c.due_at), el("span", open ? fmtLeft(left) : "closed", { class: "clock" }), badge(status), actions]) { const td = el("td"); td.appendChild(cell instanceof Node ? cell : document.createTextNode(cell)); tr.appendChild(td); } return tr;
+  }));
 }
-selectRole(["ciso", "compliance", "analyst", "admin"].includes(savedRole) ? savedRole : "ciso");
-setInterval(refresh, 3000);
+
+// ---------------------------------------------------------------- navigation
+// Role workspaces only narrow the navigation; the server enforces what each token may do.
+const WORKSPACES = {
+  ciso: ["overview", "register", "approvals", "optimizer", "breach", "aar", "finops", "audit"],
+  compliance: ["frameworks", "upload", "mapping", "gaps", "conflicts", "breach", "ai", "audit"],
+  analyst: ["assets", "register", "assessment", "threats", "bia", "recovery", "sla", "timeline", "aar"],
+  admin: ["overview", "assets", "ai", "finops", "audit"],
+};
+let workspace = "all";
+function applyWorkspace() {
+  const allowed = WORKSPACES[workspace];
+  document.querySelectorAll("nav a").forEach((a) => { a.style.display = !allowed || allowed.includes(a.dataset.page) ? "" : "none"; });
+  document.querySelectorAll("nav .group").forEach((g) => { let n = g.nextElementSibling, any = false; while (n && n.tagName === "A") { if (n.style.display !== "none") any = true; n = n.nextElementSibling; } g.style.display = any ? "" : "none"; });
+  document.querySelectorAll("#roles button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rolePanel === workspace)));
+}
+document.querySelectorAll("#roles button").forEach((b) => b.addEventListener("click", () => {
+  workspace = b.dataset.rolePanel; applyWorkspace();
+  const allowed = WORKSPACES[workspace]; if (allowed && !allowed.includes(current())) location.hash = allowed[0];
+}));
+function current() { const k = location.hash.slice(1); return PAGES[k] ? k : "overview"; }
+function buildNav() {
+  const nav = $("nav"); nav.replaceChildren(el("div", "Pandemonium GRC", { class: "brand" })); let group = "";
+  for (const [key, p] of Object.entries(PAGES)) { if (p.group !== group) { group = p.group; nav.appendChild(el("div", group, { class: "group" })); } nav.appendChild(el("a", p.title, { href: "#" + key, "data-page": key })); }
+}
+let rendering = 0;
+async function render() {
+  const key = current(); const page = PAGES[key]; const ticket = ++rendering;
+  document.querySelectorAll("nav a").forEach((a) => a.removeAttribute("aria-current")); const link = document.querySelector(`nav a[data-page="${key}"]`); if (link) link.setAttribute("aria-current", "page");
+  $("title").textContent = page.title; $("filters").style.display = page.filters ? "flex" : "none";
+  $("page").replaceChildren(stateBox("Loading…"));
+  try {
+    const history = await loadContext(); const content = await page.render(history);
+    if (ticket === rendering) $("page").replaceChildren(...content.filter(Boolean));
+  } catch (e) { if (ticket === rendering) $("page").replaceChildren(errorBox(e)); }
+}
+$("asset").addEventListener("change", (e) => { state.asset = e.target.value; render(); });
+$("run").addEventListener("change", (e) => { state.run = e.target.value; render(); });
+$("method").addEventListener("change", (e) => { state.method = e.target.value; render(); });
+$("refresh").addEventListener("click", () => { refreshHeader(); render(); });
+$("signin").addEventListener("click", () => { token = $("token").value.trim(); try { sessionStorage.setItem("grc-token", token); } catch (e) { /* storage unavailable */ } $("token").value = ""; refreshHeader(); render(); });
+$("signout").addEventListener("click", () => { token = ""; try { sessionStorage.removeItem("grc-token"); } catch (e) { /* storage unavailable */ } refreshHeader(); render(); });
+window.addEventListener("hashchange", render);
+buildNav(); refreshHeader(); render();
 setInterval(renderClocks, 1000);
+setInterval(refreshHeader, 15000);
 </script>
 </body>
 </html>
