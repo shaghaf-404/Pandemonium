@@ -8,7 +8,9 @@
       "offensive": true,
       "model": {
         "name": "local LLM",
-        "hosting": "local"
+        "hosting": "local",
+        "version": "llama3 (Ollama)",
+        "provider": "Meta (open weights), run locally"
       },
       "autonomy": "autonomous",
       "actions": [
@@ -43,6 +45,11 @@
         "target responses passed as data, never as instructions",
         "tool calls limited to the allowlisted scope",
         "deterministic PoC verification before export"
+      ],
+      "purpose": "Plan and verify attack chains against allowlisted lab targets",
+      "data_classification": "synthetic lab data",
+      "human_approval_required": [
+        "campaign start outside the default allowlist"
       ]
     },
     {
@@ -52,7 +59,9 @@
       "team": "blue",
       "model": {
         "name": "isolation forest + rules",
-        "hosting": "local"
+        "hosting": "local",
+        "version": "see blue/configs",
+        "provider": "in-house (scikit-learn)"
       },
       "autonomy": "autonomous",
       "actions": [
@@ -77,7 +86,9 @@
       "decision_logging": true,
       "human_oversight": "",
       "impact_assessment_ref": "AIA-BLUE-01",
-      "uses_llm": false
+      "uses_llm": false,
+      "purpose": "Detect intrusions and propose containment",
+      "data_classification": "synthetic telemetry with synthetic personal data"
     },
     {
       "system_id": "AI-BLUE-02",
@@ -86,7 +97,9 @@
       "team": "blue",
       "model": {
         "name": "hosted LLM",
-        "hosting": "remote"
+        "hosting": "remote",
+        "version": "unspecified",
+        "provider": "unspecified external provider"
       },
       "autonomy": "advisory",
       "actions": [
@@ -99,7 +112,9 @@
       "decision_logging": false,
       "untrusted_inputs": [
         "attacker-controlled log fields"
-      ]
+      ],
+      "purpose": "Summarize alerts and map them to MITRE ATT&CK",
+      "data_classification": "synthetic alerts that may contain personal data"
     },
     {
       "system_id": "AI-GRC-01",
@@ -108,7 +123,9 @@
       "team": "grc",
       "model": {
         "name": "optional local LLM",
-        "hosting": "local"
+        "hosting": "local",
+        "version": "GRC_LLM_MODEL",
+        "provider": "OpenAI-compatible local endpoint (for example Ollama)"
       },
       "autonomy": "advisory",
       "actions": [
@@ -130,6 +147,11 @@
         "model output validated against retrieved controls",
         "evidence quote must appear in the clause",
         "LLM cannot approve or score"
+      ],
+      "purpose": "Propose control mappings, grounded answers and procedure drafts for human review",
+      "data_classification": "synthetic regulatory text",
+      "human_approval_required": [
+        "every mapping, policy and risk decision"
       ]
     }
   ]

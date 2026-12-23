@@ -1,5 +1,6 @@
 """Evidence-driven threat and continuity review for synthetic enterprise records."""
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -12,7 +13,64 @@ STRIDE = {
 }
 
 
-def dependency_review(record):
+RECOMMEND = {
+    "spoofing": "Enforce MFA and rate limiting on authentication; monitor credential stuffing.",
+    "tampering": "Validate inputs, sign or checksum critical data, isolate prompts from untrusted content.",
+    "repudiation": "Centralize tamper-evident logging with synchronized UTC time.",
+    "information_disclosure": "Enforce object-level authorization, encrypt at rest and in transit, minimize data.",
+    "denial_of_service": "Add redundancy or failover, rate limits and capacity monitoring.",
+    "elevation_of_privilege": "Restrict administrative interfaces to a management network and require MFA.",
+}
+THREAT_SYSTEM = (
+    "You are a defensive threat modeler. Using ONLY the asset graph provided, propose STRIDE threats. "
+    "For each threat give asset_id, stride (spoofing, tampering, repudiation, information_disclosure, "
+    "denial_of_service, elevation_of_privilege), a one-sentence scenario, the evidence attribute names from "
+    "that asset's record that support it, and a defensive recommendation. Never propose attack steps. "
+    'Reply as JSON: {"threats": [{"asset_id", "stride", "scenario", "evidence", "recommendation"}]}'
+)
+
+
+def ai_threats(services, dependents, spofs):
+    """Optional LLM STRIDE suggestions, validated against the graph. Returns (accepted, rejected, status)."""
+    import llm
+    if not llm.configured():
+        return [], [], "not_configured"
+    graph = {asset: {**{k: v for k, v in service.items() if k != "asset_id"},
+                     "dependents": sorted(dependents[asset])} for asset, service in services.items()}
+    try:
+        reply = llm.complete_json(THREAT_SYSTEM, json.dumps({"assets": graph,
+                                                            "single_points_of_failure": [s["asset_id"] for s in spofs]}),
+                                  operation="threat_modeling")
+    except llm.LLMError as exc:
+        return [], [], f"unavailable: {exc}"
+    accepted, rejected = [], []
+    for item in reply.get("threats", []) if isinstance(reply.get("threats"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        asset, category = item.get("asset_id"), item.get("stride")
+        evidence = item.get("evidence") if isinstance(item.get("evidence"), list) else []
+        known = set(graph.get(asset, {}))
+        reason = None
+        if asset not in services:
+            reason = "asset is not in the graph"
+        elif category not in STRIDE:
+            reason = "not a STRIDE category"
+        elif not isinstance(item.get("scenario"), str) or len(item["scenario"].strip()) < 10:
+            reason = "scenario missing"
+        elif not evidence or any(e not in known for e in evidence):
+            reason = "evidence must name attributes of the asset record"
+        if reason:
+            rejected.append({"output": item, "reason": reason})
+            continue
+        accepted.append({"asset_id": asset, "stride": category, "why": item["scenario"].strip()[:500],
+                         "evidence": {e: graph[asset][e] for e in evidence},
+                         "recommendation": (item.get("recommendation") or RECOMMEND[category])[:500],
+                         "provenance": "ai_inferred", "model": llm.settings()[1],
+                         "review_status": "pending_human_review"})
+    return accepted, rejected, "ok"
+
+
+def dependency_review(record, reviews=None):
     services = index(objects(record.get("services"), "services"), "asset_id")
     dependents = {asset: set() for asset in services}
     for asset, service in services.items():
@@ -49,9 +107,22 @@ def dependency_review(record):
         failed = services[scenario["failed_asset_id"]]
         reached = [a for a in scenario["affected_asset_ids"]
                    if services[a].get("criticality_tier") in ("critical", "high")]
+        mtds = [services[a]["mtd_minutes"] for a in scenario["affected_asset_ids"] if nonnegative_number(
+            services[a].get("mtd_minutes"))]
+        scenario["business_impact"] = {
+            "services_lost": len(scenario["affected_asset_ids"]),
+            "critical_or_high": reached,
+            "tightest_mtd_minutes": min(mtds) if mtds else None,
+            "summary": (f"Loss of {scenario['failed_asset_id']} takes down {len(scenario['affected_asset_ids'])} "
+                        f"dependent service(s)" + (f"; the tightest MTD among them is {min(mtds)} min" if mtds else "")),
+        }
         if reached and not failed.get("redundant"):
             spofs.append({"asset_id": scenario["failed_asset_id"], "impacts": reached,
-                          "recommendation": "Add redundancy or a tested failover, or accept the risk formally."})
+                          "business_impact": scenario["business_impact"],
+                          "evidence": {"redundant": failed.get("redundant", False),
+                                       "dependents": sorted(scenario["affected_asset_ids"])},
+                          "recommendation": "Add redundancy or a tested failover, or accept the risk formally.",
+                          "provenance": "deterministic_graph_analysis"})
 
     threats = []
     for entry in objects(record.get("threats", []), "threats"):
@@ -83,9 +154,40 @@ def dependency_review(record):
         listed = {(t["asset_id"], t["stride"]) for t in threats}
         for category, why in reasons:
             if (asset, category) not in listed:
-                suggestions.append({"asset_id": asset, "stride": category, "why": why, "provenance": "ai_inferred"})
-    return {"failure_scenarios": failure_scenarios, "single_points_of_failure": spofs, "threats": threats,
-            "suggested_threats": suggestions, "status": "draft_for_review"}
+                suggestions.append({"asset_id": asset, "stride": category, "why": why,
+                                    "recommendation": RECOMMEND[category],
+                                    "evidence": {k: service.get(k) for k in ("zone", "internet_facing", "data_classes",
+                                                                              "admin_interface", "ai_component")
+                                                 if service.get(k) not in (None, False, [])},
+                                    "provenance": "rule_based", "review_status": "pending_human_review"})
+    ai_suggestions, ai_rejected, ai_status = ([], [], "not_requested")
+    if record.get("ai_assist"):
+        ai_suggestions, ai_rejected, ai_status = ai_threats(services, dependents, spofs)
+    reviews = reviews or {}
+    for item in suggestions + ai_suggestions:
+        decision = reviews.get((item["asset_id"], item["stride"]))
+        if decision:
+            item["review_status"] = decision["decision"]
+            item["reviewed_by"] = decision["reviewer"]
+    # Dependency graph and criticality of each dependency (transitive dependents).
+    reach = {s["failed_asset_id"]: s["affected_asset_ids"] for s in failure_scenarios}
+    graph = {
+        "nodes": [{"asset_id": a, "criticality_tier": services[a].get("criticality_tier"),
+                   "redundant": bool(services[a].get("redundant")), "dependents": len(reach.get(a, []))}
+                  for a in sorted(services)],
+        "edges": [{"from": a, "to": d, "type": "depends_on"} for a in sorted(services)
+                  for d in services[a].get("depends_on", [])],
+    }
+    critical = sorted(({"asset_id": a, "transitive_dependents": len(r)} for a, r in reach.items()),
+                      key=lambda x: (-x["transitive_dependents"], x["asset_id"]))
+    return {"graph": graph, "critical_dependencies": critical, "failure_scenarios": failure_scenarios,
+            "single_points_of_failure": spofs, "threats": threats,
+            "suggested_threats": suggestions, "ai_suggested_threats": ai_suggestions,
+            "ai_rejected_output": ai_rejected, "ai_status": ai_status,
+            "provenance_legend": {"deterministic_graph_analysis": "computed from depends_on",
+                                  "rule_based": "fixed rules over asset attributes",
+                                  "ai_inferred": "LLM proposal validated against the graph; needs human review"},
+            "status": "draft_for_review"}
 
 
 def utc_timestamp(value, field):
@@ -149,6 +251,21 @@ def audit_sla_text(text):
     return vague, issues
 
 
+AMBIGUOUS_PARTIES = ("as agreed", "the parties", "jointly", "mutually agreed", "tbd", "to be determined",
+                     "either party", "relevant team", "appropriate personnel")
+
+
+def audit_sla_responsibilities(text):
+    """Who must act, and how problems escalate (SRS M12-02)."""
+    lowered = " " + text.casefold() + " "
+    gaps = [f"Ambiguous responsibility: '{term}'." for term in AMBIGUOUS_PARTIES if term in lowered]
+    if not re.search(r"\b(provider|vendor|supplier|contractor|customer|client)\s+(shall|must|will)\b", lowered):
+        gaps.append("No party is named as responsible (for example 'the provider shall').")
+    if not re.search(r"escalat|point of contact|contact .{0,30}within|notify .{0,40}within|service desk|on-call", lowered):
+        gaps.append("No escalation procedure or contact with a response time.")
+    return gaps
+
+
 def continuity_review(profile, record):
     slas = []
     for item in objects(record.get("slas", []), "slas"):
@@ -165,8 +282,9 @@ def continuity_review(profile, record):
         entry = {"clause_ref": ref, "checks": checks}
         if "text" in item:
             vague, issues = audit_sla_text(text_field(item["text"], "text"))
-            entry["wording"] = {"vague_terms": vague, "issues": issues,
-                                "enforceable": not issues}
+            gaps = audit_sla_responsibilities(item["text"])
+            entry["wording"] = {"vague_terms": vague, "issues": issues, "enforceable": not issues,
+                                "responsibility_and_escalation_gaps": gaps, "complete": not issues and not gaps}
         slas.append(entry)
 
     deadlines = []

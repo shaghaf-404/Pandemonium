@@ -191,7 +191,15 @@ def generate_policy(corpus, record):
         c for c in detect_conflicts(corpus, framework_sources(corpus, frameworks))
         if c["first"].get("control_id") in trace or any(w.get("control_id") in trace for w in c["with"])
     ]
+    owner = record.get("owner") or "CISO"
     return {
+        "policy_id": f"POL-{topic_key.upper().replace('_', '-')}",
+        "document_control": {
+            "owner": owner, "version": None, "review_status": "draft",
+            "approval": {"status": "pending", "required_role": "ciso", "approved_by": None, "approved_at": None},
+            "review_cycle": "annual", "classification": "internal",
+            "generated_by": "deterministic template", "traceability": "every statement lists the controls it implements",
+        },
         "organization": organization,
         "topic": topic_key,
         "frameworks": frameworks,
@@ -257,6 +265,16 @@ def assess_ai_systems(record, assets):
             add(severity, ["ISO42001:A.6", "ISO42001:A.9"],
                 "LLM component without recorded prompt-injection controls"
                 + (f" while reading untrusted input ({', '.join(map(str, untrusted))})." if untrusted else "."))
+        model = system.get("model", {}) if isinstance(system.get("model"), dict) else {}
+        for field, label in (("version", "model version"), ("provider", "model provider")):
+            if not model.get(field):
+                add("low", ["ISO42001:A.6"], f"No {label} recorded.")
+        if not system.get("purpose"):
+            add("medium", ["ISO42001:A.9"], "No intended purpose recorded.")
+        if not system.get("data_classification"):
+            add("medium", ["ISO42001:A.7"], "No data classification recorded.")
+        if disruptive and not system.get("human_approval_required"):
+            add("medium", ["ISO42001:A.9"], "No list of actions that require human approval.")
         if not system.get("evaluation", {}).get("metrics"):
             add("medium", ["ISO42001:A.6"], "No recorded evaluation metrics (e.g. precision, recall, verification rate).")
         if not system.get("decision_logging"):
@@ -264,10 +282,36 @@ def assess_ai_systems(record, assets):
         if not system.get("impact_assessment_ref"):
             add("medium", ["ISO42001:6.1.4", "ISO42001:A.5"], "No AI impact assessment reference.")
         worst = max((SEVERITY[i["severity"]] for i in issues), default=0)
+        hosting = model.get("hosting", "unknown")
+        personal = bool(data & {"pii", "personal_data", "credentials"})
         results.append({
             "system_id": system_id, "name": system.get("name"), "owner": system.get("owner"),
-            "autonomy": autonomy, "model_risk": next((k for k, v in SEVERITY.items() if v == worst), "low"),
+            "model": {"name": model.get("name"), "version": model.get("version"), "provider": model.get("provider"),
+                      "deployment": "local" if hosting == "local" else "external" if hosting == "remote" else "unknown"},
+            "purpose": system.get("purpose"), "data_classification": system.get("data_classification"),
+            "autonomy": autonomy,
+            "privilege_boundaries": {"actions": system.get("actions", []), "target_assets": targets,
+                                     "scope_allowlist": system.get("scope_allowlist"),
+                                     "human_approval_required": system.get("human_approval_required", [])},
+            "prompt_injection_controls": system.get("prompt_injection_controls", []),
+            "data_minimization": system.get("data_minimization"),
+            "privacy": {
+                "processes_personal_data": personal,
+                "data_leaves_environment": personal and hosting == "remote",
+                "lawful_basis": system.get("lawful_basis"),
+                "gdpr_considerations": ["Art. 5(1)(c) minimization", "Art. 6 lawful basis", "Art. 22 automated decisions",
+                                        "Art. 44 transfers"] if personal else [],
+                "pdpl_considerations": ["Art. 2 consent or legal basis", "Art. 14 cross-border transfer licence"]
+                if personal else [],
+            },
+            "iso42001": sorted({c for issue in issues for c in issue["controls"] if c.startswith("ISO42001")}),
+            "evaluation_history": system.get("evaluation_history", [])
+            + ([{"metrics": system["evaluation"]["metrics"], "source": "register entry"}]
+               if system.get("evaluation", {}).get("metrics") else []),
+            "review_history": system.get("review_history", []),
+            "model_risk": next((k for k, v in SEVERITY.items() if v == worst), "low"),
             "issues": issues, "deployable": worst < SEVERITY["high"],
+            "assessment": "rule_based",
         })
     return {"systems": results, "status": "needs_human_review",
             "summary": {"systems": len(results), "blocked": sum(1 for r in results if not r["deployable"])}}

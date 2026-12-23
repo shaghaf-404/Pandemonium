@@ -187,7 +187,7 @@ class SrsTest(GrcFixture):
         self.assertIn("inc-0042: Blue detected", [e["event"] for e in item["timeline"]])
         self.assertEqual({n["type"] for n in trace["nodes"]},
                          {"risk", "asset", "red_evidence", "blue_evidence", "requirement", "org_control", "policy",
-                          "regulatory_clause"})
+                          "regulatory_clause", "after_action"})
 
     # M01-06 and E04-01 -----------------------------------------------------
 

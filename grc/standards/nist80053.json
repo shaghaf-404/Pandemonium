@@ -121,7 +121,15 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-11",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "obligations": [
+    {
+     "type": "retention_org_defined",
+     "scope": [
+      "audit_logs"
+     ]
+    }
+   ]
   },
   {
    "control_id": "NIST80053:CA-8",
@@ -273,7 +281,15 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-6",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "obligations": [
+    {
+     "type": "notify_org_defined",
+     "scope": [
+      "personal_data"
+     ]
+    }
+   ]
   },
   {
    "control_id": "NIST80053:IR-8",

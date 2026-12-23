@@ -7,6 +7,7 @@ retrieved context; its output is validated against that context before use.
 Every result is a proposal that a human reviewer confirms.
 """
 
+import hashlib
 import json
 import math
 import re
@@ -131,9 +132,14 @@ def extract_obligations(text):
         if deletion_words or (retention_words and match[1] != "within"):
             found.append({"type": "retention_max_days", "days": int(match[2]) * UNIT_DAYS[match[3]], "scope": scope})
     if re.search(r"\b(notif|report|inform)", lowered):
+        recipient = re.search(r"\b(?:to|notify|inform)\s+the\s+((?:[a-z]+\s){0,3}(?:authority|regulator|centre|center|"
+                              r"commission|supervisor|supervisory authority|ministry))", lowered)
         for match in re.finditer(r"within\s+(\d+)\s+(hour|day)s?", lowered):
             hours = int(match[1]) * (24 if match[2] == "day" else 1)
-            found.append({"type": "notify_within_hours", "hours": hours, "scope": scope})
+            item = {"type": "notify_within_hours", "hours": hours, "scope": scope}
+            if recipient:
+                item["audience"] = recipient[1].strip()
+            found.append(item)
     if re.search(r"\bpatch", lowered):
         for match in re.finditer(r"within\s+(\d+)\s+(day|week|month)s?", lowered):
             found.append({"type": "patch_within_days", "days": int(match[1]) * UNIT_DAYS[match[2]], "scope": ["systems"]})
@@ -167,8 +173,10 @@ def arabic_obligations(text, scope):
         unit, days = AR_UNITS[match[3]]
         value = int(match[2])
         if notify:
-            found.append({"type": "notify_within_hours", "hours": value if unit == "hour" else value * days * 24,
-                          "scope": scope})
+            item = {"type": "notify_within_hours", "hours": value if unit == "hour" else value * days * 24, "scope": scope}
+            if "المركز" in text:
+                item["audience"] = "PDPC"
+            found.append(item)
         elif delete and days:
             found.append({"type": "retention_max_days", "days": value * days, "scope": scope})
     if delete and re.search(r"(بناء على طلب|بناءً على طلب|عند طلب)", text):
@@ -348,11 +356,62 @@ def heuristic_mapping(clause, candidate, corpus, clause_obligations):
         "control_id": control["control_id"],
         "framework_id": control["framework_id"],
         "relationship": hint,
+        "classification": hint,
         "confidence": min(0.95, round(candidate["score"], 2)),
         "rationale": " ".join(basis + notes),
         "basis": {"shared_concepts": shared, "text_similarity": candidate["text_similarity"], "parameter_checks": notes},
+        **mapping_detail(clause, control, clause_obligations, corpus),
         "method": "retrieval_heuristic",
         "provenance": "ai_inferred",
+        "review_status": "pending_human_review",
+    }
+
+
+ACTORS = re.compile(r"\b(data controllers?|controllers?|processors?|regulated entit(?:y|ies)|service providers?|"
+                    r"merchants?|operators?|employers?|banks?|entities)\b|(المتحكم|المعالج|الحائز|الجهة|الجهات)",
+                    re.IGNORECASE)
+EXCEPTIONS = re.compile(r"\b(unless|except|excluding|other than|provided that|where feasible)\b[^.;]*|"
+                        r"(إلا إذا|باستثناء|ما لم)[^.؛]*", re.IGNORECASE)
+
+
+def clause_structure(text):
+    """Responsibilities, exceptions and deadlines stated in a clause."""
+    return {
+        "responsible_parties": sorted({(m[1] or m[2]).casefold() for m in ACTORS.finditer(text)}),
+        "exceptions": [m[0].strip() for m in EXCEPTIONS.finditer(text)][:5],
+        "obligations": extract_obligations(text),
+    }
+
+
+def mapping_detail(clause, control, clause_obligations, corpus):
+    """Source, target, common and missing obligations, scope differences (SRS M09-02)."""
+    structure = clause_structure(clause["text"])
+    theirs = control.get("obligations", [])
+    mine_types = {o["type"] for o in clause_obligations}
+    their_types = {o["type"] for o in theirs}
+    differences = []
+    if structure["responsible_parties"]:
+        differences.append(f"Clause binds {', '.join(structure['responsible_parties'])}; "
+                           f"control applies to: {control.get('applicable_scope', 'its framework scope')}.")
+    if structure["exceptions"]:
+        differences.append("Clause exceptions: " + "; ".join(structure["exceptions"]))
+    clause_scopes = sorted({sc for o in clause_obligations for sc in o["scope"]})
+    control_scopes = sorted({sc for o in theirs for sc in o["scope"]})
+    if clause_scopes and control_scopes and clause_scopes != control_scopes:
+        differences.append(f"Data scope differs: clause {', '.join(clause_scopes)} vs control {', '.join(control_scopes)}.")
+    return {
+        "source": {"document": clause.get("source"), "requirement": clause.get("clause_id"),
+                   "citation": citation(clause), "responsible_parties": structure["responsible_parties"],
+                   "exceptions": structure["exceptions"]},
+        "target": {"framework_id": control["framework_id"],
+                   "framework": corpus.frameworks[control["framework_id"]]["name"],
+                   "control_id": control["control_id"], "reference": control["ref"], "title": control["title"],
+                   "source_reference": control.get("source_reference"), "review_status": control.get("review_status")},
+        "common_obligations": sorted(mine_types & their_types),
+        "missing_obligations": sorted(mine_types - their_types),
+        "control_only_obligations": sorted(their_types - mine_types),
+        "scope_differences": differences,
+        "supporting_evidence": {"clause_text": clause["text"][:600], "control_summary": control["summary"]},
     }
 
 
@@ -401,8 +460,11 @@ def llm_mappings(clause, candidates, corpus):
             "rationale": item["rationale"].strip(),
             "basis": {"evidence_quote": quote.strip(), "shared_concepts": candidate["shared_concepts"],
                       "text_similarity": candidate["text_similarity"]},
+            **mapping_detail(clause, corpus.controls[item["control_id"]], extract_obligations(clause["text"]), corpus),
+            "classification": item["relationship"],
             "method": "llm_rag",
             "provenance": "ai_inferred",
+            "review_status": "pending_human_review",
         })
     return accepted, rejected
 
@@ -425,6 +487,8 @@ def detect_conflicts(corpus, sources):
                 continue  # a framework reconciles its own provisions
             if b["type"] in ("retention_min_days", "transfer_restricted") and a["type"] != b["type"]:
                 ref_a, a, ref_b, b = ref_b, b, ref_a, a  # anchor on the obligation that keeps or blocks data
+            if b["type"] in ("retention_org_defined", "notify_org_defined"):
+                ref_a, a, ref_b, b = ref_b, b, ref_a, a  # anchor on the measurable side
             direct = bool(set(a["scope"]) & set(b["scope"]))
             pair = {a["type"], b["type"]}
             entry = None
@@ -435,31 +499,60 @@ def detect_conflicts(corpus, sources):
                             f"within {high['days']} days. Both cannot be met for the same records.")
                     if not direct:
                         text += f" This applies to records that fall in both scopes ({', '.join(a['scope'])} / {', '.join(b['scope'])})."
-                    entry = ("conflict" if direct else "tension", text)
+                    entry = ("conflict", "genuine_conflict", text) if direct else ("tension", "different_scope", text)
             elif "retention_min_days" in pair and pair & {"erase_on_request", "minimize_retention"}:
-                entry = ("tension", "A fixed minimum retention period can block erasure or storage-limitation duties for "
+                entry = ("tension", "regulatory_tension", "A fixed minimum retention period can block erasure or storage-limitation duties for "
                          "records that contain personal data. Check whether a legal-obligation exception applies (for example "
                          "GDPR Art. 17(3)(b)); a contractual requirement alone may not qualify.")
             elif pair == {"transfer_restricted", "portability_right"}:
-                entry = ("tension", "A portability request to a recipient abroad can collide with a transfer restriction or licensing requirement.")
+                entry = ("tension", "regulatory_tension",
+                         "A portability request to a recipient abroad can collide with a transfer restriction or licensing requirement.")
             elif a["type"] == b["type"] == "notify_within_hours" and a["hours"] != b["hours"]:
-                entry = ("harmonize", f"Notice windows differ ({a['hours']} h vs {b['hours']} h). Plan for the stricter window.")
+                same_audience = a.get("audience") is None or b.get("audience") is None or a.get("audience") == b.get("audience")
+                entry = ("harmonize", "partial_overlap" if same_audience else "different_applicability",
+                         f"Notice windows differ ({a['hours']} h vs {b['hours']} h)"
+                         + ("" if same_audience else f" and go to different authorities ({a.get('audience')} vs {b.get('audience')})")
+                         + ". Not a conflict: plan for the stricter window where both apply.")
+            elif pair & {"retention_org_defined"} and pair & {"retention_min_days", "retention_max_days"}:
+                entry = ("missing_evidence", "missing_evidence",
+                         "One requirement leaves the retention period organization-defined. The comparison cannot be made "
+                         "until the organization records its chosen period as evidence.")
+            elif pair & {"notify_org_defined"} and pair & {"notify_within_hours"}:
+                entry = ("missing_evidence", "missing_evidence",
+                         "One requirement leaves the reporting time organization-defined. Record the chosen time to compare it.")
             if not entry:
                 continue
-            kind, explanation = entry
+            kind, category, explanation = entry
             anchor = json.dumps([ref_a, a], sort_keys=True)
             key = (kind, anchor, explanation)
             item = grouped.setdefault(key, {
-                "kind": kind, "explanation": explanation, "first": {**ref_a, "obligation": a}, "with": [],
+                "conflict_id": "cf-" + hashlib.sha256(json.dumps([kind, anchor, explanation]).encode()).hexdigest()[:12],
+                "kind": kind, "category": category, "explanation": explanation,
+                "first": {**ref_a, "obligation": a}, "with": [],
                 "status": "informational" if kind == "harmonize" else "needs_human_review",
+                "verified_legal_conflict": False,
+                "resolution": None,
+                "note": "GRC never resolves a conflict. A reviewer must record a decision with rationale.",
             })
             other = {**ref_b, "obligation": b}
             if other not in item["with"]:
                 item["with"].append(other)
     conflicts = list(grouped.values())
-    rank = {"conflict": 0, "tension": 1, "harmonize": 2}
+    rank = {"conflict": 0, "tension": 1, "missing_evidence": 2, "harmonize": 3}
+    for item in grouped.values():
+        item["references"] = [reference(corpus, party) for party in [item["first"], *item["with"]]]
     conflicts.sort(key=lambda c: (rank[c["kind"]], "source" not in c["first"]))
     return conflicts
+
+
+def reference(corpus, party):
+    """Both sides of a conflict, as a reviewer needs to see them."""
+    if party.get("control_id"):
+        control = corpus.controls[party["control_id"]]
+        return {"control_id": control["control_id"], "framework": corpus.frameworks[control["framework_id"]]["name"],
+                "ref": control["ref"], "title": control["title"], "summary": control["summary"],
+                "source_reference": control.get("source_reference"), "review_status": control.get("review_status")}
+    return {"source": party.get("source"), "clause_id": party.get("clause_id"), "citation": party.get("citation")}
 
 
 def framework_sources(corpus, frameworks):
@@ -548,7 +641,8 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
                    "retrieval": "tf-idf + concept vocabulary over pre-loaded catalogs"},
         "summary": {"clauses": len(requirements), **summary,
                     "conflicts": sum(1 for c in conflicts if c["kind"] == "conflict"),
-                    "tensions": sum(1 for c in conflicts if c["kind"] == "tension")},
+                    "tensions": sum(1 for c in conflicts if c["kind"] == "tension"),
+                    "conflict_categories": dict(Counter(c["category"] for c in conflicts))},
         "requirements": requirements,
         "conflicts": conflicts,
         "status": "needs_human_review",

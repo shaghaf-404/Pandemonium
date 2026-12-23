@@ -349,7 +349,7 @@ CONCEPT_POLICY = {
 }
 
 
-def after_action(report, targets=None, narrator=None):
+def after_action(report, targets=None, narrator=None, profile=None):
     """Draft a structured after-action review from the evidence used for risk scoring.
 
     Every statement is derived from stored records. An optional narrator (LLM)
@@ -406,10 +406,58 @@ def after_action(report, targets=None, narrator=None):
          "status": "proposed", "approval_required_from": "policy owner / CISO"}
         for entry in proposals.values()
     ]
+    owner = (profile or {}).get("owner", "Asset owner")
+    evidence = sorted({e for i in report["incidents"] for e in i.get("evidence_event_ids", [])}
+                      | {f"finding:{f['finding_id']}" for f in report["findings"]}
+                      | {f"incident:{i['incident_id']}" for i in report["incidents"]})
+    corrective = []
+    for finding in report["findings"]:
+        if not finding["verified_containment"]:
+            corrective.append({"action": f"Contain and fix {finding['finding_id']}; retest before closing the risk",
+                               "owner": owner, "status": "open", "source": finding["risk_id"]})
+        else:
+            corrective.append({"action": f"Remediate the root cause of {finding['finding_id']} (containment is not a fix)",
+                               "owner": owner, "status": "open", "source": finding["risk_id"]})
+    for proposal in proposals.values():
+        corrective.append({"action": f"Review {proposal['policy']} against {', '.join(proposal['controls'][:4])}",
+                           "owner": "Policy owner / CISO", "status": "open", "source": "compliance drift"})
+    for item in incidents:
+        for step in item["follow_up"]:
+            corrective.append({"action": f"{item['incident_id']}: {step}", "owner": "Blue team lead", "status": "open",
+                               "source": item["incident_id"]})
+    downtime = []
+    for item in report["incidents"]:
+        timeline = item["timeline"]
+        if profile and timeline.get("t_attack_start") and timeline.get("t_recover"):
+            start = datetime.fromisoformat(timeline["t_attack_start"].replace("Z", "+00:00"))
+            end = datetime.fromisoformat(timeline["t_recover"].replace("Z", "+00:00"))
+            minutes = round((end - start).total_seconds() / 60, 2)
+            downtime.append({"incident_id": item["incident_id"], "observed_minutes": minutes,
+                             "mtd_minutes": profile["mtd_minutes"], "within_mtd": minutes <= profile["mtd_minutes"],
+                             "note": "observed evidence, not a configuration; a breach of MTD is recorded, not rejected"})
+    sla = [{"incident_id": i["incident_id"], **{k: v for k, v in i["kpis"].items()}} for i in incidents]
+    contained = [i for i in report["incidents"] if i.get("residual_status") == "contained"]
     review = {
         "status": "draft_for_review",
         "exercise_run_id": report["exercise_run_id"],
         "asset_id": report["asset_id"],
+        "summary": (f"{len(report['findings'])} verified finding(s) and {len(report['incidents'])} incident(s) on "
+                    f"{report['asset_id']} in {report['exercise_run_id']}; "
+                    f"{len(contained)} incident(s) contained; residual risk "
+                    f"{report.get('posture', {}).get('residual', 'n/a')} (inherent "
+                    f"{report.get('posture', {}).get('inherent', 'n/a')})."),
+        "affected_assets": sorted({report["asset_id"], *[i.get("asset_id") for i in report["incidents"] if i.get("asset_id")]}),
+        "evidence": evidence,
+        "root_cause": root_causes if root_causes else {"status": "unknown",
+                                                       "note": "No verified finding explains the incident yet"},
+        "sla_comparison": sla,
+        "containment_outcome": [{"incident_id": i["incident_id"], "residual_status": i.get("residual_status") or "unknown",
+                                 "containment_action": i.get("containment_action")} for i in report["incidents"]],
+        "residual_risk": report.get("posture"),
+        "observed_downtime": downtime,
+        "lessons_learned": improve[:10] + [w for w in went_well if "contained" in w][:3],
+        "corrective_actions": corrective,
+        "follow_up_status": {"open": sum(1 for c in corrective if c["status"] == "open"), "closed": 0},
         "incidents": incidents,
         "what_went_well": went_well,
         "what_to_improve": improve,
@@ -445,8 +493,23 @@ def recovery_options(profile, options, budget):
         }
         results.append({**option, **checks, "eligible": all(checks.values())})
     eligible = [item for item in results if item["eligible"]]
+    tier = profile["criticality_tier"]
+    if tier in ("critical", "high"):
+        rank = lambda item: (item["recovery_minutes"] + profile["wrt_minutes"], item["data_loss_minutes"], item["cost"])  # noqa: E731
+        basis = (f"{tier} asset: among options that meet RTO, MTD, RPO and budget, the fastest recovery wins "
+                 "(then least data loss, then cost)")
+    else:
+        rank = lambda item: (item["cost"], item["recovery_minutes"])  # noqa: E731
+        basis = f"{tier} asset: among options that meet RTO, MTD, RPO and budget, the cheapest wins"
+    recommended = min(eligible, key=rank, default=None)
+    for item in results:
+        item["failed_checks"] = [k for k in ("within_budget", "meets_rto", "within_mtd", "within_rpo") if not item[k]]
+        item["expected_downtime_minutes"] = item["recovery_minutes"] + profile["wrt_minutes"]
+        item["mtd_headroom_minutes"] = profile["mtd_minutes"] - item["expected_downtime_minutes"]
     return {
         "options": results,
-        "recommended": min(eligible, key=lambda item: item["cost"], default=None),
+        "recommended": recommended,
+        "basis": basis if recommended else "No option meets every constraint; see failed_checks for each option",
+        "business_impact": {"criticality_tier": tier, "mtd_minutes": profile["mtd_minutes"], "rpo_minutes": profile["rpo_minutes"]},
         "status": "draft_for_review",
     }

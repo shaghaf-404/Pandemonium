@@ -411,6 +411,14 @@ class Handler(BaseHTTPRequestHandler):
                         "superseded_by")
                 self.respond(200, [{**dict(zip(keys, r)), "languages": json.loads(r[6] or "[]")} for r in rows])
                 return
+            if request.path == "/api/v1/optimizer-runs":
+                with closing(sqlite3.connect(self.database)) as db:
+                    rows = db.execute("SELECT at, payload FROM optimizer_runs ORDER BY seq DESC LIMIT 20").fetchall()
+                self.respond(200, [{"at": at, **json.loads(payload)} for at, payload in rows])
+                return
+            if request.path == "/api/v1/policies":
+                self.respond(200, self.policies())
+                return
             if request.path == "/api/v1/recovery-plans":
                 self.respond(200, self.recovery_plans(params.get("asset_id", [None])[0]))
                 return
@@ -484,8 +492,16 @@ class Handler(BaseHTTPRequestHandler):
                         (report_id,)).fetchall()
                 if row is None:
                     raise KeyError(report_id)
+                with closing(sqlite3.connect(self.database)) as db:
+                    decisions = [json.loads(r[0]) for r in db.execute(
+                        "SELECT payload FROM conflict_reviews WHERE report_id = ? ORDER BY seq", (report_id,))]
                 keys = ("clause_id", "control_id", "decision", "relationship", "rationale", "reviewed_by", "recorded_at")
-                self.respond(200, {**json.loads(row[0]), "reviews": [dict(zip(keys, r)) for r in reviews]})
+                report = json.loads(row[0])
+                for conflict in report["conflicts"]:
+                    history = [d for d in decisions if d["conflict_id"] == conflict["conflict_id"]]
+                    conflict["review_history"] = history
+                    conflict["review_status"] = history[-1]["decision"] if history else "pending_human_review"
+                self.respond(200, {**report, "reviews": [dict(zip(keys, r)) for r in reviews]})
                 return
             if request.path == "/api/v1/assets/profile":
                 asset_id = params.get("asset_id", [None])[0]
@@ -505,7 +521,8 @@ class Handler(BaseHTTPRequestHandler):
                 report = self.report(asset_id, run_id, params.get("method", ["product"])[0], options)
                 if request.path.endswith("/after-action"):
                     targets = {key: float(params[key][0]) for key in ("mttd_sec", "mttc_sec", "mttr_sec") if key in params}
-                    report = after_action(report, targets, narrate if params.get("narrate") == ["1"] else None)
+                    report = after_action(report, targets, narrate if params.get("narrate") == ["1"] else None,
+                                          self.assets[asset_id])
                 self.respond(200, report)
                 return
             if request.path == "/api/v1/treatments":
@@ -526,13 +543,12 @@ class Handler(BaseHTTPRequestHandler):
     def handle_post(self):
         path = urlsplit(self.path).path
         calculations = {
-            "/api/v1/treatments/optimize": lambda data: select_treatments(data.get("options"), data.get("budget")),
+            "/api/v1/treatments/optimize": lambda data: self.optimize(data),
             "/api/v1/compliance/extract": extract_document,
             "/api/v1/compliance/assess": assess_compliance,
-            "/api/v1/threat-model": dependency_review,
+            "/api/v1/threat-model": lambda data: dependency_review(data, self.threat_reviews()),
             "/api/v1/compliance/gaps": lambda data: gap_analysis(
                 self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks")),
-            "/api/v1/policies/generate": lambda data: generate_policy(self.corpus, data),
             "/api/v1/ai-systems/assess": lambda data: assess_ai_systems(data, self.assets),
             "/api/v1/compliance/ask": lambda data: rag.answer(self.corpus, data.get("question"), data.get("frameworks"),
                                                               data.get("sources")),
@@ -547,7 +563,9 @@ class Handler(BaseHTTPRequestHandler):
         }
         stored = {"/api/v1/findings", "/api/v1/incidents", "/api/v1/treatments", "/api/v1/compliance/map",
                   "/api/v1/compliance/reviews", "/api/v1/assets/profile", "/api/v1/breach-clocks",
-                  "/api/v1/org-controls", "/api/v1/ai-systems", "/api/v1/assets/import", "/api/v1/recovery-plans"}
+                  "/api/v1/org-controls", "/api/v1/ai-systems", "/api/v1/assets/import", "/api/v1/recovery-plans",
+                  "/api/v1/policies/generate", "/api/v1/policies/approve", "/api/v1/ai-systems/review",
+                  "/api/v1/compliance/conflicts/review", "/api/v1/threat-model/review"}
         routes = stored | calculations.keys() | asset_calculations.keys()
         if path not in routes:
             self.respond(404, {"error": "Unknown endpoint"})
@@ -585,6 +603,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.import_assets(record)
             elif path == "/api/v1/recovery-plans":
                 self.store_recovery_plan(record)
+            elif path == "/api/v1/threat-model/review":
+                self.review_threat(record)
+            elif path == "/api/v1/compliance/conflicts/review":
+                self.review_conflict(record)
+            elif path == "/api/v1/policies/generate":
+                self.store_policy(record)
+            elif path == "/api/v1/policies/approve":
+                self.approve_policy(record)
+            elif path == "/api/v1/ai-systems/review":
+                self.review_ai_system(record)
             elif path == "/api/v1/org-controls":
                 self.store_org_controls(record)
             elif path == "/api/v1/ai-systems":
@@ -641,7 +669,7 @@ class Handler(BaseHTTPRequestHandler):
                 key: record[key] for key in (
                     "finding_id", "exercise_run_id", "target_asset", "title", "exploit_status",
                     "cwe_id", "stride_category", "mitre_technique_id", "cvss_vector", "provenance",
-                    "created_at",
+                    "created_at", "confirmation", "verification_state",
                 ) if key in record
             }
             if chain:
@@ -802,6 +830,14 @@ class Handler(BaseHTTPRequestHandler):
                                                            "note": "Identical content was already ingested; nothing re-indexed"}})
                 return
         result = map_document(self.corpus, clauses, source, frameworks, record.get("top_k", 5))
+        synthetic = bool(record.get("synthetic", False))
+        for conflict in result["conflicts"]:
+            parties = [conflict["first"], *conflict["with"]]
+            from_document = any(p.get("source") == source for p in parties)
+            conflict["hypothetical"] = synthetic and from_document
+            conflict["label"] = ("HYPOTHETICAL: involves a synthetic demonstration document" if conflict["hypothetical"]
+                                 else "Potential issue between real frameworks; not a verified legal conflict"
+                                 if not from_document else "Involves the uploaded document; requires legal review")
         report_id = "map-" + hashlib.sha256(json.dumps([document["sha256"], result["frameworks"]]).encode()).hexdigest()[:12]
         version = (previous[1] + 1) if previous and previous[0] != document["sha256"] else (previous[1] if previous else 1)
         result = {"report_id": report_id, **result,
@@ -831,6 +867,60 @@ class Handler(BaseHTTPRequestHandler):
             self.corpus.documents = [d for d in getattr(self.corpus, "documents", []) if d["report_id"] != previous[2]]
         self.corpus.index_document(result)
         self.respond(201 if inserted else 200, result)
+
+    def optimize(self, data):
+        result = select_treatments(data.get("options"), data.get("budget"), data.get("risk_scores"))
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO optimizer_runs (at, payload) VALUES (?, ?)", (now(), json.dumps(result)))
+        return result
+
+    def threat_reviews(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT payload FROM threat_reviews ORDER BY seq").fetchall()
+        reviews = {}
+        for (payload,) in rows:
+            entry = json.loads(payload)
+            reviews[(entry["asset_id"], entry["stride"])] = entry
+        return reviews
+
+    def review_threat(self, record):
+        reviewer = self.authorize("confirm_threats") or text_field(record.get("reviewer"), "reviewer")
+        if record.get("decision") not in ("confirmed", "rejected"):
+            raise ValueError("decision must be confirmed or rejected")
+        from resilience import STRIDE
+        if record.get("stride") not in STRIDE:
+            raise ValueError("stride must be a STRIDE category")
+        entry = {"asset_id": text_field(record.get("asset_id"), "asset_id"), "stride": record["stride"],
+                 "decision": record["decision"], "rationale": text_field(record.get("rationale"), "rationale"),
+                 "reviewer": reviewer, "decided_at": now(), "source_provenance": record.get("source_provenance")}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO threat_reviews (payload) VALUES (?)", (json.dumps(entry),))
+        self.respond(201, entry)
+
+    CONFLICT_DECISIONS = ("confirmed_conflict", "not_a_conflict", "resolved_by_exception", "escalated_to_legal",
+                          "accepted_with_mitigation")
+
+    def review_conflict(self, record):
+        """Human decision on a detected conflict; GRC never resolves one itself (SRS E03-01)."""
+        reviewer = self.authorize("review_compliance") or text_field(record.get("reviewer"), "reviewer")
+        decision = record.get("decision")
+        if decision not in self.CONFLICT_DECISIONS:
+            raise ValueError("decision must be one of: " + ", ".join(self.CONFLICT_DECISIONS))
+        rationale = text_field(record.get("rationale"), "rationale")
+        report = self.stored_report(text_field(record.get("report_id"), "report_id"))
+        if report is None:
+            raise ValueError("Unknown report_id")
+        conflict = next((c for c in report["conflicts"] if c["conflict_id"] == record.get("conflict_id")), None)
+        if conflict is None:
+            raise ValueError("Unknown conflict_id for this report")
+        entry = {"report_id": report["report_id"], "conflict_id": conflict["conflict_id"], "decision": decision,
+                 "rationale": rationale, "reviewer": reviewer, "authenticated": bool(self.directory().identify(
+                     self.headers.get("Authorization"))), "decided_at": now(),
+                 "references_reviewed": conflict["references"]}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO conflict_reviews (report_id, conflict_id, payload) VALUES (?, ?, ?)",
+                       (entry["report_id"], entry["conflict_id"], json.dumps(entry)))
+        self.respond(201, entry)
 
     def stored_report(self, report_id):
         with closing(sqlite3.connect(self.database)) as db:
@@ -1175,6 +1265,77 @@ class Handler(BaseHTTPRequestHandler):
         with closing(sqlite3.connect(self.database)) as db:
             return [json.loads(row[0]) for row in db.execute("SELECT payload FROM ai_systems ORDER BY system_id")]
 
+    # Policies (SRS M08-03) ----------------------------------------------------
+
+    def store_policy(self, record):
+        policy = generate_policy(self.corpus, record)
+        author = self.directory().identify(self.headers.get("Authorization"))
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT MAX(version) FROM policies WHERE policy_id = ?", (policy["policy_id"],)).fetchone()
+            version = (row[0] or 0) + 1
+            policy["document_control"].update(version=version, created_at=now(),
+                                              created_by=author[0] if author else "unauthenticated")
+            db.execute("INSERT INTO policies VALUES (?, ?, ?)", (policy["policy_id"], version, json.dumps(policy)))
+        self.respond(200, policy)
+
+    def policies(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT payload FROM policies p WHERE version = (SELECT MAX(version) FROM policies q "
+                              "WHERE q.policy_id = p.policy_id) ORDER BY policy_id").fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def approve_policy(self, record):
+        decision = record.get("decision")
+        if decision not in ("approve", "reject"):
+            raise ValueError("decision must be approve or reject")
+        name = self.authorize("approve_policy")
+        rationale = text_field(record.get("rationale"), "rationale")
+        policy_id, version = text_field(record.get("policy_id"), "policy_id"), record.get("version")
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload FROM policies WHERE policy_id = ? AND version = ?", (policy_id, version)).fetchone()
+            if row is None:
+                raise ValueError("Unknown policy_id or version")
+            policy = json.loads(row[0])
+            control = policy["document_control"]
+            if control["approval"]["status"] != "pending":
+                self.respond(409, {"error": f"Policy version already {control['approval']['status']}"})
+                return
+            if control.get("created_by") == name:
+                raise PermissionError(f"Separation of duties: {name} generated this policy version and cannot approve it")
+            control["approval"] = {"status": "approved" if decision == "approve" else "rejected", "approved_by": name,
+                                   "approved_at": now(), "rationale": rationale, "required_role": "ciso"}
+            control["review_status"] = "approved" if decision == "approve" else "changes_required"
+            body = json.dumps(policy, sort_keys=True)
+            control["approval"]["signature"] = self.directory().sign(name, body)
+            db.execute("UPDATE policies SET payload = ? WHERE policy_id = ? AND version = ?",
+                       (json.dumps(policy), policy_id, version))
+        self.respond(200, policy)
+
+    def review_ai_system(self, record):
+        name = self.authorize("review_ai_system")
+        decision = record.get("decision")
+        if decision not in ("approved_for_use", "changes_required", "suspended"):
+            raise ValueError("decision must be approved_for_use, changes_required or suspended")
+        entry = {"at": now(), "reviewer": name or text_field(record.get("reviewer"), "reviewer"), "decision": decision,
+                 "rationale": text_field(record.get("rationale"), "rationale")}
+        evaluation = record.get("evaluation")
+        if evaluation is not None and (not isinstance(evaluation, dict) or not isinstance(evaluation.get("metrics"), dict)):
+            raise ValueError("evaluation must be an object with metrics")
+        with closing(sqlite3.connect(self.database)) as db, db:
+            row = db.execute("SELECT payload FROM ai_systems WHERE system_id = ?", (record.get("system_id"),)).fetchone()
+            if row is None:
+                raise ValueError("Unknown system_id")
+            system = json.loads(row[0])
+            system.setdefault("review_history", []).append(entry)
+            if evaluation:
+                system.setdefault("evaluation_history", []).append({"at": now(), "metrics": evaluation["metrics"],
+                                                                    "evaluator": entry["reviewer"]})
+            db.execute("UPDATE ai_systems SET payload = ? WHERE system_id = ?", (json.dumps(system), system["system_id"]))
+        assessment = assess_ai_systems({"systems": [system]}, self.assets)["systems"][0]
+        self.respond(200, assessment)
+
     def store_ai_systems(self, record):
         self.authorize("manage_ai_registry")
         result = assess_ai_systems(record, self.assets)
@@ -1253,6 +1414,32 @@ class Handler(BaseHTTPRequestHandler):
             for a, r, trigger, inherent, residual, at in history:
                 if a == row["asset_id"] and r == row["exercise_run_id"]:
                     timeline.append({"at": at, "event": f"GRC risk update after {trigger}: {inherent} -> {residual}"})
+            decisions = []
+            for treatment in self.list_treatments(row["exercise_run_id"], row["asset_id"]):
+                if treatment["current"].get("risk_id") not in (row["risk_id"], row["finding_id"], None):
+                    continue
+                t_node = node(f"treatment:{treatment['treatment_id']}", "treatment",
+                              f"{treatment['treatment_id']} {treatment['current'].get('decision') or ''} "
+                              f"{treatment['workflow_state']}".strip())
+                edges.append((risk, t_node, "treated_by"))
+                for step in treatment["history"]:
+                    timeline.append({"at": step["recorded_at"].replace(" ", "T") + "Z" if "T" not in step["recorded_at"]
+                                     else step["recorded_at"],
+                                     "event": f"{treatment['treatment_id']} {step['status']}"
+                                     + (f" by {step.get('approved_by') or step.get('rejected_by')}"
+                                        if step.get("approved_by") or step.get("rejected_by") else "")})
+                current = treatment["current"]
+                decisions.append({"treatment_id": treatment["treatment_id"], "decision": current.get("decision"),
+                                  "action": current.get("action"), "workflow_state": treatment["workflow_state"],
+                                  "requested_by": current.get("requested_by"),
+                                  "approved_by": current.get("approved_by"), "approved_at": current.get("approved_at"),
+                                  "rejected_by": current.get("rejected_by"),
+                                  "signature_valid": current.get("signature_valid")})
+            report = self.report(row["asset_id"], row["exercise_run_id"])
+            review = after_action(report, profile=self.assets[row["asset_id"]])
+            aar_node = node(f"aar:{row['asset_id']}:{row['exercise_run_id']}", "after_action",
+                            f"AAR {row['exercise_run_id']} ({len(review['policy_update_proposals'])} policy updates)")
+            edges.append((risk, aar_node, "reviewed_in"))
             timeline.sort(key=lambda e: e["at"])
             items.append({
                 "risk_id": row["risk_id"], "asset_id": row["asset_id"], "exercise_run_id": row["exercise_run_id"],
@@ -1261,7 +1448,11 @@ class Handler(BaseHTTPRequestHandler):
                                 "chain_steps": len(finding.get("chain", []))},
                 "blue_incidents": [{"incident_id": i["incident_id"], "residual_status": i.get("residual_status"),
                                     "containment_action": i.get("containment_action")} for i in linked],
-                "treatments": row["treatments"], "requirements": controls, "timeline": timeline,
+                "treatments": row["treatments"], "treatment_decisions": decisions,
+                "after_action_summary": {"status": review["status"], "what_to_improve": review["what_to_improve"][:5],
+                                         "policy_update_proposals": [x["policy"] for x in review["policy_update_proposals"]],
+                                         "corrective_actions": review.get("corrective_actions", [])[:5]},
+                "requirements": controls, "timeline": timeline,
                 "after_action": f"/api/v1/after-action?asset_id={row['asset_id']}&exercise_run_id={row['exercise_run_id']}",
             })
         return {"items": items, "nodes": list(nodes.values()),
@@ -1465,6 +1656,12 @@ def init_db(path):
                 relationship TEXT, rationale TEXT, reviewer TEXT, recorded_at TEXT
             )
         """)
+        db.execute("CREATE TABLE IF NOT EXISTS optimizer_runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, payload TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS threat_reviews (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS conflict_reviews (seq INTEGER PRIMARY KEY AUTOINCREMENT, report_id TEXT, "
+                   "conflict_id TEXT, payload TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS policies (policy_id TEXT, version INTEGER, payload TEXT, "
+                   "PRIMARY KEY (policy_id, version))")
         db.execute("CREATE TABLE IF NOT EXISTS ai_usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, month TEXT, "
                    "operation TEXT, model TEXT, document TEXT, incident TEXT, input_tokens INTEGER, output_tokens INTEGER, "
                    "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT)")
