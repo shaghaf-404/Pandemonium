@@ -219,3 +219,7 @@ python -m pytest -q
   configured or supplied by a stable field.
 - Multi-hop workflows beyond the configured prerequisite sequence.
 - CSRF, clickjacking and session-cookie checks (owned by Web & Session).
+- Stateful probes share the target's mutable state. Use a fresh fixture (or
+  order probes deliberately) when several checks mutate the same field; the
+  engine reads a baseline before each mutation and reports a changed baseline as
+  inconclusive rather than inventing a finding.
