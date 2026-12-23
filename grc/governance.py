@@ -24,7 +24,17 @@ DEFAULT_IMPACT_AREAS = {
     "low": dict.fromkeys(OCTAVE_PRIORITIES, "low"),
 }
 # Likelihood levels on a 1-5 scale (team assumptions, documented in the README).
-LIKELIHOOD = {"baseline": 2, "verified": 4, "verified_chain": 5, "contained": 2}
+LIKELIHOOD = {"baseline": 2, "verified": 4, "verified_chain": 5, "contained": 2, "verified_weak": 3}
+# Red's confirmation levels (red/schemas/finding.schema.json). Only a demonstrated
+# exploit earns the full likelihood; header-only configuration issues, exposure and
+# scanner evidence are verified but weaker evidence of exploitability.
+STRONG_CONFIRMATION = {None, "exploit"}
+
+
+def reduction(before, after):
+    """Absolute and percentage risk reduction, reproducible from the two scores."""
+    return {"absolute": before - after,
+            "percent": round(100 * (before - after) / before, 1) if before else 0.0}
 
 
 def banded(score, bands):
@@ -265,7 +275,13 @@ def risk_report(profile, findings, incidents, method="product", options=None, co
             for item in confirmed
         )
         steps = len(finding.get("chain") or [])
-        likelihood = LIKELIHOOD["verified_chain"] if steps >= 2 else LIKELIHOOD["verified"]
+        confirmation = finding.get("confirmation")
+        if confirmation not in STRONG_CONFIRMATION:
+            likelihood, basis = LIKELIHOOD["verified_weak"], f"verified with {confirmation} evidence only"
+        elif steps >= 2:
+            likelihood, basis = LIKELIHOOD["verified_chain"], f"verified multi-step chain ({steps} steps)"
+        else:
+            likelihood, basis = LIKELIHOOD["verified"], "verified single-step finding"
         residual_likelihood = LIKELIHOOD["contained"] if containment else likelihood
         inherent = scorer(profile, likelihood, options)
         residual = scorer(profile, residual_likelihood, options)
@@ -276,16 +292,27 @@ def risk_report(profile, findings, incidents, method="product", options=None, co
             "residual_score": residual["score"],
             "inherent": inherent,
             "residual": residual,
-            "likelihood_basis": (f"verified multi-step chain ({steps} steps)" if steps >= 2
-                                 else "verified single-step finding"),
+            "likelihood_basis": basis,
+            "likelihood": {"inherent": likelihood, "residual": residual_likelihood},
+            "risk_reduction": reduction(inherent["score"], residual["score"]),
             "verified_containment": containment,
             "conflicting_statuses": len(statuses - {None}) > 1,
             "supporting_incident_ids": [item["incident_id"] for item in matches],
             "compliance_drift": compliance_drift(corpus, profile, finding),
         })
+    baseline = scorer(profile, LIKELIHOOD["baseline"], options)["score"]
+    worst_inherent = max((r["inherent_score"] for r in results), default=baseline)
+    worst_residual = max((r["residual_score"] for r in results), default=baseline)
     return {
         "method": method_name,
-        "baseline_score": scorer(profile, LIKELIHOOD["baseline"], options)["score"],
+        "baseline_score": baseline,
+        "posture": {
+            "baseline": baseline, "inherent": worst_inherent, "residual": worst_residual,
+            "before_after": {"before": worst_inherent, "after": worst_residual,
+                             "delta": worst_residual - worst_inherent},
+            "risk_reduction": reduction(worst_inherent, worst_residual),
+            "basis": "highest finding-level score for the asset in this run",
+        },
         "findings": results,
         "incidents": [
             {

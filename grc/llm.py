@@ -2,24 +2,42 @@
 
 Configure with environment variables:
 
-    GRC_LLM_BASE_URL   e.g. http://127.0.0.1:11434/v1 (Ollama) or a hosted API base URL
-    GRC_LLM_MODEL      model name, e.g. llama3.1:8b
-    GRC_LLM_API_KEY    optional bearer key
+    GRC_LLM_BASE_URL        e.g. http://127.0.0.1:11434/v1 (Ollama) or a hosted API base URL
+    GRC_LLM_MODEL           primary model, e.g. llama3.1:8b
+    GRC_LLM_FALLBACK_MODEL  optional second model tried once if the primary fails or times out
+    GRC_LLM_API_KEY         optional bearer key (never stored or logged)
     GRC_LLM_ALLOW_REMOTE=1  required before any non-loopback endpoint is used
+    GRC_LLM_TIMEOUT_SEC     request timeout (default 30)
+    GRC_LLM_MONTHLY_TOKEN_BUDGET  tokens per calendar month (0 or unset = no cap)
+    GRC_LLM_PRICING         path to a pricing JSON (default grc/config/llm_pricing.json)
 
 Without configuration every caller falls back to deterministic logic. Remote
 endpoints are refused by default so synthetic-only data rules cannot be broken
-by accident (handout CNC 419 section 5).
+by accident (SRS A-01). The LLM never decides risk scores, BIA results or
+approvals (SRS A-03).
+
+FinOps: every call is metered through ``DEFAULT_METER`` (set by the server).
+Token counts come from the provider's ``usage`` field when present
+(``measured``); otherwise they are estimated as characters / 4 and labelled
+``estimated``. Costs exist only where pricing is configured, and are always
+labelled estimates computed from that pricing, never billing figures.
 """
 
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+PRICING_FILE = Path(__file__).resolve().parent / "config" / "llm_pricing.json"
+DEFAULT_METER = None
+HEALTH = {"last_ok_at": None, "last_error": None, "last_error_at": None, "consecutive_failures": 0,
+          "last_latency_ms": None, "last_model": None}
 
 
 class LLMError(Exception):
@@ -37,20 +55,64 @@ def configured():
     return bool(base and model)
 
 
+def budget():
+    value = os.environ.get("GRC_LLM_MONTHLY_TOKEN_BUDGET", "0")
+    try:
+        return max(0, int(value))
+    except ValueError:
+        return 0
+
+
+def pricing():
+    path = Path(os.environ.get("GRC_LLM_PRICING", PRICING_FILE))
+    try:
+        return json.loads(path.read_text()).get("models", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def estimate_cost(model, input_tokens, output_tokens):
+    price = pricing().get(model)
+    if not price or price.get("input_per_1k") is None or price.get("output_per_1k") is None:
+        return None, "pricing_not_configured"
+    cost = input_tokens / 1000 * price.get("input_per_1k", 0) + output_tokens / 1000 * price.get("output_per_1k", 0)
+    return round(cost, 6), f"estimate from configured pricing ({price.get('currency', 'USD')})"
+
+
 def describe():
     base, model = settings()
     if not (base and model):
-        return {"mode": "deterministic", "model": None}
-    return {"mode": "llm", "model": model, "endpoint_host": urlsplit(base).hostname}
+        return {"mode": "deterministic", "model": None, "status": "not_configured", "health": dict(HEALTH)}
+    status = "ok" if HEALTH["consecutive_failures"] == 0 else "degraded" if HEALTH["consecutive_failures"] < 3 else "down"
+    if HEALTH["last_ok_at"] is None and HEALTH["last_error_at"] is None:
+        status = "configured_untested"
+    return {"mode": "llm", "model": model, "fallback_model": os.environ.get("GRC_LLM_FALLBACK_MODEL") or None,
+            "endpoint_host": urlsplit(base).hostname, "status": status, "health": dict(HEALTH),
+            "timeout_sec": timeout_seconds(), "monthly_token_budget": budget() or None}
 
 
-def complete_json(system, user, timeout=60):
-    base, model = settings()
-    if not (base and model):
-        raise LLMError("LLM is not configured")
-    host = urlsplit(base).hostname or ""
-    if host not in LOOPBACK and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
-        raise LLMError("Remote LLM endpoints need GRC_LLM_ALLOW_REMOTE=1 (synthetic data only)")
+def timeout_seconds():
+    try:
+        return max(1.0, float(os.environ.get("GRC_LLM_TIMEOUT_SEC", "30")))
+    except ValueError:
+        return 30.0
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def safe_record(meter, **fields):
+    """Metering must never break the operation it measures."""
+    if meter is None:
+        return
+    try:
+        meter.record(**fields)
+    except Exception as exc:  # noqa: BLE001 - storage problems are reported, not raised
+        HEALTH["metering_error"] = f"{type(exc).__name__}: {exc}"
+
+
+def call(base, model, system, user, timeout):
     body = {
         "model": model,
         "temperature": 0,
@@ -61,17 +123,61 @@ def complete_json(system, user, timeout=60):
     if os.environ.get("GRC_LLM_API_KEY"):
         headers["Authorization"] = "Bearer " + os.environ["GRC_LLM_API_KEY"]
     request = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(), headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        reply = json.loads(response.read())
+    content = reply["choices"][0]["message"]["content"]
+    return content, reply.get("usage") or {}
+
+
+def complete_json(system, user, timeout=None, meter=None, operation="unspecified", refs=None):
+    base, model = settings()
+    if not (base and model):
+        raise LLMError("LLM is not configured")
+    host = urlsplit(base).hostname or ""
+    if host not in LOOPBACK and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
+        raise LLMError("Remote LLM endpoints need GRC_LLM_ALLOW_REMOTE=1 (synthetic data only)")
+    meter = meter or DEFAULT_METER
+    cap = budget()
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            reply = json.loads(response.read())
-        content = reply["choices"][0]["message"]["content"]
-    except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise LLMError(f"LLM call failed: {exc}") from exc
-    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
-    try:
-        value = json.loads(content)
-    except ValueError as exc:
-        raise LLMError("LLM did not return JSON") from exc
-    if not isinstance(value, dict):
-        raise LLMError("LLM did not return a JSON object")
-    return value
+        used = meter.month_tokens() if (cap and meter is not None) else 0
+    except Exception:  # noqa: BLE001
+        used = 0
+    if cap and used >= cap:
+        safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
+                    token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
+        raise LLMError(f"Monthly token budget of {cap} reached; using deterministic fallback")
+    timeout = timeout or timeout_seconds()
+    models = [model] + [m for m in [os.environ.get("GRC_LLM_FALLBACK_MODEL")] if m and m != model]
+    last_error = None
+    for current in models:
+        started = time.monotonic()
+        try:
+            content, usage = call(base, current, system, user, timeout)
+            latency = round(1000 * (time.monotonic() - started))
+        except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
+            latency = round(1000 * (time.monotonic() - started))
+            kind = "timeout" if "timed out" in str(exc).casefold() or isinstance(exc, TimeoutError) else "error"
+            last_error = f"{current}: {kind}: {exc}"
+            HEALTH.update(last_error=last_error, last_error_at=now(),
+                          consecutive_failures=HEALTH["consecutive_failures"] + 1)
+            safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=0, output_tokens=0,
+                        token_source="none", latency_ms=latency, status=kind, cost=None, cost_kind=None)
+            continue
+        if "prompt_tokens" in usage and "completion_tokens" in usage:
+            input_tokens, output_tokens, source = usage["prompt_tokens"], usage["completion_tokens"], "measured"
+        else:
+            input_tokens, output_tokens, source = (len(system) + len(user)) // 4, len(content) // 4, "estimated"
+        cost, cost_kind = estimate_cost(current, input_tokens, output_tokens)
+        HEALTH.update(last_ok_at=now(), consecutive_failures=0, last_latency_ms=latency, last_model=current)
+        safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=input_tokens,
+                    output_tokens=output_tokens, token_source=source, latency_ms=latency,
+                    status="ok" if current == model else "ok_fallback_model", cost=cost, cost_kind=cost_kind)
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
+        try:
+            value = json.loads(content)
+        except ValueError as exc:
+            raise LLMError("LLM did not return JSON") from exc
+        if not isinstance(value, dict):
+            raise LLMError("LLM did not return a JSON object")
+        return value
+    raise LLMError(f"LLM call failed: {last_error}")

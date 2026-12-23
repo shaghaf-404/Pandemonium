@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import os
 import re
 import sys
 import sqlite3
@@ -27,6 +28,8 @@ from governance import after_action, bia, describe_methods, incident_metrics, no
 from optimizer import select_treatments
 from policies import assess_ai_systems, generate_policy
 from resilience import NOTIFICATION_PRESETS, add_working_days, continuity_review, dependency_review, utc_timestamp
+import rag
+from ingest import IngestError, ingest
 from standards_engine import RELATIONSHIPS, Corpus, gap_analysis, map_document
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +40,9 @@ REVIEWED_DECISIONS = {"accept", "transfer", "avoid"}
 # SRS M01-01: tier 1 is the most critical. The string tier stays the contract field.
 CRITICALITY_LEVEL = {"critical": 1, "high": 2, "medium": 3, "low": 4}
 EXAMPLES = Path(__file__).resolve().parent / "examples"
+# Request size limits (configurable): ordinary JSON bodies and base64 regulatory PDF uploads.
+BODY_LIMIT = int(float(os.environ.get("GRC_MAX_BODY_MB", "1")) * 1_048_576)
+UPLOAD_LIMIT = int(float(os.environ.get("GRC_MAX_UPLOAD_MB", "40")) * 1_048_576)
 
 
 def sarif_findings(log):
@@ -151,11 +157,84 @@ def narrate(review):
     try:
         reply = llm.complete_json(
             "Summarize this after-action review for executives in at most 120 words. Use only facts in the JSON. "
-            'Reply as JSON: {"summary": str}.', json.dumps(review))
+            'Reply as JSON: {"summary": str}.', json.dumps(review), operation="after_action_summary",
+            refs={"exercise_run_id": review.get("exercise_run_id"),
+                  "incident": ",".join(i["incident_id"] for i in review.get("incidents", []))})
     except llm.LLMError:
         return None
     summary = reply.get("summary")
     return summary.strip()[:1500] if isinstance(summary, str) and summary.strip() else None
+
+
+class UsageMeter:
+    """Records every LLM call for FinOps (SRS E05-01) in the GRC database."""
+
+    def __init__(self, database):
+        self.database = database
+
+    def record(self, operation, model, refs, input_tokens, output_tokens, token_source, latency_ms, status, cost,
+               cost_kind):
+        refs = refs or {}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute(
+                "INSERT INTO ai_usage (at, month, operation, model, document, incident, input_tokens, output_tokens, "
+                "token_source, latency_ms, status, cost, cost_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (now(), now()[:7], operation, model, refs.get("document"), refs.get("incident"), input_tokens,
+                 output_tokens, token_source, latency_ms, status, cost, cost_kind))
+
+    def month_tokens(self, month=None):
+        with closing(sqlite3.connect(self.database)) as db:
+            row = db.execute("SELECT COALESCE(SUM(input_tokens + output_tokens), 0) FROM ai_usage WHERE month = ?",
+                             (month or now()[:7],)).fetchone()
+        return row[0]
+
+    def report(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT at, month, operation, model, document, incident, input_tokens, output_tokens, "
+                              "token_source, latency_ms, status, cost, cost_kind FROM ai_usage ORDER BY seq").fetchall()
+        keys = ("at", "month", "operation", "model", "document", "incident", "input_tokens", "output_tokens",
+                "token_source", "latency_ms", "status", "cost", "cost_kind")
+        calls = [dict(zip(keys, row)) for row in rows]
+
+        def group(field):
+            out = {}
+            for call in calls:
+                key = call[field]
+                if key is None:
+                    continue
+                item = out.setdefault(key, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost": 0.0,
+                                            "cost_unpriced_calls": 0, "measured_token_calls": 0})
+                item["calls"] += 1
+                item["input_tokens"] += call["input_tokens"]
+                item["output_tokens"] += call["output_tokens"]
+                item["measured_token_calls"] += call["token_source"] == "measured"
+                if call["cost"] is None:
+                    item["cost_unpriced_calls"] += 1
+                else:
+                    item["estimated_cost"] = round(item["estimated_cost"] + call["cost"], 6)
+            return out
+
+        latencies = sorted(c["latency_ms"] for c in calls if c["status"].startswith("ok"))
+
+        def pct(p):
+            return latencies[min(len(latencies) - 1, int(round(p * (len(latencies) - 1))))] if latencies else None
+
+        month_tokens = self.month_tokens()
+        cap = llm.budget()
+        return {
+            "calls": len(calls), "successful_calls": sum(1 for c in calls if c["status"].startswith("ok")),
+            "by_operation": group("operation"), "by_document": group("document"), "by_incident": group("incident"),
+            "by_month": group("month"), "by_model": group("model"),
+            "latency_ms": {"p50": pct(0.5), "p95": pct(0.95), "max": latencies[-1] if latencies else None,
+                           "samples": len(latencies)},
+            "budget": {"monthly_token_budget": cap or None, "used_this_month": month_tokens,
+                       "percent_used": round(100 * month_tokens / cap, 1) if cap else None,
+                       "warning": (None if not cap else "budget exhausted: LLM calls are blocked" if month_tokens >= cap
+                                   else "over 80% of the monthly token budget" if month_tokens >= 0.8 * cap else None)},
+            "history": calls[-100:],
+            "notes": "Tokens are 'measured' when the provider returned usage, otherwise 'estimated' (chars/4). "
+                     "Costs are estimates from config/llm_pricing.json; unpriced models report no cost.",
+        }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -164,6 +243,7 @@ class Handler(BaseHTTPRequestHandler):
         self.database = database
         self.reviewers = reviewers if reviewers is not None else {}
         self.users = users if users is not None else {}
+        llm.DEFAULT_METER = UsageMeter(database)
         self.corpus = corpus if corpus is not None else shared_corpus()
         self.lock = lock or ASSET_LOCK
         super().__init__(*args, **kwargs)
@@ -274,6 +354,33 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
+        self.safely(self.handle_get)
+
+    def do_POST(self):
+        self.safely(self.handle_post)
+
+    def safely(self, handler):
+        """Never leak internals: storage faults answer 503, anything unexpected 500 with a reference."""
+        try:
+            handler()
+        except sqlite3.Error as exc:
+            reference = hashlib.sha256(f"{now()}{exc}".encode()).hexdigest()[:12]
+            print(f"error [{reference}]: storage failure on {self.command} {self.path}: {exc}", file=sys.stderr, flush=True)
+            self.safe_reply(503, {"error": "Storage temporarily unavailable; retry later", "reference": reference})
+        except Exception as exc:  # noqa: BLE001 - last-resort guard
+            reference = hashlib.sha256(f"{now()}{exc}".encode()).hexdigest()[:12]
+            print(f"error [{reference}]: unhandled {type(exc).__name__} on {self.command} {self.path}: {exc}",
+                  file=sys.stderr, flush=True)
+            self.safe_reply(500, {"error": "Internal error", "reference": reference})
+
+    def safe_reply(self, status, value):
+        try:
+            self.audit_target = None
+            self.respond(status, value)
+        except OSError:
+            pass  # client already gone
+
+    def handle_get(self):
         request = urlsplit(self.path)
         params = parse_qs(request.query, keep_blank_values=True)
         try:
@@ -289,6 +396,20 @@ class Handler(BaseHTTPRequestHandler):
             if request.path == "/api/v1/engine":
                 self.respond(200, {"llm": llm.describe(), "frameworks": list(self.corpus.frameworks),
                                    "risk_methods": ["product", "qualitative", "iso27005", "octave_allegro"]})
+                return
+            if request.path == "/api/v1/finops":
+                self.respond(200, UsageMeter(self.database).report())
+                return
+            if request.path == "/api/v1/health":
+                self.respond(200, self.health())
+                return
+            if request.path == "/api/v1/documents":
+                with closing(sqlite3.connect(self.database)) as db:
+                    rows = db.execute("SELECT sha256, source, version, report_id, status, pages, languages, created_at, "
+                                      "superseded_by FROM documents ORDER BY source, version").fetchall()
+                keys = ("sha256", "source", "version", "report_id", "status", "pages", "languages", "created_at",
+                        "superseded_by")
+                self.respond(200, [{**dict(zip(keys, r)), "languages": json.loads(r[6] or "[]")} for r in rows])
                 return
             if request.path == "/api/v1/recovery-plans":
                 self.respond(200, self.recovery_plans(params.get("asset_id", [None])[0]))
@@ -402,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self.respond(400, {"error": str(exc)})
 
-    def do_POST(self):
+    def handle_post(self):
         path = urlsplit(self.path).path
         calculations = {
             "/api/v1/treatments/optimize": lambda data: select_treatments(data.get("options"), data.get("budget")),
@@ -413,6 +534,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks")),
             "/api/v1/policies/generate": lambda data: generate_policy(self.corpus, data),
             "/api/v1/ai-systems/assess": lambda data: assess_ai_systems(data, self.assets),
+            "/api/v1/compliance/ask": lambda data: rag.answer(self.corpus, data.get("question"), data.get("frameworks"),
+                                                              data.get("sources")),
         }
         asset_calculations = {
             "/api/v1/bia": lambda profile, data: bia(
@@ -431,8 +554,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1_048_576:
-                raise ValueError("Expected a JSON object of at most 1 MiB")
+            limit = UPLOAD_LIMIT if path == "/api/v1/compliance/map" else BODY_LIMIT
+            if not 0 < size <= limit:
+                raise ValueError(f"Expected a JSON object of at most {limit // 1_048_576} MiB")
             record = json.loads(self.rfile.read(size), parse_constant=reject_constant)
             if not isinstance(record, dict):
                 raise ValueError("Expected a JSON object")
@@ -485,6 +609,10 @@ class Handler(BaseHTTPRequestHandler):
             FINDING.validate(record)
             if record["exploit_status"] != "verified":
                 raise ValueError(f"Only verified findings are accepted (exploit_status is {record['exploit_status']})")
+            if record.get("verification_state") not in (None, "verified"):
+                raise ValueError(f"Finding is marked verified but verification_state is {record['verification_state']}")
+            if record.get("provenance") == "ai_inferred":
+                raise ValueError("AI-inferred findings cannot change authoritative risk records; send verified evidence")
             asset_id = record["target_asset"]
             record_id = record["finding_id"]
             if not record_id.strip():
@@ -640,30 +768,93 @@ class Handler(BaseHTTPRequestHandler):
 
     def map_compliance(self, record):
         source = text_field(record.get("source"), "source")
-        if "clauses" in record:
-            clauses = objects(record["clauses"], "clauses")
-            for clause in clauses:
-                text_field(clause.get("clause_id"), "clause_id")
-                text_field(clause.get("text"), "text")
-        else:
-            clauses = extract_document({key: record[key] for key in ("source", "text", "pdf_base64") if key in record})["clauses"]
         frameworks = record.get("frameworks")
         if frameworks is not None and not isinstance(frameworks, list):
             raise ValueError("frameworks must be a list of framework IDs")
+        if "clauses" in record:
+            clauses = objects(record["clauses"], "clauses", limit=20000)
+            for clause in clauses:
+                text_field(clause.get("clause_id"), "clause_id")
+                text_field(clause.get("text"), "text")
+            document = {"kind": "clauses", "sha256": hashlib.sha256(json.dumps(clauses, sort_keys=True).encode()).hexdigest(),
+                        "pages": len({c.get("page") for c in clauses}), "languages": []}
+            extracted = {"clauses": clauses, "warnings": [], "pages": [], "processing": {"stages": []},
+                         "injection_suspected": []}
+        else:
+            try:
+                extracted = ingest({key: record[key] for key in ("source", "text", "pdf_base64") if key in record})
+            except IngestError as exc:
+                self.respond(422, {"error": str(exc), "code": exc.code})
+                return
+            document, clauses = extracted["document"], extracted["clauses"]
+        for clause in clauses:
+            clause.setdefault("source", source)
+        with closing(sqlite3.connect(self.database)) as db:
+            duplicate = db.execute("SELECT report_id, source, version FROM documents WHERE sha256 = ?",
+                                   (document["sha256"],)).fetchone()
+            previous = db.execute("SELECT sha256, version, report_id FROM documents WHERE source = ? AND status = 'current'",
+                                  (source,)).fetchone()
+        if duplicate:
+            stored = self.stored_report(duplicate[0])
+            if stored is not None and (frameworks is None or stored["frameworks"] == frameworks):
+                self.respond(200, {**stored, "duplicate": {"of_report": duplicate[0], "source": duplicate[1],
+                                                           "version": duplicate[2],
+                                                           "note": "Identical content was already ingested; nothing re-indexed"}})
+                return
         result = map_document(self.corpus, clauses, source, frameworks, record.get("top_k", 5))
-        digest = hashlib.sha256(json.dumps([source, clauses, result["frameworks"]], sort_keys=True).encode()).hexdigest()
-        report_id = "map-" + digest[:12]
-        result = {"report_id": report_id, **result}
+        report_id = "map-" + hashlib.sha256(json.dumps([document["sha256"], result["frameworks"]]).encode()).hexdigest()[:12]
+        version = (previous[1] + 1) if previous and previous[0] != document["sha256"] else (previous[1] if previous else 1)
+        result = {"report_id": report_id, **result,
+                  "document": {**document, "source": source, "version": version,
+                               "supersedes": previous[2] if previous and previous[0] != document["sha256"] else None,
+                               "synthetic": bool(record.get("synthetic", False))},
+                  "pages": extracted.get("pages", []), "warnings": extracted["warnings"],
+                  "injection_suspected": extracted.get("injection_suspected", []),
+                  "processing": {**extracted["processing"], "indexed": True}}
+        result["processing"]["stages"] = extracted["processing"]["stages"] + [
+            {"stage": "map", "clauses": len(result["requirements"])}, {"stage": "index", "status": "indexed"}]
         with closing(sqlite3.connect(self.database)) as db, db:
             inserted = db.execute(
                 "INSERT OR IGNORE INTO compliance_reports VALUES (?, ?, ?, ?, ?)",
                 (report_id, source, now(), json.dumps(result["summary"]), json.dumps(result)),
             ).rowcount
+            if previous and previous[0] != document["sha256"]:
+                db.execute("UPDATE documents SET status = 'superseded', superseded_by = ? WHERE sha256 = ?",
+                           (report_id, previous[0]))
+            db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?, 'current', ?, ?, ?, NULL)",
+                       (document["sha256"], source, version, report_id, document["pages"],
+                        json.dumps(document["languages"]), now()))
             if not inserted:
                 result = json.loads(db.execute(
                     "SELECT payload FROM compliance_reports WHERE report_id = ?", (report_id,)).fetchone()[0])
+        if previous and previous[0] != document["sha256"]:
+            self.corpus.documents = [d for d in getattr(self.corpus, "documents", []) if d["report_id"] != previous[2]]
         self.corpus.index_document(result)
         self.respond(201 if inserted else 200, result)
+
+    def stored_report(self, report_id):
+        with closing(sqlite3.connect(self.database)) as db:
+            row = db.execute("SELECT payload FROM compliance_reports WHERE report_id = ?", (report_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def health(self):
+        try:
+            with closing(sqlite3.connect(self.database)) as db:
+                db.execute("SELECT 1").fetchone()
+            storage = {"status": "ok"}
+        except sqlite3.Error as exc:
+            storage = {"status": "down", "error": type(exc).__name__}
+        engine = llm.describe()
+        return {
+            "status": "ok" if storage["status"] == "ok" else "degraded",
+            "storage": storage,
+            "llm": {**engine, "fallback": "deterministic rules and retrieval keep every feature working"},
+            "auth_mode": self.directory().mode,
+            "corpus": {"frameworks": len(self.corpus.frameworks), "controls": len(self.corpus.controls),
+                       "indexed_document_clauses": len(getattr(self.corpus, "documents", []))},
+            "assets": len(self.assets),
+            "time": now(),
+        }
 
     def store_review(self, record):
         """A human decision on a proposed mapping, or a new reviewed crosswalk link."""
@@ -1221,8 +1412,10 @@ def restore_state(path, assets, corpus):
                       file=sys.stderr, flush=True)
                 continue
             assets[asset_id] = profile
-        for (payload,) in db.execute("SELECT payload FROM compliance_reports ORDER BY created_at"):
-            corpus.index_document(json.loads(payload))
+        superseded = {row[0] for row in db.execute("SELECT report_id FROM documents WHERE status = 'superseded'")}
+        for report_id, payload in db.execute("SELECT report_id, payload FROM compliance_reports ORDER BY created_at"):
+            if report_id not in superseded:
+                corpus.index_document(json.loads(payload))
         for source, target, decision, relationship, rationale, reviewer in db.execute(
             "SELECT source, target, decision, relationship, rationale, reviewer FROM crosswalk_reviews ORDER BY seq"
         ):
@@ -1272,6 +1465,11 @@ def init_db(path):
                 relationship TEXT, rationale TEXT, reviewer TEXT, recorded_at TEXT
             )
         """)
+        db.execute("CREATE TABLE IF NOT EXISTS ai_usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, month TEXT, "
+                   "operation TEXT, model TEXT, document TEXT, incident TEXT, input_tokens INTEGER, output_tokens INTEGER, "
+                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS documents (sha256 TEXT PRIMARY KEY, source TEXT, version INTEGER, "
+                   "report_id TEXT, status TEXT, pages INTEGER, languages TEXT, created_at TEXT, superseded_by TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS recovery_plans (plan_id TEXT, version INTEGER, asset_id TEXT, payload TEXT, "
                    "PRIMARY KEY (plan_id, version))")
         for table, key in (("breach_clocks", "clock_id"), ("org_controls", "control_id"), ("ai_systems", "system_id")):

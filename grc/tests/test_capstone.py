@@ -28,7 +28,10 @@ class CapstoneTest(GrcFixture):
         status, frameworks = self.get("/api/v1/frameworks")
         self.assertEqual(status, 200)
         self.assertEqual({f["framework_id"] for f in frameworks},
-                         {"ISO27001", "ISO42001", "PCIDSS", "GDPR", "NIST80053", "PDPL"})
+                         {"ISO27001", "ISO42001", "PCIDSS", "GDPR", "NIST80053", "NIST80030", "PDPL"})
+        for framework in frameworks:
+            for key in ("version", "source_reference", "coverage", "review_status", "licence"):
+                self.assertTrue(framework.get(key), (framework["framework_id"], key))
         status, links = self.get("/api/v1/crosswalk?control_id=GDPR:Art.33")
         self.assertIn("PDPL:Art.7", {link["target"] for link in links} | {link["source"] for link in links})
         self.assertTrue(all(link["rationale"] for link in links))

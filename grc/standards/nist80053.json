@@ -17,7 +17,19 @@
    "summary": "Define, create, review and remove system accounts.",
    "concepts": [
     "access_control"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "access control matrix and last access review"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AC-2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:AC-6",
@@ -27,7 +39,20 @@
    "concepts": [
     "privileged_access",
     "access_control"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "privileged account list and review record",
+    "access control matrix and last access review"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AC-6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:AU-2",
@@ -36,7 +61,19 @@
    "summary": "Identify the event types the system logs.",
    "concepts": [
     "logging"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:AU-6",
@@ -46,7 +83,21 @@
    "concepts": [
     "monitoring",
     "logging"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability",
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "SIEM alert rules and daily review record",
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:AU-11",
@@ -56,7 +107,21 @@
    "concepts": [
     "retention",
     "logging"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "retention schedule and disposal records",
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-11",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:CA-8",
@@ -65,7 +130,19 @@
    "summary": "Conduct penetration testing at a defined frequency on defined systems.",
    "concepts": [
     "security_testing"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "penetration test report and retest evidence"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CA-8",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:CP-2",
@@ -74,7 +151,19 @@
    "summary": "Develop a contingency plan with recovery objectives, roles and restoration priorities.",
    "concepts": [
     "continuity"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "BIA, continuity plan and test report"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:CP-9",
@@ -84,7 +173,20 @@
    "concepts": [
     "backup",
     "continuity"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "backup schedule and restore test record",
+    "BIA, continuity plan and test report"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-9",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:CP-10",
@@ -93,7 +195,19 @@
    "summary": "Recover and reconstitute the system to a known state after disruption.",
    "concepts": [
     "continuity"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "BIA, continuity plan and test report"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-10",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:IA-2",
@@ -102,7 +216,19 @@
    "summary": "Uniquely identify and authenticate organizational users, with MFA where required.",
    "concepts": [
     "authentication"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "MFA configuration export and enrollment report"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IA-2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:IR-4",
@@ -111,7 +237,19 @@
    "summary": "Handle incidents through preparation, detection and analysis, containment, eradication and recovery.",
    "concepts": [
     "incident_response"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "incident response plan and incident tickets"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-4",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:IR-6",
@@ -121,7 +259,21 @@
    "concepts": [
     "breach_notification",
     "incident_response"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "availability",
+    "transparency"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "notification procedure and filed notices",
+    "incident response plan and incident tickets"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:IR-8",
@@ -131,7 +283,21 @@
    "concepts": [
     "incident_response",
     "lessons_learned"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability",
+    "availability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "incident response plan and incident tickets",
+    "after-action review and resulting changes"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-8",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:PM-9",
@@ -141,7 +307,21 @@
    "concepts": [
     "risk_treatment",
     "governance"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability",
+    "risk management"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "risk treatment plan with owner sign-off",
+    "approved policy with owner and review date"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - PM-9",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:RA-3",
@@ -150,7 +330,19 @@
    "summary": "Assess risk, including likelihood and impact, and update the assessment.",
    "concepts": [
     "risk_assessment"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "risk management"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "risk assessment report and risk register extract"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - RA-3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:RA-5",
@@ -159,7 +351,19 @@
    "summary": "Scan for vulnerabilities and remediate them within defined response times.",
    "concepts": [
     "vulnerability_management"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "scan reports and remediation tickets"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - RA-5",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:SA-11",
@@ -169,7 +373,20 @@
    "concepts": [
     "security_testing",
     "secure_development"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "penetration test report and retest evidence",
+    "secure coding standard and code review records"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SA-11",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:SC-7",
@@ -178,7 +395,19 @@
    "summary": "Monitor and control communications at external and key internal boundaries.",
    "concepts": [
     "network_security"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "network diagram and firewall rule review"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SC-7",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:SC-8",
@@ -187,7 +416,19 @@
    "summary": "Protect transmitted information.",
    "concepts": [
     "cryptography"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "cryptography standard and key management records"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SC-8",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:SI-4",
@@ -196,7 +437,19 @@
    "summary": "Monitor the system to detect attacks and indicators of potential attacks.",
    "concepts": [
     "monitoring"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "SIEM alert rules and daily review record"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SI-4",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "NIST80053:SR-3",
@@ -205,7 +458,24 @@
    "summary": "Establish processes to manage supply chain risks.",
    "concepts": [
     "supplier"
-   ]
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "supplier register and contract security clauses"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SR-3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   }
- ]
+ ],
+ "version": "Rev. 5",
+ "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
+ "licence": "US government publication (public domain); summaries paraphrased",
+ "coverage": "21 selected base controls from 20 control families; no enhancements",
+ "review_status": "educational_summary"
 }

@@ -25,7 +25,22 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners",
+    "deletion procedure and erasure request log"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.2",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.3",
@@ -43,7 +58,20 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "retention schedule and disposal records"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.3",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.4",
@@ -54,7 +82,22 @@
     "personal_data",
     "deletion",
     "cryptography"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "confidentiality",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "deletion procedure and erasure request log",
+    "cryptography standard and key management records"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.4",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.7",
@@ -75,7 +118,23 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "availability",
+    "privacy",
+    "transparency"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "notification procedure and filed notices",
+    "incident response plan and incident tickets",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.7",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.8",
@@ -85,7 +144,21 @@
    "concepts": [
     "governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.8",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.12",
@@ -95,7 +168,21 @@
    "concepts": [
     "personal_data",
     "legal_compliance"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.12",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PDPL:Art.14",
@@ -113,7 +200,25 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "transfer register and approvals or licences",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.14",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text"
   }
- ]
+ ],
+ "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+ "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025",
+ "licence": "Egyptian law (public); English summaries paraphrased from secondary translations",
+ "coverage": "7 selected articles",
+ "review_status": "needs_legal_verification"
 }

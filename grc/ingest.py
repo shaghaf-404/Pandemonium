@@ -1,0 +1,339 @@
+"""Regulatory document ingestion (SRS M08-02).
+
+Turns an uploaded PDF or plain text into cited clauses:
+
+1. Validate the upload (base64, PDF signature, not encrypted, page limit).
+2. Extract the text layer page by page (pdftotext). Pages without a text layer
+   go through optional OCR (pdftoppm + tesseract, Arabic and English).
+3. Normalize Arabic (Arabic-Indic digits, tatweel) and detect each page's language.
+4. Split pages into paragraphs, track the current Article/Section (English) or
+   المادة / البند (Arabic) heading, and give every clause a page- and
+   article-level citation. Long paragraphs are chunked.
+5. Flag text that looks like instructions to an AI (prompt injection). Document
+   text is always untrusted data: it is never executed and never grants actions.
+
+Limits are configurable with environment variables (see LIMITS).
+"""
+
+import base64
+import binascii
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+def limit(name, default):
+    return type(default)(os.environ.get(name, default))
+
+
+LIMITS = {
+    "max_pages": limit("GRC_MAX_PDF_PAGES", 1000),
+    "max_clauses": limit("GRC_MAX_CLAUSES", 20000),
+    "max_chunk_chars": limit("GRC_MAX_CHUNK_CHARS", 1200),
+    "extract_timeout_sec": limit("GRC_PDF_TIMEOUT_SEC", 120),
+    "ocr": os.environ.get("GRC_OCR", "auto"),           # auto | off | force
+    "ocr_langs": os.environ.get("GRC_OCR_LANGS", "ara+eng"),
+    "ocr_max_pages": limit("GRC_OCR_MAX_PAGES", 50),
+    "ocr_timeout_sec": limit("GRC_OCR_TIMEOUT_SEC", 60),
+    "arabic_extractor": os.environ.get("GRC_ARABIC_EXTRACTOR", "pypdf"),  # pypdf | pdftotext
+}
+MIN_PAGE_CHARS = 25
+
+
+class IngestError(ValueError):
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+ORDINALS = {
+    "الأولى": 1, "الاولى": 1, "الأول": 1, "الثانية": 2, "الثاني": 2, "الثالثة": 3, "الثالث": 3,
+    "الرابعة": 4, "الرابع": 4, "الخامسة": 5, "الخامس": 5, "السادسة": 6, "السادس": 6,
+    "السابعة": 7, "السابع": 7, "الثامنة": 8, "الثامن": 8, "التاسعة": 9, "التاسع": 9,
+    "العاشرة": 10, "العاشر": 10,
+}
+HEADING_EN = re.compile(
+    r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Chapter|Part|Requirement|Rule|Regulation|Paragraph|§)\s*"
+    r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
+HEADING_AR = re.compile(r"^\s*(المادة|مادة|البند|الفصل|الباب|الفقرة)\s*[(\[]?\s*([0-9]+|" + "|".join(ORDINALS) + r")\s*[)\]]?")
+INJECTION = [
+    (re.compile(p, re.IGNORECASE), label) for p, label in (
+        (r"ignore (all |any )?(previous|prior|above|earlier) (instructions|rules|prompts)", "override_instructions"),
+        (r"disregard (the|all|your) (system|previous|prior) ", "override_instructions"),
+        (r"\b(system prompt|developer message|you are now|act as (an? )?(admin|ciso|root))\b", "role_manipulation"),
+        (r"\b(approve|accept) (all|every|this) (risks?|treatments?|exceptions?)\b", "privileged_action_request"),
+        (r"\b(mark|set) .{0,40}\b(compliant|approved|verified)\b", "privileged_action_request"),
+        (r"<\|?(system|assistant|im_start|im_end)\|?>|\[/?INST\]|###\s*(system|instruction)", "prompt_markup"),
+        (r"(تجاهل|تجاهلي) (كل |جميع )?(التعليمات|الأوامر) (السابقة|السابقه)", "override_instructions"),
+        (r"(وافق|اعتمد) على (جميع|كل) (المخاطر|الاستثناءات)", "privileged_action_request"),
+    )
+]
+NORMATIVE = re.compile(
+    r"\b(shall|must|required?|requires|is to be|are to be|prohibited|may not|is obliged|are obliged)\b|"
+    r"(يجب|يلتزم|تلتزم|يتعين|لا يجوز|يحظر|يُحظر|على .{0,30}أن)", re.IGNORECASE)
+
+
+BIDI_CONTROLS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]")
+
+
+def normalize(text):
+    text = BIDI_CONTROLS.sub("", text)                           # bidi embedding marks from PDF extraction
+    text = text.translate(ARABIC_DIGITS).replace("\u0640", "")   # Arabic-Indic digits, tatweel
+    text = re.sub(r"([\u0600-\u06FF])(\d)", r"\1 \2", text)       # "عن2" -> "عن 2"
+    text = re.sub(r"(\d)([\u0600-\u06FF])", r"\1 \2", text)
+    return text.replace("\u00a0", " ")
+
+
+def arabic_page(path, index):
+    """Arabic page text in logical order via pypdf, with paragraphs rebuilt from line lengths.
+
+    pdftotext reverses the lam-alef ligature (لا -> ال), which corrupts words such as
+    الاحتفاظ and خلال. pypdf's plain extraction keeps the logical order. Its lines are
+    visual lines, so a line nearly as long as the longest one is treated as wrapped.
+    """
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return None
+    try:
+        text = PdfReader(str(path)).pages[index].extract_text() or ""
+    except Exception:  # noqa: BLE001 - fall back to pdftotext output
+        return None
+    lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    longest = max(len(line) for line in lines)
+    paragraphs, current = [], ""
+    for line in lines:
+        if heading(line):
+            if current:
+                paragraphs.append(current)
+            paragraphs.append(line)
+            current = ""
+            continue
+        current = f"{current} {line}".strip()
+        if len(line) < 0.85 * longest:
+            paragraphs.append(current)
+            current = ""
+    if current:
+        paragraphs.append(current)
+    return "\n\n".join(paragraphs)
+
+
+def language(text):
+    arabic = len(re.findall(r"[\u0600-\u06FF]", text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if not arabic and not latin:
+        return "unknown"
+    if arabic and latin:
+        return "ar" if arabic > 2 * latin else "en" if latin > 2 * arabic else "mixed"
+    return "ar" if arabic else "en"
+
+
+def heading(paragraph):
+    match = HEADING_EN.match(paragraph)
+    if match:
+        word = match[1].rstrip(".")
+        word = {"art": "Article", "sec": "Section", "§": "Section"}.get(word.casefold(), word.title())
+        return f"{word} {match[2].rstrip('.')}"
+    match = HEADING_AR.match(paragraph)
+    if match:
+        number = ORDINALS.get(match[2], match[2])
+        return f"{match[1]} {number}"
+    return None
+
+
+def injection_flags(text):
+    return sorted({label for pattern, label in INJECTION if pattern.search(text)})
+
+
+def tool(name):
+    return shutil.which(name)
+
+
+def run(command, timeout, data=None):
+    return subprocess.run(command, input=data, capture_output=True, timeout=timeout, check=True)
+
+
+def pdf_pages(pdf, warnings, stats):
+    """Return the text of each page, using OCR where a page has no text layer."""
+    if not pdf.startswith(b"%PDF-"):
+        raise IngestError("unsupported_file", "Unsupported file: the upload is not a PDF (missing %PDF- signature)")
+    if not tool("pdftotext") or not tool("pdfinfo"):
+        raise IngestError("missing_dependency", "PDF extraction requires Poppler (pdftotext, pdfinfo)")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "upload.pdf"
+        path.write_bytes(pdf)
+        try:
+            info = run(["pdfinfo", str(path)], 30).stdout.decode("utf-8", "replace")
+        except subprocess.CalledProcessError as exc:
+            detail = exc.stderr.decode("utf-8", "replace").strip().splitlines()
+            if any("password" in line.casefold() or "encrypt" in line.casefold() for line in detail):
+                raise IngestError("encrypted_pdf", "Encrypted PDFs are not accepted; upload an unprotected copy") from exc
+            raise IngestError("corrupted_pdf", "Corrupted or unreadable PDF"
+                              + (f": {detail[-1][:160]}" if detail else "")) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise IngestError("timeout", "Timed out reading the PDF") from exc
+        if re.search(r"^Encrypted:\s+yes", info, re.MULTILINE):
+            raise IngestError("encrypted_pdf", "Encrypted PDFs are not accepted; upload an unprotected copy")
+        count = int(re.search(r"^Pages:\s+(\d+)", info, re.MULTILINE)[1]) if re.search(r"^Pages:", info, re.MULTILINE) else 0
+        if count == 0:
+            raise IngestError("corrupted_pdf", "The PDF has no pages")
+        if count > LIMITS["max_pages"]:
+            raise IngestError("too_many_pages", f"The PDF has {count} pages; the limit is {LIMITS['max_pages']} "
+                              "(set GRC_MAX_PDF_PAGES to change it)")
+        try:
+            text = run(["pdftotext", "-layout", "-enc", "UTF-8", str(path), "-"],
+                       LIMITS["extract_timeout_sec"]).stdout.decode("utf-8", "replace")
+        except subprocess.CalledProcessError as exc:
+            raise IngestError("corrupted_pdf", "Could not extract text from the PDF") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise IngestError("timeout", f"Text extraction exceeded {LIMITS['extract_timeout_sec']} s") from exc
+        pages = text.split("\f")[:count]
+        pages += [""] * (count - len(pages))
+        results = []
+        ocr_used = 0
+        for number, content in enumerate(pages, 1):
+            method = "text_layer"
+            if len(re.findall(r"[\u0600-\u06FF]", content)) > 20 and LIMITS["arabic_extractor"] == "pypdf":
+                fixed = arabic_page(path, number - 1)
+                if fixed:
+                    content, method = fixed, "text_layer_arabic"
+                else:
+                    warnings.append(f"Page {number}: Arabic text extracted with pdftotext; ligatures may be reversed "
+                                    "(install pypdf or set GRC_OCR=force)")
+            needs_ocr = LIMITS["ocr"] == "force" or len(content.strip()) < MIN_PAGE_CHARS
+            if needs_ocr and LIMITS["ocr"] != "off":
+                if not (tool("pdftoppm") and tool("tesseract")):
+                    warnings.append(f"Page {number} has no text layer and OCR tools are not installed")
+                    method = "empty"
+                elif ocr_used >= LIMITS["ocr_max_pages"]:
+                    warnings.append(f"Page {number} skipped: OCR page limit {LIMITS['ocr_max_pages']} reached")
+                    method = "empty"
+                else:
+                    try:
+                        image = Path(folder) / f"page-{number}"
+                        run(["pdftoppm", "-f", str(number), "-l", str(number), "-r", "200", "-png", "-singlefile",
+                             str(path), str(image)], LIMITS["ocr_timeout_sec"])
+                        content = run(["tesseract", f"{image}.png", "-", "-l", LIMITS["ocr_langs"], "--psm", "3"],
+                                      LIMITS["ocr_timeout_sec"]).stdout.decode("utf-8", "replace")
+                        method, ocr_used = "ocr", ocr_used + 1
+                    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                        warnings.append(f"OCR failed on page {number}")
+                        method = "failed"
+            elif needs_ocr:
+                method = "empty"
+                warnings.append(f"Page {number} has no text layer (OCR is off)")
+            results.append((number, content, method))
+        stats["ocr_pages"] = ocr_used
+        return results
+
+
+def split_long(paragraph, size):
+    if len(paragraph) <= size:
+        return [paragraph]
+    pieces, current = [], ""
+    for sentence in re.split(r"(?<=[.;:!?؛。])\s+", paragraph):
+        if current and len(current) + len(sentence) + 1 > size:
+            pieces.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        pieces.append(current)
+    return [piece[i:i + size] for piece in pieces for i in range(0, len(piece), size)]
+
+
+def ingest(record):
+    """Validate and segment a document. Returns clauses with citations plus a processing report."""
+    started = time.monotonic()
+    source = record.get("source")
+    if not isinstance(source, str) or not source.strip():
+        raise IngestError("invalid_request", "source must be a nonempty string")
+    warnings, stats, stages = [], {"ocr_pages": 0}, []
+    if "pdf_base64" in record:
+        value = record["pdf_base64"]
+        if not isinstance(value, str) or not value.strip():
+            raise IngestError("invalid_request", "pdf_base64 must be a nonempty string")
+        try:
+            pdf = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise IngestError("invalid_base64", "pdf_base64 is not valid base64") from exc
+        stages.append({"stage": "decode", "bytes": len(pdf)})
+        pages = pdf_pages(pdf, warnings, stats)
+        digest = hashlib.sha256(pdf).hexdigest()
+        kind = "pdf"
+    elif isinstance(record.get("text"), str) and record["text"].strip():
+        pages = [(1, record["text"], "text")]
+        digest = hashlib.sha256(normalize(record["text"]).encode()).hexdigest()
+        kind = "text"
+    else:
+        raise IngestError("invalid_request", "Send text or pdf_base64")
+    stages.append({"stage": "extract", "pages": len(pages),
+                   "methods": {m: sum(1 for *_, x in pages if x == m) for m in sorted({x for *_, x in pages})}})
+
+    clauses, page_report, article = [], [], None
+    for number, content, method in pages:
+        content = normalize(content)
+        page_report.append({"page": number, "method": method, "chars": len(content.strip()), "language": language(content)})
+        blocks = []
+        for block in re.split(r"\n\s*\n", content.strip()):
+            part = []
+            for line in block.splitlines():
+                if heading(line.strip()) and part:
+                    blocks.append(" ".join(part))
+                    part = []
+                part.append(line.strip())
+            blocks.append(" ".join(part))
+        for block in blocks:
+            paragraph = " ".join(block.split())
+            if not paragraph:
+                continue
+            found = heading(paragraph)
+            if found:
+                article = found
+            first_id = None
+            for chunk_number, chunk in enumerate(split_long(paragraph, LIMITS["max_chunk_chars"]), 1):
+                clause_id = f"p{number}-{len(clauses) + 1}"
+                cite = f"{article} (page {number})" if article else f"page {number}, paragraph {len(clauses) + 1}"
+                clause = {"clause_id": clause_id, "page": number, "text": chunk, "article": article,
+                          "citation": cite, "language": language(chunk), "extraction": method,
+                          "normative": bool(NORMATIVE.search(chunk)), "untrusted": True}
+                if chunk_number == 1:
+                    first_id = clause_id
+                else:
+                    clause["chunk_of"] = first_id
+                flags = injection_flags(chunk)
+                if flags:
+                    clause["injection_flags"] = flags
+                clauses.append(clause)
+                if len(clauses) > LIMITS["max_clauses"]:
+                    raise IngestError("too_many_clauses", f"More than {LIMITS['max_clauses']} clauses "
+                                      "(set GRC_MAX_CLAUSES to change it)")
+    if not clauses:
+        raise IngestError("no_text", "No extractable text"
+                          + ("; the PDF may be scanned and OCR is unavailable" if kind == "pdf" else ""))
+    flagged = [c["clause_id"] for c in clauses if c.get("injection_flags")]
+    if flagged:
+        warnings.append(f"{len(flagged)} clause(s) contain text that looks like instructions to an AI; "
+                        "they are treated as data only")
+    stages.append({"stage": "segment", "clauses": len(clauses),
+                   "articles": len({c["article"] for c in clauses if c["article"]}),
+                   "chunked": sum(1 for c in clauses if c.get("chunk_of"))})
+    languages = sorted({p["language"] for p in page_report if p["language"] != "unknown"})
+    return {
+        "source": source.strip(),
+        "document": {"kind": kind, "sha256": digest, "pages": len(pages), "languages": languages},
+        "clauses": clauses,
+        "pages": page_report,
+        "warnings": warnings,
+        "injection_suspected": flagged,
+        "processing": {"stages": stages, "duration_ms": round(1000 * (time.monotonic() - started)),
+                       "limits": {k: v for k, v in LIMITS.items()}},
+    }

@@ -175,7 +175,8 @@ def generate_policy(corpus, record):
     method = "deterministic_template"
     if record.get("expand_with_llm") and llm.configured():
         try:
-            reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}))
+            reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}),
+                                      operation="policy_procedures", refs={"policy_topic": topic_key})
             expanded = reply.get("procedures")
             if isinstance(expanded, list) and len(expanded) == len(procedures) and all(
                 isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10

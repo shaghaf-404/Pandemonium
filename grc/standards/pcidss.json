@@ -16,7 +16,19 @@
    "summary": "Define, implement and maintain configuration standards for network security controls.",
    "concepts": [
     "network_security"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "network diagram and firewall rule review"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 1.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:3.2.1",
@@ -26,7 +38,20 @@
    "concepts": [
     "retention",
     "deletion"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "retention schedule and disposal records",
+    "deletion procedure and erasure request log"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 3.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:3.5.1",
@@ -35,7 +60,19 @@
    "summary": "Render stored primary account numbers unreadable with strong cryptography or equivalent methods.",
    "concepts": [
     "cryptography"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "cryptography standard and key management records"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 3.5.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:4.2.1",
@@ -45,7 +82,20 @@
    "concepts": [
     "cryptography",
     "network_security"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "cryptography standard and key management records",
+    "network diagram and firewall rule review"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 4.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:5.2.1",
@@ -54,7 +104,19 @@
    "summary": "Deploy anti-malware on system components at risk from malware.",
    "concepts": [
     "malware"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "anti-malware coverage report"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 5.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:6.3.3",
@@ -72,7 +134,19 @@
       "systems"
      ]
     }
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE) (systems)",
+   "required_evidence": [
+    "scan reports and remediation tickets"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 6.3.3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:6.4.2",
@@ -82,7 +156,21 @@
    "concepts": [
     "secure_development",
     "network_security"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality",
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "secure coding standard and code review records",
+    "network diagram and firewall rule review"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 6.4.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:7.2.1",
@@ -92,7 +180,20 @@
    "concepts": [
     "access_control",
     "privileged_access"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "access control matrix and last access review",
+    "privileged account list and review record"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 7.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:8.4.2",
@@ -101,7 +202,19 @@
    "summary": "Require multi-factor authentication for all access into the cardholder data environment.",
    "concepts": [
     "authentication"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "MFA configuration export and enrollment report"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 8.4.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:10.2.1",
@@ -110,7 +223,19 @@
    "summary": "Enable audit logs for all system components and cardholder data.",
    "concepts": [
     "logging"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:10.4.1",
@@ -120,7 +245,21 @@
    "concepts": [
     "monitoring",
     "logging"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "accountability",
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "SIEM alert rules and daily review record",
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.4.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:10.5.1",
@@ -139,7 +278,21 @@
       "audit_logs"
      ]
     }
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE) (audit logs)",
+   "required_evidence": [
+    "log source inventory and retention configuration",
+    "retention schedule and disposal records"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.5.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:11.3.1",
@@ -149,7 +302,20 @@
    "concepts": [
     "vulnerability_management",
     "security_testing"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "scan reports and remediation tickets",
+    "penetration test report and retest evidence"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 11.3.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:11.4.2",
@@ -158,7 +324,19 @@
    "summary": "Perform internal penetration testing at least once every 12 months and after significant changes.",
    "concepts": [
     "security_testing"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "penetration test report and retest evidence"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 11.4.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:12.3.1",
@@ -167,7 +345,19 @@
    "summary": "Perform a targeted risk analysis for requirements that allow flexible frequency.",
    "concepts": [
     "risk_assessment"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "risk management"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "risk assessment report and risk register extract"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.3.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:12.8.1",
@@ -176,7 +366,19 @@
    "summary": "Maintain a list of third-party service providers with which account data is shared.",
    "concepts": [
     "supplier"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "supplier register and contract security clauses"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.8.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   },
   {
    "control_id": "PCIDSS:12.10.1",
@@ -185,7 +387,24 @@
    "summary": "Maintain an incident response plan ready to activate in a suspected or confirmed security incident.",
    "concepts": [
     "incident_response"
-   ]
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "incident response plan and incident tickets"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.10.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text"
   }
- ]
+ ],
+ "version": "4.0.1",
+ "source_reference": "https://www.pcisecuritystandards.org/document_library/",
+ "licence": "PCI SSC standard: references and team-written summaries only",
+ "coverage": "17 selected sub-requirements across Requirements 1-12",
+ "review_status": "educational_summary"
 }
