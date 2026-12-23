@@ -35,8 +35,9 @@ class GrcFixture(unittest.TestCase):
         assets = server.load_assets(EXAMPLES / "assets.json")
         self.reviewers = {}
         self.corpus = server.Corpus()  # fresh catalog, crosswalk and document index per test
+        self.users = {}
         handler = partial(server.Handler, assets=assets, database=self.database, reviewers=self.reviewers,
-                          corpus=self.corpus)
+                          users=self.users, corpus=self.corpus)
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_port}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()

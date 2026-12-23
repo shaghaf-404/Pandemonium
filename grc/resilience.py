@@ -103,10 +103,20 @@ VAGUE_TERMS = (
 )
 # Regulatory notification presets. Verify windows against the current official text.
 NOTIFICATION_PRESETS = {
-    "GDPR": {"authority": "Lead supervisory authority", "rule_ref": "GDPR Art. 33", "window_hours": 72,
-             "subjects": {"rule_ref": "GDPR Art. 34", "deadline": "without undue delay when high risk to individuals"}},
-    "PDPL": {"authority": "Personal Data Protection Centre (PDPC)", "rule_ref": "Egypt PDPL Art. 7", "window_hours": 72,
-             "subjects": {"rule_ref": "PDPL Executive Regulations", "working_days_after_authority": 3}},
+    "GDPR": {"authority": "Lead supervisory authority", "rule_ref": "GDPR Art. 33(1)", "window_hours": 72,
+             "starts": "when the controller becomes aware of the personal data breach",
+             "applies_when": "a personal data breach, unless unlikely to result in a risk to individuals (Art. 33(1))",
+             "source": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+             "subjects": {"rule_ref": "GDPR Art. 34(1)", "deadline": "without undue delay when the breach is likely to "
+                          "result in a high risk to the rights and freedoms of individuals"}},
+    "PDPL": {"authority": "Personal Data Protection Centre (PDPC)", "rule_ref": "Egypt PDPL Art. 7; Executive Regulations Art. 5",
+             "window_hours": 72, "starts": "when the controller or processor becomes aware of the breach",
+             "applies_when": "any breach or violation of personal data held by the controller or processor",
+             "source": "Law No. 151 of 2020; Executive Regulations, Ministerial Decision No. 816 of 2025",
+             "subjects": {"rule_ref": "PDPL Executive Regulations", "working_days_after_authority": 3,
+                          "note": "Secondary sources differ on whether the three days are working days counted from "
+                                  "the PDPC notification or from the breach; GRC counts three working days from the "
+                                  "PDPC notification. Confirm with counsel."}},
 }
 EGYPT_WEEKEND = (4, 5)  # Friday, Saturday
 ESCALATION = {

@@ -193,7 +193,7 @@ class CapstoneTest(GrcFixture):
         self.assertEqual(pdpl["due_at"], "2026-12-13T08:00:00+00:00")
         # 72 h lands on Sunday 13 Dec; three working days (Fri-Sat weekend) is Wednesday 16 Dec.
         self.assertEqual(pdpl["data_subject_notice"]["due_at"], "2026-12-16T08:00:00+00:00")
-        self.assertEqual(gdpr["rule_ref"], "GDPR Art. 33")
+        self.assertEqual(gdpr["rule_ref"], "GDPR Art. 33(1)")
         roles = [e["role"] for e in result["escalation"]]
         self.assertIn("Data protection officer", roles)
         self.assertEqual(result["escalation"][0]["notify_by"], "2026-12-10T08:35:00+00:00")

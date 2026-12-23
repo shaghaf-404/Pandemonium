@@ -19,6 +19,7 @@ from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry, Resource
 
 import llm
+from auth import Directory
 import recovery
 from recovery import RecoveryValidationError, validate_objectives, validate_plan
 from compliance import assess_compliance, extract_document, objects, text_field
@@ -99,12 +100,16 @@ TREATMENT = validator(SCHEMAS / "treatment.schema.json", REGISTRY)
 # table doubles as the audit trail of who moved it and when.
 TRANSITIONS = {
     None: {"proposed"},
-    "proposed": {"approved"},
+    "proposed": {"approved", "rejected"},
+    "rejected": set(),
     "approved": {"applied", "failed"},
     "applied": {"rolled_back"},
     "failed": set(),
     "rolled_back": set(),
 }
+# Fields only the server sets. A client copy is dropped, so approvals cannot be forged.
+SERVER_FIELDS = ("approved_by", "approved_at", "approval_signature", "approver_roles", "requested_by",
+                 "requested_by_authenticated", "rejected_by", "rejected_at", "rejection_signature")
 # Fields a treatment keeps for its whole life.
 TREATMENT_FIXED = ("exercise_run_id", "asset_id", "decision", "action", "parameters", "risk_id", "policy_exception")
 
@@ -154,27 +159,30 @@ def narrate(review):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, database, reviewers=None, corpus=None, lock=None, **kwargs):
+    def __init__(self, *args, assets, database, reviewers=None, users=None, corpus=None, lock=None, **kwargs):
         self.assets = assets
         self.database = database
-        self.reviewers = reviewers or {}
+        self.reviewers = reviewers if reviewers is not None else {}
+        self.users = users if users is not None else {}
         self.corpus = corpus if corpus is not None else shared_corpus()
         self.lock = lock or ASSET_LOCK
         super().__init__(*args, **kwargs)
 
+    def directory(self):
+        return Directory(self.users, self.reviewers)
+
+    def authorize(self, action, asset_id=None):
+        """The acting user for an action (None for an anonymous action allowed in open lab mode)."""
+        return self.directory().authorize(self.headers.get("Authorization"), action, asset_id)
+
     def reviewer(self, required):
-        """Return the authenticated reviewer, or None when not required and none configured."""
+        """Authenticated identity behind the request, or None when not required."""
         if not required:
             return None
-        authorization = self.headers.get("Authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token:
+        identity = self.directory().identify(self.headers.get("Authorization"))
+        if identity is None:
             raise PermissionError("Approval requires an authorized reviewer")
-        digest = hashlib.sha256(token.encode()).hexdigest()
-        name = next((name for name, saved in self.reviewers.items() if hmac.compare_digest(digest, saved)), None)
-        if name is None:
-            raise PermissionError("Approval requires an authorized reviewer")
-        return name
+        return identity[0]
 
     def evidence(self, run_id, asset_id):
         with closing(sqlite3.connect(self.database)) as db:
@@ -248,6 +256,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def respond(self, status, value):
         self.last_status, self.last_value = status, value
+        target = getattr(self, "audit_target", None)
+        if target and status in (200, 201):
+            # Append to the audit chain before the client sees success.
+            self.audit_target = None
+            try:
+                self.audit(*target)
+            except sqlite3.Error as exc:
+                print(f"error: audit log write failed for {target[0]}: {exc}", file=sys.stderr, flush=True)
+                if isinstance(value, dict):
+                    value = {**value, "audit": "write_failed"}
         payload = json.dumps(value, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -292,7 +310,12 @@ class Handler(BaseHTTPRequestHandler):
                                                      params.get("exercise_run_id", [None])[0]))
                 return
             if request.path == "/api/v1/audit-log":
+                if self.directory().enforced:
+                    self.authorize("read_audit")
                 self.respond(200, self.audit_log())
+                return
+            if request.path == "/api/v1/whoami":
+                self.respond(200, self.directory().describe(self.headers.get("Authorization")))
                 return
             if request.path == "/api/v1/frameworks":
                 self.respond(200, list(self.corpus.frameworks.values()))
@@ -372,6 +395,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "Unknown endpoint"})
         except KeyError:
             self.respond(404, {"error": "Unknown asset"})
+        except PermissionError as exc:
+            self.respond(403, {"error": str(exc)})
         except ValidationError as exc:
             self.respond(400, {"error": exc.message})
         except ValueError as exc:
@@ -420,6 +445,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Unknown asset_id")
                 self.respond(200, asset_calculations[path](profile, record))
                 return
+            if path in stored:
+                self.audit_target = (path, record)
             if path == "/api/v1/treatments":
                 self.store_treatment(record)
             elif path == "/api/v1/compliance/map":
@@ -450,9 +477,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(403, {"error": str(exc)})
         except (ValueError, TypeError, OverflowError) as exc:
             self.respond(422, {"error": str(exc)})
-        else:
-            if path in stored and getattr(self, "last_status", 0) in (200, 201):
-                self.audit(path, record)
+        finally:
+            self.audit_target = None
 
     def store_evidence(self, kind, record):
         if kind == "findings":
@@ -537,26 +563,48 @@ class Handler(BaseHTTPRequestHandler):
         RUN.validate(record["exercise_run_id"])
         if record["asset_id"] not in self.assets:
             raise ValueError(f"Unknown asset {record['asset_id']}")
+        record = {k: v for k, v in record.items() if k not in SERVER_FIELDS}
+        client = json.dumps(record, sort_keys=True, allow_nan=False)
         status = record["status"]
         if record.get("decision") in {"accept", "transfer"} and record["action"] != "none":
             raise ValueError("accept and transfer decisions must use action none")
-        if status == "approved" and record["provenance"] != "human_approved":
-            raise ValueError("Only a human_approved record can approve a treatment")
+        if status in ("approved", "rejected") and record["provenance"] != "human_approved":
+            raise ValueError("Only a human_approved record can approve or reject a treatment; AI cannot decide")
         if type(record.get("policy_exception", False)) is not bool:
             raise ValueError("policy_exception must be a boolean")
-        if status == "approved" and (
-            self.reviewers or record.get("decision") in REVIEWED_DECISIONS or record.get("policy_exception")
-        ):
-            record = {**record, "approved_by": self.reviewer(True)}
-            record["approval_reason"] = text_field(record.get("approval_reason"), "approval_reason")
-            # Signed rationale: HMAC over the approved record, keyed by the reviewer's token digest.
-            body = json.dumps({k: v for k, v in record.items() if k != "approval_signature"}, sort_keys=True)
-            record["approval_signature"] = hmac.new(
-                self.reviewers[record["approved_by"]].encode(), body.encode(), hashlib.sha256).hexdigest()
         if status == "applied" and not (record.get("applied_at") and record.get("verification")):
             raise ValueError("An applied treatment needs applied_at and verification")
-
         treatment_id = record["treatment_id"]
+        directory = self.directory()
+        authorization = self.headers.get("Authorization")
+        with closing(sqlite3.connect(self.database)) as db:
+            first = db.execute("SELECT payload FROM treatments WHERE treatment_id = ? ORDER BY seq LIMIT 1",
+                               (treatment_id,)).fetchone()
+        requester = json.loads(first[0]).get("requested_by") if first else None
+        reviewed = record.get("decision") in REVIEWED_DECISIONS or record.get("policy_exception")
+        if status == "proposed":
+            # Proposals have no effect until approved, so services and the AI may propose without a token.
+            # A token, when sent, must be valid and its user must be allowed to propose.
+            identity = directory.identify(authorization)
+            name = directory.authorize(authorization, "propose_treatment", record["asset_id"]) if identity else None
+            record["requested_by"] = name or "unauthenticated"
+            record["requested_by_authenticated"] = bool(name)
+        elif status in ("approved", "rejected") and (reviewed or directory.enforced):
+            action = "approve_risk_decision" if reviewed else "approve_treatment"
+            name = directory.authorize(authorization, action, record["asset_id"])
+            if name and name == requester:
+                raise PermissionError(f"Separation of duties: {name} requested this treatment and cannot also decide it")
+            prefix = "approval" if status == "approved" else "rejection"
+            record[f"{prefix}_reason"] = text_field(record.get(f"{prefix}_reason"), f"{prefix}_reason")
+            record["requested_by"] = requester
+            record["approved_by" if status == "approved" else "rejected_by"] = name
+            record["approver_roles"] = directory.users[name]["roles"]
+            record["approved_at" if status == "approved" else "rejected_at"] = now()
+            body = json.dumps(record, sort_keys=True)
+            record[f"{prefix}_signature"] = directory.sign(name, body)
+        elif status == "rejected":
+            record["rejection_reason"] = text_field(record.get("rejection_reason"), "rejection_reason")
+            record["requested_by"] = requester
         payload = json.dumps(record, sort_keys=True, allow_nan=False)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -566,7 +614,9 @@ class Handler(BaseHTTPRequestHandler):
             ).fetchall()
             for saved_status, saved_payload in history:
                 if saved_status == status:
-                    if saved_payload != payload:
+                    saved_client = json.dumps({k: v for k, v in json.loads(saved_payload).items()
+                                               if k not in SERVER_FIELDS}, sort_keys=True)
+                    if saved_client != client:
                         self.respond(409, {"error": f"Treatment already {status} with different content"})
                     else:
                         self.respond(200, {"treatment_id": treatment_id, "status": status,
@@ -622,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("decision must be accept, reject or modify")
         if record.get("provenance") != "human_approved":
             raise ValueError("A mapping review must carry provenance human_approved")
-        reviewer = self.reviewer(bool(self.reviewers)) or text_field(record.get("reviewer"), "reviewer")
+        reviewer = self.authorize("review_compliance") or text_field(record.get("reviewer"), "reviewer")
         rationale = text_field(record.get("rationale"), "rationale")
         relationship = record.get("relationship")
         if decision != "reject" and relationship not in RELATIONSHIPS:
@@ -670,7 +720,7 @@ class Handler(BaseHTTPRequestHandler):
         if level is not None and level != CRITICALITY_LEVEL[record["criticality_tier"]]:
             raise ValueError("criticality_level does not match criticality_tier")
         validate_objectives(record)
-        reviewer = self.reviewer(bool(self.reviewers))
+        reviewer = self.authorize("manage_assets")
         with self.lock:
             current = self.assets.get(record["asset_id"])
             version = (current or {}).get("profile_version", 1 if current else 0) + 1
@@ -689,6 +739,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def import_assets(self, record):
         """All-or-nothing import of asset profiles. Every profile must pass schema and BIA validation."""
+        self.authorize("manage_assets")
         items = objects(record.get("assets"), "assets", limit=500)
         problems, seen = [], set()
         for index, item in enumerate(items):
@@ -730,6 +781,7 @@ class Handler(BaseHTTPRequestHandler):
         asset_id = record.get("asset_id")
         if asset_id not in self.assets:
             raise ValueError("Unknown asset_id")
+        author = self.authorize("manage_recovery", asset_id)
         plan_id = text_field(record.get("plan_id"), "plan_id")
         strategy = record.get("strategy")
         if strategy not in ("cold", "warm", "hot", "mirrored", "shared"):
@@ -745,6 +797,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("plan_id already belongs to another asset")
             version = (row[0] or 0) + 1
             stored = {**plan, "plan_id": plan_id, "version": version, "status": "valid", "recorded_at": now(),
+                      "recorded_by": author or "unauthenticated",
                       "validated_against": {k: self.assets[asset_id][k] for k in ("mtd_minutes", "rpo_minutes", "wrt_minutes")}}
             db.execute("INSERT INTO recovery_plans VALUES (?, ?, ?, ?)", (plan_id, version, asset_id, json.dumps(stored)))
         self.respond(201, stored)
@@ -796,6 +849,13 @@ class Handler(BaseHTTPRequestHandler):
                         "incident_id": incident_id, "asset_id": asset_id, "exercise_run_id": run_id,
                         "regime": regime, "awareness_at": incident["timeline"]["t_detect"],
                         "owner": "Data protection officer", "finding_id": finding["finding_id"],
+                        "trigger": {
+                            "asset_holds_personal_data": True,
+                            "verified_unauthorized_access": finding["finding_id"],
+                            "blue_detection": incident_id,
+                            "regime_applies_to_asset": review["control_id"],
+                            "notification_required": "undetermined - DPO assessment pending",
+                        },
                     }, origin="automatic")
 
     def create_clock(self, record, origin="manual"):
@@ -822,10 +882,32 @@ class Handler(BaseHTTPRequestHandler):
             "owner": text_field(record.get("owner", "Data protection officer"), "owner"),
             "status": "assessment_pending", "origin": origin, "created_at": now(),
             "note": "Awareness is taken from Blue's detection time; confirm it with the DPO.",
+            "legal_basis": {"starts": preset["starts"], "applies_when": preset["applies_when"],
+                            "source": preset["source"], "data_subject_note": subjects.get("note")},
+            "trigger": record.get("trigger") or {"manual": True},
+            "draft_notification": self.draft_notice(record, preset),
+            "history": [{"at": now(), "event": "clock started", "by": origin}],
         }
         with closing(sqlite3.connect(self.database)) as db, db:
             inserted = db.execute("INSERT OR IGNORE INTO breach_clocks VALUES (?, ?)", (clock_id, json.dumps(clock))).rowcount
         return clock if inserted else None
+
+    def draft_notice(self, record, preset):
+        """Draft notice for human review. Facts not known to GRC are left as explicit placeholders."""
+        asset = self.assets.get(record.get("asset_id"), {})
+        return {
+            "status": "draft_not_sent",
+            "to": preset["authority"], "rule_ref": preset["rule_ref"],
+            "nature_of_breach": record.get("nature") or
+                f"Verified unauthorized access ({record.get('finding_id') or 'finding pending'}) on {record.get('asset_id')} "
+                f"detected as incident {record.get('incident_id')}",
+            "data_categories": asset.get("data_classes", []),
+            "approximate_subjects_affected": "UNKNOWN - to be confirmed by the data owner",
+            "dpo_contact": "Data protection officer (synthetic lab contact)",
+            "likely_consequences": "UNKNOWN - to be assessed by the DPO",
+            "measures_taken": "See Blue containment record for the incident",
+            "provenance": "template",
+        }
 
     def breach_clocks(self):
         with closing(sqlite3.connect(self.database)) as db:
@@ -842,28 +924,44 @@ class Handler(BaseHTTPRequestHandler):
 
     def update_clock(self, record):
         if "clock_id" not in record:
+            self.authorize("review_compliance")
             clock = self.create_clock(record)
             if clock is None:
                 raise ValueError("A clock for this incident and regime already exists")
             self.respond(201, clock)
             return
         action = record.get("action")
-        if action not in ("notified", "not_reportable"):
-            raise ValueError("action must be notified or not_reportable")
-        reviewer = self.reviewer(bool(self.reviewers)) or text_field(record.get("reviewer"), "reviewer")
+        if action not in ("approve_notification", "notified", "not_reportable"):
+            raise ValueError("action must be approve_notification, notified or not_reportable")
+        reviewer = self.authorize("approve_notification")
         rationale = text_field(record.get("rationale"), "rationale")
         with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT payload FROM breach_clocks WHERE clock_id = ?", (record["clock_id"],)).fetchone()
             if row is None:
                 raise ValueError("Unknown clock_id")
             clock = json.loads(row[0])
-            if clock["status"] != "assessment_pending":
-                self.respond(409, {"error": f"Clock already closed as {clock['status']}"})
+            allowed = {"assessment_pending": {"approve_notification", "not_reportable"},
+                       "approved_for_sending": {"notified"}}.get(clock["status"], set())
+            if action not in allowed:
+                reason = ("External communication needs approve_notification first"
+                          if action == "notified" and clock["status"] == "assessment_pending"
+                          else f"Clock is {clock['status']}; {action} is not allowed")
+                self.respond(409, {"error": reason})
                 return
-            clock.update({"status": action, "closed_at": now(), "closed_by": reviewer, "rationale": rationale})
-            if action == "notified":
-                clock["notified_at"] = utc_timestamp(record.get("notified_at"), "notified_at").isoformat()
-                clock["met_deadline"] = clock["notified_at"] <= clock["due_at"]
+            clock.setdefault("history", []).append({"at": now(), "event": action, "by": reviewer, "rationale": rationale})
+            if action == "approve_notification":
+                clock.update({"status": "approved_for_sending", "approved_by": reviewer, "approved_at": now()})
+                clock["draft_notification"]["status"] = "approved_not_sent"
+            elif action == "not_reportable":
+                clock.update({"status": "not_reportable", "closed_at": now(), "closed_by": reviewer, "rationale": rationale})
+            else:
+                notified = utc_timestamp(record.get("notified_at"), "notified_at")
+                clock.update({"status": "notified", "closed_at": now(), "closed_by": reviewer,
+                              "notified_at": notified.isoformat(), "met_deadline": notified.isoformat() <= clock["due_at"]})
+                clock["draft_notification"]["status"] = "sent_recorded"
+                if clock["regime"] == "PDPL":
+                    clock["data_subject_due_at"] = add_working_days(notified, 3).isoformat()
             db.execute("UPDATE breach_clocks SET payload = ? WHERE clock_id = ?", (json.dumps(clock), clock["clock_id"]))
         self.respond(200, clock)
 
@@ -874,6 +972,7 @@ class Handler(BaseHTTPRequestHandler):
             return [json.loads(row[0]) for row in db.execute("SELECT payload FROM org_controls ORDER BY control_id")]
 
     def store_org_controls(self, record):
+        self.authorize("manage_assets")
         controls = objects(record.get("org_controls"), "org_controls")
         gap_analysis(self.corpus, controls, None)  # validates control IDs and coverage values
         with closing(sqlite3.connect(self.database)) as db, db:
@@ -886,6 +985,7 @@ class Handler(BaseHTTPRequestHandler):
             return [json.loads(row[0]) for row in db.execute("SELECT payload FROM ai_systems ORDER BY system_id")]
 
     def store_ai_systems(self, record):
+        self.authorize("manage_ai_registry")
         result = assess_ai_systems(record, self.assets)
         with closing(sqlite3.connect(self.database)) as db, db:
             for system in record["systems"]:
@@ -1020,8 +1120,14 @@ class Handler(BaseHTTPRequestHandler):
         with closing(sqlite3.connect(self.database)) as db:
             rows = db.execute(query + " ORDER BY treatment_id, seq", args).fetchall()
         treatments = {}
+        directory = self.directory()
         for treatment_id, payload, recorded_at in rows:
-            treatments.setdefault(treatment_id, []).append({**json.loads(payload), "recorded_at": recorded_at})
+            entry = json.loads(payload)
+            for prefix, who in (("approval", "approved_by"), ("rejection", "rejected_by")):
+                if entry.get(f"{prefix}_signature"):
+                    body = json.dumps({k: v for k, v in entry.items() if k != f"{prefix}_signature"}, sort_keys=True)
+                    entry["signature_valid"] = directory.verify(entry.get(who), body, entry[f"{prefix}_signature"])
+            treatments.setdefault(treatment_id, []).append({**entry, "recorded_at": recorded_at})
         return [
             {"treatment_id": key, "workflow_state": treatment_state(history[-1]), "current": history[-1], "history": history}
             for key, history in treatments.items()
@@ -1046,7 +1152,9 @@ def main():
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1", help="Bind address. Keep loopback outside a container.")
-    parser.add_argument("--reviewers", type=Path, help="JSON object mapping risk owner IDs to SHA-256 token digests")
+    parser.add_argument("--reviewers", type=Path, help="Legacy: JSON object mapping reviewer IDs to SHA-256 token digests")
+    parser.add_argument("--users", type=Path,
+                        help="JSON object of users: {name: {token_sha256, roles, assets}} (see auth.py)")
     parser.add_argument("--no-seed", action="store_true",
                         help="Do not load the synthetic organizational controls and AI register on first start")
     args = parser.parse_args()
@@ -1065,7 +1173,12 @@ def main():
     restore_state(args.db, assets, corpus)
     if not args.no_seed:
         seed(args.db)
-    handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, corpus=corpus)
+    users = json.loads(args.users.read_text()) if args.users else {}
+    try:
+        Directory(users, reviewers)
+    except ValueError as exc:
+        parser.exit(2, f"error: {args.users}: {exc}\n")
+    handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, users=users, corpus=corpus)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:
         print(f"GRC listening on {args.host}:{server.server_port} ({llm.describe()['mode']} mapping)", flush=True)
         server.serve_forever()
