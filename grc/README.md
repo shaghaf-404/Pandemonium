@@ -14,6 +14,21 @@ This local service implements CNC 419: the Red–Blue–GRC data exchange, a sta
 
 All paths start with `/api/v1` except the dashboard.
 
+### Documentation
+
+| Document | Content |
+|---|---|
+| [`docs/GRC_SRS_Traceability.md`](docs/GRC_SRS_Traceability.md) | Requirement-by-requirement status, files and tests |
+| [`docs/GRC_Gap_Analysis.md`](docs/GRC_Gap_Analysis.md) | Gaps found on `main`, what was closed, what remains |
+| [`docs/GRC_Architecture.md`](docs/GRC_Architecture.md) | Five-layer SRS mapping diagram, request path, tables; ADRs in [`docs/adr/`](docs/adr/) |
+| [`docs/GRC_API_Documentation.md`](docs/GRC_API_Documentation.md), [`docs/openapi.yaml`](docs/openapi.yaml) | API conventions, all 51 operations, configuration |
+| [`docs/GRC_Installation_Guide.md`](docs/GRC_Installation_Guide.md) | Windows and Linux install, roles, LLM, Docker |
+| [`docs/GRC_User_Guide.md`](docs/GRC_User_Guide.md) | The 21 dashboard sections |
+| [`docs/GRC_Test_Report.md`](docs/GRC_Test_Report.md) | Baseline 53 → 119 tests, benchmark, what could not be verified |
+| [`docs/GRC_AI_Governance.md`](docs/GRC_AI_Governance.md), [`docs/GRC_FinOps.md`](docs/GRC_FinOps.md) | AI controls, provenance, metering and budgets |
+| [`docs/GRC_Demo_Script.md`](docs/GRC_Demo_Script.md), [`docs/GRC_Limitations.md`](docs/GRC_Limitations.md) | Four-minute demo; known limits |
+| [`docs/deliverables/`](docs/deliverables/) | CNC 419 technical report (Markdown and PDF), presentation outline, screenshot checklist |
+
 ### Enterprise SRS traceability (GRC features)
 
 | SRS feature | Implementation | Evidence (test) |
@@ -22,8 +37,8 @@ All paths start with `/api/v1` except the dashboard.
 | M01-02 API-01 asset profile | `GET /assets/profile` with `hostname`, `ip_or_url`, `criticality_tier`, `criticality_level`, `mtd_minutes`, `rpo_minutes`, `applicable_standards`, `profile_version` | same |
 | M01-04 API-03 findings (JSON + SARIF 2.1.0) | `POST /findings` takes a finding or Red's SARIF log; anything not `verified` is rejected with 422 | `test_sarif_findings_are_ingested_and_unverified_rejected` |
 | M01-05 API-04 incidents | `POST /incidents`, timestamps recomputed into MTTD/MTTC/MTTR | `test_server` |
-| M01-06 role workspaces + audited actions | dashboard tabs CISO / Compliance / Risk analyst / Admin; hash-chained `GET /audit-log` | `test_dashboard_has_role_workspaces`, `test_audit_log_is_hash_chained_and_detects_tampering` |
-| M08-01 pre-loaded knowledge base | `standards/` (ISO 27001, ISO 42001, PCI DSS, GDPR, NIST 800-53, PDPL) | `test_capstone` |
+| M01-06 role workspaces + audited actions | six roles (`auth.py`, `--users`), dashboard workspaces CISO / Compliance / Risk analyst / Admin; hash-chained `GET /audit-log` | `test_dashboard_has_role_workspaces`, `test_audit_log_is_hash_chained_and_detects_tampering` |
+| M08-01 pre-loaded knowledge base | `standards/` (ISO 27001, ISO 42001, PCI DSS, GDPR, NIST 800-53, NIST 800-30, PDPL) with version, objective, scope, evidence, source and review status | `test_capstone` |
 | M08-02 unseen PDF ingestion with citations | `POST /compliance/map`; each clause gets `citation` (for example "Article 2 (page 1)") and joins the retrieval index for later uploads (`related_documents`, cross-document conflicts) | `test_article_citations_and_uploads_join_the_index` |
 | M08-03 policy hierarchy | `POST /policies/generate` | `test_capstone` |
 | M08-04 AI model governance | `POST/GET /ai-systems`, including prompt-injection controls | `test_prompt_injection_controls_are_required_for_llm_systems` |
@@ -35,7 +50,7 @@ All paths start with `/api/v1` except the dashboard.
 | M10-03/04 live inherent/residual risk | `GET /risk`, `/risk-register`, `/risk-history` | `test_server`, `test_capstone` |
 | M11-01/02 four strategies, knapsack | `POST /treatments`, `/treatments/optimize` | `test_server` |
 | M11-03 CISO sign-off | `workflow_state` `PENDING_CISO_APPROVAL`; approval needs a reviewer token and is stored with an HMAC `approval_signature` | `test_pending_ciso_approval_and_signed_rationale` |
-| M12-01/02 BIA, sites, SLA audit | `POST /bia`, `/recovery`, `/continuity` | `test_server`, `test_capstone` |
+| M12-01/02 BIA, sites, SLA audit | RTO + WRT ≤ MTD enforced everywhere (`recovery.py`, 422); `POST /bia`, `/recovery`, `/recovery-plans`, `/continuity` | `test_bia`, `test_server`, `test_capstone` |
 | M12-03 CSIRT escalation & breach clocks | clocks start automatically (`GET/POST /breach-clocks`), live countdown on the CISO tab; escalation matrix in `/continuity` | `test_breach_clocks_start_and_close` |
 | M12-04 automated AAR | `GET /after-action` | `test_capstone` |
 | E03-01 regulatory conflicts | conflicts and tensions in `/compliance/map`, across frameworks and earlier uploads | `test_capstone`, `test_srs` |
@@ -63,7 +78,7 @@ mkdir -p grc/var
 grc/.venv/bin/python grc/server.py --db grc/var/demo.sqlite3
 ```
 
-Open <http://127.0.0.1:8765/> for the live dashboard: risk score per event, the risk register, treatments and approvals, the detail for one asset with compliance drift, and a form to map a pasted regulation. Leave this terminal running. Run the commands below in a second terminal from the repository root. To repeat the demo from an empty database, stop the server and restart it with a fresh database path.
+Open <http://127.0.0.1:8765/> for the live dashboard: 21 sections from the executive overview to the audit log, all drawn from the API (see `docs/GRC_User_Guide.md`). For enforced roles, create a users file with `python grc/tools/make_users.py` and start with `--users` (see `docs/GRC_Installation_Guide.md`). Leave this terminal running. Run the commands below in a second terminal from the repository root. To repeat the demo from an empty database, stop the server and restart it with a fresh database path.
 
 ## 2. Publish the asset profile
 
@@ -153,7 +168,7 @@ The suite starts the API on a free loopback port with a temporary database. It c
 - the treatment lifecycle guardrails;
 - the two independent BIA limits.
 
-`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). The suite has 53 tests.
+`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). `test_bia.py`, `test_rbac.py`, `test_ingest_rag.py`, `test_governance_srs.py`, `test_openapi.py` and `test_install.py` cover the SRS completion work (see `docs/GRC_Test_Report.md`). The suite has 119 tests; install `requirements-dev.txt` first. The OCR test is skipped when Tesseract with Arabic is missing.
 
 ## 8. Connect the team exports
 
@@ -308,6 +323,7 @@ POST a full profile to `/api/v1/assets/profile` to publish a new version (`profi
 
 ## Limits
 
+- Full list: [`docs/GRC_Limitations.md`](docs/GRC_Limitations.md).
 - The catalogs are paraphrased summaries for the lab. Verify references against the official or licensed texts before relying on them; PDPL timelines follow the 2020 law and its Executive Regulations.
 - The deterministic engine is retrieval plus rules. Its proposals are a starting point for a reviewer, not a compliance opinion.
 - Shared deployment needs organizational identity, TLS and authenticated producers before submitted provenance can be trusted.
