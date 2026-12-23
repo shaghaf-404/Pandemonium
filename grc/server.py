@@ -397,6 +397,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"llm": llm.describe(), "frameworks": list(self.corpus.frameworks),
                                    "risk_methods": ["product", "qualitative", "iso27005", "octave_allegro"]})
                 return
+            if request.path == "/api/v1/openapi.json":
+                import openapi
+                self.respond(200, openapi.build())
+                return
             if request.path == "/api/v1/finops":
                 self.respond(200, UsageMeter(self.database).report())
                 return

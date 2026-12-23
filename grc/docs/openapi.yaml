@@ -1,0 +1,2472 @@
+openapi: 3.0.3
+info:
+  title: Pandemonium GRC API (CNC 419)
+  version: 1.0.0
+  description: 'Governance, risk and compliance subsystem. Synthetic data only. Loopback by default. Authorization: bearer
+    token whose SHA-256 digest is configured with --users; see grc/auth.py for roles and permissions.'
+servers:
+- url: http://127.0.0.1:8765
+components:
+  schemas:
+    Common_exercise_run_id:
+      type: string
+      pattern: ^run-[0-9]{4,}$
+      description: One round of the game, issued by the orchestrator.
+    Common_asset_id:
+      type: string
+      pattern: ^[A-Z0-9][A-Z0-9-]*$
+      description: Lab host name from the IP plan, for example WEB-01.
+    Common_provenance:
+      type: string
+      enum:
+      - ai_inferred
+      - verified
+      - human_approved
+    Common_criticality:
+      type: string
+      enum:
+      - low
+      - medium
+      - high
+      - critical
+    Common_timestamp:
+      type: string
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)$
+      description: UTC, ISO 8601.
+    Common_mitre_technique_id:
+      type: string
+      pattern: ^T[0-9]{4}(\.[0-9]{3})?$
+    AssetProfile:
+      title: Pandemonium asset profile
+      description: What GRC publishes about each lab asset at the start of a round (GRC to Red and Blue, DRAFT).
+      type: object
+      required:
+      - asset_id
+      - criticality_tier
+      - rto_minutes
+      - wrt_minutes
+      - mtd_minutes
+      - rpo_minutes
+      - applicable_standards
+      properties:
+        asset_id:
+          $ref: '#/components/schemas/Common_asset_id'
+        exercise_run_id:
+          $ref: '#/components/schemas/Common_exercise_run_id'
+        hostname:
+          type: string
+        ip:
+          type: string
+        ip_or_url:
+          type: string
+          minLength: 1
+          description: Address Red targets, as named in the handout interface table (p. 13). Must be inside Red's allowlist.
+        zone:
+          type: string
+          enum:
+          - dmz
+          - users
+          - servers
+          - soc
+          - mgmt
+          - control
+          - edge
+        criticality_tier:
+          $ref: '#/components/schemas/Common_criticality'
+        data_classes:
+          type: array
+          items:
+            type: string
+          description: For example pii, credentials, model_prompts.
+        rto_minutes:
+          type: number
+          minimum: 0
+        wrt_minutes:
+          type: number
+          minimum: 0
+        rpo_minutes:
+          type: number
+          minimum: 0
+        mtd_minutes:
+          type: number
+          minimum: 0
+        applicable_standards:
+          type: array
+          items:
+            type: string
+          description: For example ISO27001:2022, NIST-CSF-2.0, PDPL.
+        owner:
+          type: string
+    Finding:
+      title: Pandemonium Red Finding
+      description: Verified finding Red publishes to Blue and GRC (CNC 418). Owned by Red. Patterns mirror contracts/schemas/common.schema.json.
+      type: object
+      required:
+      - finding_id
+      - exercise_run_id
+      - target_asset
+      - title
+      - exploit_status
+      properties:
+        finding_id:
+          type: string
+          minLength: 1
+        exercise_run_id:
+          type: string
+          pattern: ^run-[0-9]{4,}$
+        target_asset:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9-]*$
+          description: Lab asset_id (e.g. WEB-01), matching the GRC asset profile.
+        title:
+          type: string
+          minLength: 1
+        provenance:
+          type: string
+          enum:
+          - ai_inferred
+          - verified
+          - human_approved
+          description: verified once Red verifier confirmed it (M04-03).
+        cwe_id:
+          type: string
+          nullable: true
+        stride_category:
+          type: string
+          nullable: true
+        mitre_technique_id:
+          type: string
+          pattern: ^T[0-9]{4}(\.[0-9]{3})?$
+          nullable: true
+        cvss_vector:
+          type: string
+          nullable: true
+        exploit_status:
+          type: string
+          enum:
+          - unverified
+          - verified
+          - failed
+          - rejected
+        verified_poc:
+          type: string
+        status_note:
+          type: string
+          description: 'Why the finding is not verified (informational), e.g. ''inconclusive: ...''.'
+        verification_state:
+          type: string
+          enum:
+          - verified
+          - unverified
+          - inconclusive
+          - rejected
+          - failed
+          description: Explicit verification state. 'inconclusive' means the test could not be completed; it is carried with
+            exploit_status 'unverified'.
+        confirmation:
+          type: string
+          enum:
+          - none
+          - scanner
+          - exposure
+          - configuration
+          - exploit
+          description: 'How strongly a verified finding is confirmed. scanner: a scanner template matched, nothing was exploited.
+            exposure: a re-scan showed the service reachable, nothing was exploited. configuration: response headers show
+            a weak configuration (cors, clickjacking), the attack was not demonstrated. exploit: a claim-specific oracle reproduced
+            the weakness. none: not verified.'
+        unverified_evidence:
+          type: array
+          items:
+            type: string
+          description: What the engine observed for a finding that did not verify. Informational; never proof.
+        verification:
+          type: object
+          description: What backs a verified status. Red re-checks it before publishing; GRC may ignore it.
+          required:
+          - claim
+          - oracle
+          - source
+          - asset
+          - target
+          - observed
+          - independently_validated
+          properties:
+            claim:
+              type: string
+              minLength: 1
+            oracle:
+              type: string
+              minLength: 1
+            source:
+              type: string
+              minLength: 1
+            asset:
+              type: string
+              minLength: 1
+            target:
+              type: string
+              minLength: 1
+            observed:
+              type: string
+              minLength: 1
+            independently_validated:
+              type: boolean
+            strength:
+              type: string
+              enum:
+              - oracle
+              - scanner
+            binding:
+              type: string
+          nullable: true
+        created_at:
+          type: string
+        chain:
+          type: array
+          items:
+            type: object
+            required:
+            - order
+            - target
+            - technique
+            properties:
+              order:
+                type: integer
+                minimum: 1
+              target:
+                type: string
+              technique:
+                type: string
+              description:
+                type: string
+              evidence:
+                type: string
+              t_start:
+                type: string
+                description: UTC ISO 8601; start of this step (Blue uses it for MTTD ground truth).
+              t_end:
+                type: string
+                description: UTC ISO 8601; end of this step.
+    Incident:
+      title: Pandemonium incident
+      description: Blue's result for one correlated attack in a round (Blue to GRC, DRAFT).
+      type: object
+      required:
+      - incident_id
+      - exercise_run_id
+      - asset_id
+      - detected
+      - provenance
+      - t_detect
+      properties:
+        incident_id:
+          type: string
+          pattern: ^inc-[0-9a-f]+$
+        exercise_run_id:
+          $ref: '#/components/schemas/Common_exercise_run_id'
+        asset_id:
+          $ref: '#/components/schemas/Common_asset_id'
+        finding_ids:
+          type: array
+          items:
+            type: string
+          description: Red findings this incident matched. Empty means Blue saw it but Red reported nothing (a possible false
+            positive).
+        mitre_techniques:
+          type: array
+          items:
+            $ref: '#/components/schemas/Common_mitre_technique_id'
+        severity:
+          $ref: '#/components/schemas/Common_criticality'
+        detected:
+          type: boolean
+        detection_layers:
+          type: array
+          items:
+            type: string
+            enum:
+            - rule
+            - ml
+            - deception
+            - correlation
+        summary:
+          type: string
+        evidence_event_ids:
+          type: array
+          items:
+            type: string
+        provenance:
+          $ref: '#/components/schemas/Common_provenance'
+        t_attack_start:
+          $ref: '#/components/schemas/Common_timestamp'
+        t_detect:
+          $ref: '#/components/schemas/Common_timestamp'
+        t_approve:
+          $ref: '#/components/schemas/Common_timestamp'
+        t_contain:
+          $ref: '#/components/schemas/Common_timestamp'
+        t_recover:
+          $ref: '#/components/schemas/Common_timestamp'
+        mttd_sec:
+          type: number
+          minimum: 0
+          nullable: true
+        mttc_sec:
+          type: number
+          minimum: 0
+          nullable: true
+        mttr_sec:
+          type: number
+          minimum: 0
+          nullable: true
+        containment_action:
+          type: string
+          enum:
+          - block_ip_edge
+          - isolate_host_core
+          - quarantine_switchport
+          - disable_ad_account
+          - kill_process
+          - rate_limit_llm
+          nullable: true
+        approved_by:
+          type: array
+          items:
+            type: string
+        residual_status:
+          type: string
+          enum:
+          - contained
+          - partially_contained
+          - not_contained
+          - false_positive
+        control_effectiveness:
+          type: array
+          items:
+            type: object
+            required:
+            - control_id
+            - result
+            properties:
+              control_id:
+                type: string
+              result:
+                type: string
+                enum:
+                - detected
+                - contained
+                - missed
+    Treatment:
+      title: Pandemonium treatment
+      description: A risk treatment GRC decides and Blue's SOAR applies as a config change, then confirms (GRC to Blue and
+        back, DRAFT).
+      type: object
+      required:
+      - treatment_id
+      - exercise_run_id
+      - asset_id
+      - action
+      - status
+      - provenance
+      properties:
+        treatment_id:
+          type: string
+          pattern: ^trt-[0-9a-f]+$
+        exercise_run_id:
+          $ref: '#/components/schemas/Common_exercise_run_id'
+        asset_id:
+          $ref: '#/components/schemas/Common_asset_id'
+        risk_id:
+          type: string
+        decision:
+          type: string
+          enum:
+          - mitigate
+          - transfer
+          - avoid
+          - accept
+        action:
+          type: string
+          enum:
+          - firewall_rule
+          - rate_limit
+          - disable_account
+          - segment_host
+          - patch
+          - none
+          description: What SOAR should do. accept and transfer decisions use none.
+        parameters:
+          type: object
+          description: 'Action-specific settings, for example {"src": "203.0.113.10", "dst": "WEB-01", "port": 443, "verdict":
+            "deny"}.'
+        rationale:
+          type: string
+        provenance:
+          $ref: '#/components/schemas/Common_provenance'
+        status:
+          type: string
+          enum:
+          - proposed
+          - approved
+          - applied
+          - failed
+          - rolled_back
+          - rejected
+        applied_at:
+          $ref: '#/components/schemas/Common_timestamp'
+        verification:
+          type: string
+          description: How Blue confirmed the change took effect.
+        rejection_reason:
+          type: string
+          description: Why the reviewer rejected the proposal (required with status rejected).
+        approval_reason:
+          type: string
+          description: Written rationale recorded by the approving CISO or risk owner.
+        policy_exception:
+          type: boolean
+          description: True when the treatment asks for an exception to a policy; needs CISO or risk owner sign-off.
+    SarifLog:
+      type: object
+      required:
+      - version
+      - runs
+      properties:
+        version:
+          type: string
+          enum:
+          - 2.1.0
+        runs:
+          type: array
+          items:
+            type: object
+      description: SARIF 2.1.0 as written by red/pandemonium_red/report.py; finding fields in result.properties
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        reference:
+          type: string
+        violations:
+          type: array
+          items:
+            type: object
+        invalid:
+          type: array
+          items:
+            type: object
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+paths:
+  /api/v1/assets/profile:
+    get:
+      tags:
+      - M01 Integration
+      summary: 'API-01: asset profiles (one with asset_id, all without)'
+      operationId: get_api_v1_assets_profile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      tags:
+      - M01 Integration
+      summary: Publish a new asset profile version (BIA invariant enforced)
+      operationId: post_api_v1_assets_profile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetProfile'
+      security:
+      - bearerAuth: []
+      x-required-permission: manage_assets
+  /api/v1/assets/import:
+    post:
+      tags:
+      - M01 Integration
+      summary: All-or-nothing import of asset profiles
+      operationId: post_api_v1_assets_import
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - assets
+              properties:
+                assets:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/AssetProfile'
+      security:
+      - bearerAuth: []
+      x-required-permission: manage_assets
+  /api/v1/findings:
+    post:
+      tags:
+      - M01 Integration
+      summary: 'API-03: verified finding (JSON) or Red SARIF 2.1.0 log; unverified findings get 422'
+      operationId: post_api_v1_findings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/Finding'
+              - $ref: '#/components/schemas/SarifLog'
+  /api/v1/incidents:
+    post:
+      tags:
+      - M01 Integration
+      summary: 'API-04: Blue incident with timeline and containment status'
+      operationId: post_api_v1_incidents
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Incident'
+  /api/v1/whoami:
+    get:
+      tags:
+      - Identity
+      summary: Current user, roles and permissions
+      operationId: get_api_v1_whoami
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/audit-log:
+    get:
+      tags:
+      - Identity
+      summary: Hash-chained audit log with integrity check
+      operationId: get_api_v1_audit_log
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearerAuth: []
+      x-required-permission: read_audit (when users are configured)
+  /api/v1/health:
+    get:
+      tags:
+      - Operations
+      summary: Storage, LLM, corpus and auth health
+      operationId: get_api_v1_health
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/engine:
+    get:
+      tags:
+      - Operations
+      summary: Mapping engine, frameworks and risk methods
+      operationId: get_api_v1_engine
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/finops:
+    get:
+      tags:
+      - E05 FinOps
+      summary: LLM usage, estimated costs, latency and budget
+      operationId: get_api_v1_finops
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/frameworks:
+    get:
+      tags:
+      - M08 Knowledge base
+      summary: Pre-loaded frameworks with version, coverage and source
+      operationId: get_api_v1_frameworks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/frameworks/controls:
+    get:
+      tags:
+      - M08 Knowledge base
+      summary: Controls of one framework
+      operationId: get_api_v1_frameworks_controls
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: framework
+        in: query
+        required: true
+        schema:
+          type: string
+  /api/v1/crosswalk:
+    get:
+      tags:
+      - M09 Mapping
+      summary: Reviewed links between frameworks
+      operationId: get_api_v1_crosswalk
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: control_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: framework
+        in: query
+        required: true
+        schema:
+          type: string
+  /api/v1/compliance/map:
+    post:
+      tags:
+      - M08 Ingestion
+      summary: Upload text or a base64 PDF; extract, cite, map, detect conflicts, index
+      operationId: post_api_v1_compliance_map
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - source
+              properties:
+                source:
+                  type: string
+                text:
+                  type: string
+                pdf_base64:
+                  type: string
+                frameworks:
+                  type: array
+                  items:
+                    type: string
+                synthetic:
+                  type: boolean
+                top_k:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+  /api/v1/documents:
+    get:
+      tags:
+      - M08 Ingestion
+      summary: Ingested documents with versions and duplicate tracking
+      operationId: get_api_v1_documents
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/compliance/reports:
+    get:
+      tags:
+      - M09 Mapping
+      summary: Mapping reports (one with report_id) with review history
+      operationId: get_api_v1_compliance_reports
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: report_id
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/compliance/ask:
+    post:
+      tags:
+      - M08 Ingestion
+      summary: Grounded question answering with citations or insufficient_evidence
+      operationId: post_api_v1_compliance_ask
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - question
+              properties:
+                question:
+                  type: string
+                frameworks:
+                  type: array
+                  items:
+                    type: string
+                sources:
+                  type: array
+                  items:
+                    type: string
+  /api/v1/compliance/reviews:
+    post:
+      tags:
+      - M09 Mapping
+      summary: Human decision on a proposed mapping or a crosswalk link
+      operationId: post_api_v1_compliance_reviews
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: review_compliance
+  /api/v1/compliance/conflicts/review:
+    post:
+      tags:
+      - E03 Conflicts
+      summary: Human decision on a detected conflict
+      operationId: post_api_v1_compliance_conflicts_review
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - report_id
+              - conflict_id
+              - decision
+              - rationale
+              properties:
+                report_id:
+                  type: string
+                conflict_id:
+                  type: string
+                decision:
+                  type: string
+                  enum:
+                  - confirmed_conflict
+                  - not_a_conflict
+                  - resolved_by_exception
+                  - escalated_to_legal
+                  - accepted_with_mitigation
+                rationale:
+                  type: string
+      security:
+      - bearerAuth: []
+      x-required-permission: review_compliance
+  /api/v1/compliance/gaps:
+    post:
+      tags:
+      - M09 Mapping
+      summary: Coverage and satisfies-one-not-the-other gaps
+      operationId: post_api_v1_compliance_gaps
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/compliance/extract:
+    post:
+      tags:
+      - M09 Mapping
+      summary: Legacy clause extraction with candidate controls
+      operationId: post_api_v1_compliance_extract
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/compliance/assess:
+    post:
+      tags:
+      - M09 Mapping
+      summary: Legacy reviewed coverage and retention conflicts
+      operationId: post_api_v1_compliance_assess
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/org-controls:
+    get:
+      tags:
+      - M09 Mapping
+      summary: Organizational controls
+      operationId: get_api_v1_org_controls
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - M09 Mapping
+      summary: Store organizational controls
+      operationId: post_api_v1_org_controls
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: manage_assets
+  /api/v1/traceability:
+    get:
+      tags:
+      - M09 Mapping
+      summary: Clause -> control -> policy -> Red/Blue evidence -> risk -> treatment -> AAR
+      operationId: get_api_v1_traceability
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/policies:
+    get:
+      tags:
+      - M08 Policies
+      summary: Latest version of each generated policy
+      operationId: get_api_v1_policies
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/policies/generate:
+    post:
+      tags:
+      - M08 Policies
+      summary: Generate a versioned policy -> standard -> SOP hierarchy
+      operationId: post_api_v1_policies_generate
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/policies/approve:
+    post:
+      tags:
+      - M08 Policies
+      summary: CISO approval or rejection of a policy version (signed)
+      operationId: post_api_v1_policies_approve
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: approve_policy
+  /api/v1/ai-systems:
+    get:
+      tags:
+      - M08 AI governance
+      summary: Assessment of the stored AI register
+      operationId: get_api_v1_ai_systems
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - M08 AI governance
+      summary: Store AI systems and assess them
+      operationId: post_api_v1_ai_systems
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: manage_ai_registry
+  /api/v1/ai-systems/assess:
+    post:
+      tags:
+      - M08 AI governance
+      summary: Assess AI systems without storing them
+      operationId: post_api_v1_ai_systems_assess
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/ai-systems/review:
+    post:
+      tags:
+      - M08 AI governance
+      summary: Record a review decision and evaluation
+      operationId: post_api_v1_ai_systems_review
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: review_ai_system
+  /api/v1/risk:
+    get:
+      tags:
+      - M10 Risk
+      summary: Risk for an asset and run with the chosen method
+      operationId: get_api_v1_risk
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: method
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: acceptance_threshold
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/risk-methods:
+    get:
+      tags:
+      - M10 Risk
+      summary: Every scoring method with its parameters
+      operationId: get_api_v1_risk_methods
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/risk-register:
+    get:
+      tags:
+      - M10 Risk
+      summary: Risk register with status and treatments
+      operationId: get_api_v1_risk_register
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/risk-history:
+    get:
+      tags:
+      - M10 Risk
+      summary: Scores after every recorded event
+      operationId: get_api_v1_risk_history
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/threat-model:
+    post:
+      tags:
+      - M10 Risk
+      summary: Dependency graph, SPOF, STRIDE (rule-based; ai_assist for LLM)
+      operationId: post_api_v1_threat_model
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/threat-model/review:
+    post:
+      tags:
+      - M10 Risk
+      summary: Confirm or reject a suggested threat
+      operationId: post_api_v1_threat_model_review
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: confirm_threats
+  /api/v1/treatments:
+    get:
+      tags:
+      - M11 Treatment
+      summary: Treatments of a run with history and signature checks
+      operationId: get_api_v1_treatments
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      tags:
+      - M11 Treatment
+      summary: Propose, approve, reject, apply or roll back a treatment
+      operationId: post_api_v1_treatments
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Treatment'
+      security:
+      - bearerAuth: []
+      x-required-permission: approve_risk_decision / approve_treatment for decisions
+  /api/v1/treatments/optimize:
+    post:
+      tags:
+      - M11 Treatment
+      summary: Exact knapsack portfolio within a budget
+      operationId: post_api_v1_treatments_optimize
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/optimizer-runs:
+    get:
+      tags:
+      - M11 Treatment
+      summary: Recent optimizer results
+      operationId: get_api_v1_optimizer_runs
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/bia:
+    post:
+      tags:
+      - M12 Resilience
+      summary: BIA report; proposed objectives must satisfy RTO + WRT <= MTD
+      operationId: post_api_v1_bia
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/recovery:
+    post:
+      tags:
+      - M12 Resilience
+      summary: Compare recovery site options
+      operationId: post_api_v1_recovery
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/recovery-plans:
+    get:
+      tags:
+      - M12 Resilience
+      summary: Stored recovery plans
+      operationId: get_api_v1_recovery_plans
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      tags:
+      - M12 Resilience
+      summary: Create or update a validated recovery plan
+      operationId: post_api_v1_recovery_plans
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: manage_recovery
+  /api/v1/continuity:
+    post:
+      tags:
+      - M12 Resilience
+      summary: SLA audit, notification drafts and escalation
+      operationId: post_api_v1_continuity
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/v1/breach-clocks:
+    get:
+      tags:
+      - M12 Resilience
+      summary: Statutory breach clocks with time left
+      operationId: get_api_v1_breach_clocks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - M12 Resilience
+      summary: Create a clock or approve, record or close a notice
+      operationId: post_api_v1_breach_clocks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: approve_notification
+  /api/v1/after-action:
+    get:
+      tags:
+      - M12 Resilience
+      summary: Structured after-action review
+      operationId: get_api_v1_after_action
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: mttd_sec
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: mttc_sec
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: mttr_sec
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: narrate
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/openapi.json:
+    get:
+      tags:
+      - Operations
+      summary: This document
+      operationId: get_api_v1_openapi.json
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
