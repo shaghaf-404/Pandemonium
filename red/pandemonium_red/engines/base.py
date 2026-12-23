@@ -170,9 +170,22 @@ class TestEngine(ABC):
     name: str = "engine"
     categories: tuple[VulnCategory, ...] = ()
 
+    #: Operational note set by ``discover`` when it had to drop *generated*
+    #: hypotheses to stay within a capacity cap (operator-configured probes are
+    #: always kept). Empty string means nothing was dropped. This is part of the
+    #: engine API — not an engine-specific attribute — so callers of ``run`` can
+    #: surface reduced generated coverage without knowing the concrete engine.
+    #: It is a coverage notice, never a vulnerability finding.
+    last_discovery_note: str = ""
+
     @abstractmethod
     def discover(self, ctx) -> list[Hypothesis]:
-        """Propose hypotheses from the application context."""
+        """Propose hypotheses from the application context.
+
+        Implementations that cap the number of hypotheses should set
+        ``last_discovery_note`` when generated candidates are dropped, so a
+        caller can report the reduced coverage.
+        """
         raise NotImplementedError
 
     @abstractmethod
@@ -181,7 +194,12 @@ class TestEngine(ABC):
         raise NotImplementedError
 
     def run(self, ctx, session, http, budget) -> list[TestResult]:
-        """Convenience: discover then test everything this engine proposes."""
+        """Convenience: discover then test everything this engine proposes.
+
+        After this returns, ``last_discovery_note`` reflects the ``discover``
+        call just made (empty unless hypotheses were dropped); callers surface
+        it as an informational coverage notice alongside the results.
+        """
         results: list[TestResult] = []
         for hypothesis in self.discover(ctx):
             results.append(self.test(hypothesis, session, http, budget))
