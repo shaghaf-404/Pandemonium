@@ -14,6 +14,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .engines import (
+    ApplicationContext,
+    EngineRegistry,
+    HttpClient,
+    RequestBudget,
+    SessionManager,
+    to_finding,
+)
 from .exceptions import PandemoniumRedError
 from .executor import Executor
 from .findings import ChainStep, Finding
@@ -94,12 +102,19 @@ class Campaign:
         planner: Planner | None = None,
         registry: VerifierRegistry | None = None,
         ledger: RunLedger | None = None,
+        engines: EngineRegistry | None = None,
+        budget: RequestBudget | None = None,
     ) -> None:
         self.gateway = gateway
         self.executor = executor
-        self.planner = planner or RulePlanner()
+        self.engines = engines
+        # A planner without a registry keeps the original executor-only playbook;
+        # pass ``RulePlanner(engines)`` (or ``engines=`` here and a rule planner)
+        # to let the planner select registered engines.
+        self.planner = planner or RulePlanner(engines)
         self.registry = registry or default_registry()
         self.ledger = ledger
+        self.budget = budget or RequestBudget(max_requests=400, per_target=120)
 
     def _log(self, round_no, stage, target, action, outcome, detail=""):
         if self.ledger is not None:
@@ -110,7 +125,7 @@ class Campaign:
         result = RoundResult()
         for asset in self.gateway.prioritized_targets():
             result.targets += 1
-            result.findings.append(
+            result.findings.extend(
                 self._attack_target(asset, attack_stage, max_attempts, result)
             )
         return result
@@ -121,9 +136,10 @@ class Campaign:
         attack_stage: str,
         max_attempts: int,
         result: RoundResult,
-    ) -> Finding:
+    ) -> list[Finding]:
         """Try moves against one target until one is confirmed or we run out."""
         history: list[AttackAction] = []
+        produced: list[Finding] = []
         last: Finding | None = None
 
         for _ in range(max_attempts):
@@ -131,6 +147,16 @@ class Campaign:
             if action is None:
                 break
             result.attempts += 1
+
+            if action.engine:
+                engine_findings = self._run_engine(action, asset, attack_stage, result)
+                produced.extend(engine_findings)
+                # A configuration detection is not a compromise; keep trying the
+                # exploit-oriented executor playbook while preserving the finding.
+                if any(f.confirmation == "exploit" for f in engine_findings):
+                    return produced
+                history.append(action)  # engine found nothing exploitable; plan around it
+                continue
 
             finding = action.to_finding(self.gateway.exercise_run_id, attack_stage)
             # The verifier re-runs a real tool; only its verdict is trusted.
@@ -146,12 +172,82 @@ class Campaign:
                     result.published += 1
                 except GatewayError:
                     pass  # gate refused it; it simply doesn't reach GRC
-                return finding
+                return produced + [finding]
 
             history.append(action)  # remember the failure; plan around it
 
+        if produced:
+            if not any(f.is_verified for f in produced):
+                result.rejected += 1
+            return produced + ([last] if last is not None else [])
         result.rejected += 1
-        return last if last is not None else self._no_op_finding(asset)
+        return [last if last is not None else self._no_op_finding(asset)]
+
+    # -- engine execution --------------------------------------------------
+
+    def _run_engine(
+        self,
+        action: AttackAction,
+        asset: AssetProfile,
+        attack_stage: str,
+        result: RoundResult,
+    ) -> list[Finding]:
+        """Run one registered engine through the shared HTTP/budget/evidence layers."""
+        engine = self.engines.by_name(action.engine) if self.engines is not None else None
+        if engine is None:
+            return [self._engine_note(asset, f"engine {action.engine!r} is not registered")]
+
+        allowlist = self.gateway.allowlist or getattr(self.executor, "allowlist", None)
+        if allowlist is None:
+            return [self._engine_note(asset, "no allowlist is configured; engine not executed")]
+        if not allowlist.is_allowed(asset.ip_or_url):
+            return [self._engine_note(asset, "target is outside the allowlist; engine not executed")]
+
+        http = HttpClient(
+            allowlist, self.budget,
+            timeout=5.0, total_timeout=8.0,
+            follow_redirects=False,
+            default_headers=self.gateway.headers(attack_stage),
+        )
+        ctx = ApplicationContext(asset_id=asset.asset_id, base_url=asset.ip_or_url)
+        ctx.crawl(http)  # one bounded hop; engines reason over what it found
+        if not ctx.headers and not ctx.endpoints:
+            # Discovery never reached the application: do not spend three more
+            # timeouts on checks that cannot observe anything.
+            return [self._engine_note(asset, "application did not answer discovery; engine skipped")]
+
+        try:
+            results = engine.run(ctx, SessionManager(), http, self.budget)
+        except PandemoniumRedError as exc:
+            return [self._engine_note(asset, f"engine failed safely: {type(exc).__name__}: {exc}")]
+
+        findings: list[Finding] = []
+        for test_result in results:
+            finding = to_finding(test_result, exercise_run_id=self.gateway.exercise_run_id,
+                                 asset_id=asset.asset_id)
+            findings.append(finding)
+            self._log(0, "engine", asset.asset_id, test_result.category.value,
+                      test_result.status.value, test_result.test_id)
+            if not finding.is_verified:
+                continue
+            result.verified += 1
+            try:
+                self.gateway.publish_finding(finding)
+                result.published += 1
+                self._log(0, "publish", asset.asset_id, "report to GRC", "published",
+                          finding.finding_id)
+            except GatewayError:
+                self._log(0, "publish", asset.asset_id, "report to GRC", "rejected")
+        return findings
+
+    def _engine_note(self, asset: AssetProfile, note: str) -> Finding:
+        return Finding(
+            target_asset=asset.asset_id,
+            title=f"Engine not run for {asset.asset_id}",
+            exercise_run_id=self.gateway.exercise_run_id,
+            exploit_status="unverified",
+            status_note=note,
+        )
 
     def _no_op_finding(self, asset: AssetProfile) -> Finding:
         """A placeholder when the planner had nothing to propose at all."""

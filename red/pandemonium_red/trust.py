@@ -55,6 +55,8 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "session_lifecycle": frozenset({"diff"}),
     "cors": frozenset({"header"}),
     "clickjacking": frozenset({"header"}),
+    "security_headers": frozenset({"header"}),
+    "cookie_configuration": frozenset({"header"}),
     "idor": frozenset({"diff"}),
     "bola": frozenset({"diff"}),
     "broken_object_auth": frozenset({"diff"}),
@@ -147,9 +149,10 @@ def make_record(*, claim: str, oracle: str, source: str, asset: str, target: str
 # Claims that show a service is reachable, not that a weakness was exploited.
 EXPOSURE_CLAIMS = frozenset({"open_service"})
 # Claims whose "header" oracle only inspects response headers / configuration (a permissive
-# CORS policy, missing frame protection). That shows a weak configuration, not that a
-# cross-origin read or a clickjacking attack was demonstrated, so it is never ``exploit``.
-CONFIGURATION_CLAIMS = frozenset({"cors", "clickjacking"})
+# CORS policy, missing frame protection, missing security headers, weak cookie attributes).
+# That shows a weak configuration, not that an attack was demonstrated, so it is never ``exploit``.
+CONFIGURATION_CLAIMS = frozenset({"cors", "clickjacking", "security_headers",
+                                 "cookie_configuration"})
 STRENGTHS = ("oracle", "scanner")
 CONFIRMATION_LEVELS = ("none", "scanner", "exposure", "configuration", "exploit")
 #: Verified, but detected only: no level in here means anything was exploited.

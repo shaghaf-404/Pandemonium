@@ -1,7 +1,14 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Proposal only — no code yet. Non-destructive, offline-testable, synthetic targets only.*
+*Design background. The shared foundation and the first engine (Web & Session) are
+implemented; the remaining three engines are still proposed only.*
+
+> **Implemented now:** `pandemonium_red/engines/web_session.py` is registered in the
+> shared `EngineRegistry`, selected by the planner, and publishes evidence-backed
+> findings through the existing trust boundary. Supported checks, the evidence
+> contract, deferred capabilities and the local corpus walkthrough are documented in
+> [`docs/web-session-engine.md`](docs/web-session-engine.md).
 
 ---
 
@@ -302,6 +309,7 @@ The engagement is a closed loop, and each role is a separate, swappable layer:
 |---|---|---|
 | **Brain** | `planner.py` | decides the next attack and adapts on failure (rule playbook or a local LLM) |
 | **Hands** | `executor.py` | runs real tools (nmap, nuclei) via the HexStrike API — the *only* place the allowlist is enforced |
+| **Engines** | `engines/` | native web/session checks over the shared `HttpClient`, with deterministic oracles (planner-selected) |
 | **Judge** | `verify.py` | confirms a finding with real tool evidence — never a model's word (anti-hallucination) |
 | **Coach** | `orchestrator.py` | builds the multi-step kill-chain and runs the multi-round campaign |
 | **Scribe** | `report.py` / `ledger.py` | writes the report, the SARIF log, and the audit trail |
@@ -325,6 +333,7 @@ the lab, and **only verified findings** reach GRC.
 | `pandemo campaign` | one real multi-step chain |
 | `pandemo chess [--rounds N] [--evade]` | multi-round closed loop + audit ledger |
 | `pandemo run [--brain rule\|llm] [--evade]` | one round with the chosen brain |
+| `pandemo webcheck <url> [...]` | run only the Web & Session engine against one allowlisted target |
 | `pandemo targets` | list in-scope targets, most critical first |
 | `pandemo check <target>` | test a target against the allowlist |
 | `pandemo allow` | show the active allowlist |

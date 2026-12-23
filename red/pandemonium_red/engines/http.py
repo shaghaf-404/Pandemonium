@@ -72,6 +72,22 @@ class HttpTimeoutError(HttpPolicyError, TimeoutError):
     """The request did not finish within its total time limit."""
 
 
+class Headers(dict):
+    """A header mapping that keeps the original, possibly repeated, header pairs.
+
+    A plain ``dict`` collapses ``Set-Cookie`` when a response sets several cookies,
+    which would make cookie-attribute analysis unreliable. ``pairs`` preserves every
+    line; the mapping itself keeps the last value per name (``dict.getheaders()``
+    semantics) so existing callers are unchanged.
+    """
+
+    def __init__(self, pairs) -> None:
+        super().__init__()
+        self.pairs: tuple = tuple(pairs or ())
+        for key, value in self.pairs:
+            self[key] = value
+
+
 @dataclass
 class Response:
     status: int
@@ -80,11 +96,22 @@ class Response:
     url: str
     elapsed: float = 0.0
 
+    @property
+    def header_pairs(self) -> tuple:
+        pairs = getattr(self.headers, "pairs", None)
+        if pairs is None:
+            pairs = tuple(self.headers.items())
+        return tuple(pairs)
+
     def header(self, name: str, default: str = "") -> str:
         for k, v in self.headers.items():
             if k.lower() == name.lower():
                 return v
         return default
+
+    def header_values(self, name: str) -> list[str]:
+        """Every value seen for ``name`` (e.g. all ``Set-Cookie`` lines)."""
+        return [v for k, v in self.header_pairs if k.lower() == name.lower()]
 
 
 # --- URL parsing (the one and only parse) ----------------------------------
@@ -236,6 +263,7 @@ class HttpClient:
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
         total_timeout: float = DEFAULT_TOTAL_TIMEOUT,
         ssl_context: ssl.SSLContext | None = None,
+        default_headers: dict | None = None,
     ) -> None:
         self.allowlist = allowlist
         self.budget = budget
@@ -245,6 +273,9 @@ class HttpClient:
         self.max_response_bytes = max_response_bytes
         self.total_timeout = total_timeout
         self._ssl_context = ssl_context or ssl.create_default_context()
+        # Exercise correlation tags (X-Exercise-Run-ID, X-Attack-Stage). They only
+        # add headers to an already-authorized request; per-call headers win.
+        self.default_headers = dict(default_headers or {})
 
     # -- the policy gate ----------------------------------------------------
 
@@ -306,7 +337,7 @@ class HttpClient:
                         raise ResponseTooLargeError(
                             f"response exceeded the {self.max_response_bytes}-byte limit")
                     chunks.append(chunk)
-                status, resp_headers = resp.status, dict(resp.getheaders())
+                status, resp_headers = resp.status, Headers(resp.getheaders())
             except HttpPolicyError:
                 raise
             except (OSError, http.client.HTTPException) as exc:
@@ -336,7 +367,7 @@ class HttpClient:
         method = method.upper() if isinstance(method, str) else method
         if not isinstance(method, str) or not _METHOD_RE.fullmatch(method):
             raise HttpPolicyError(f"invalid HTTP method {method!r}")
-        hdrs = dict(headers or {})
+        hdrs = {**self.default_headers, **dict(headers or {})}
         if auth is not None:
             hdrs.update(getattr(auth, "headers", {}) or {})
         body = data.encode("utf-8") if isinstance(data, str) else data

@@ -65,6 +65,8 @@ CATEGORY_META: dict[str, dict] = {
     "jwt": {"title": "JWT weakness", "cwe_id": None, "stride_category": None, "mitre_technique_id": None},
     "debug_endpoint": {"title": "Exposed debug endpoint", "cwe_id": "CWE-489", "stride_category": "Information Disclosure", "mitre_technique_id": None},
     "graphql": {"title": "GraphQL exposure", "cwe_id": None, "stride_category": None, "mitre_technique_id": None},
+    "security_headers": {"title": "Security header misconfiguration", "cwe_id": "CWE-693", "stride_category": None, "mitre_technique_id": None},
+    "cookie_configuration": {"title": "Cookie configuration weakness", "cwe_id": "CWE-614", "stride_category": None, "mitre_technique_id": None},
 }
 
 _FIELDS = ("title", "cwe_id", "stride_category", "mitre_technique_id")

@@ -21,6 +21,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from .backend import BackendClient, BackendError, BackendProtocolError
+from .engines import EngineRegistry, VulnCategory
 from .findings import ChainStep, Finding
 from .gateway import AssetProfile
 
@@ -40,11 +41,14 @@ class AttackAction:
     title: str
     stride_category: str = ""
     rationale: str = ""
+    #: When set, the orchestrator runs this registered engine instead of an executor
+    #: tool. ``tool`` stays empty for engine actions.
+    engine: str = ""
 
     @property
-    def signature(self) -> tuple[str, str]:
+    def signature(self) -> tuple[str, str, str]:
         """What makes two attempts 'the same' for adaptation purposes."""
-        return (self.tool, self.technique)
+        return (self.tool, self.engine, self.technique)
 
     def to_finding(self, exercise_run_id: str, attack_stage: str = "recon") -> Finding:
         """Turn this proposal into an (unverified) candidate finding."""
@@ -84,9 +88,35 @@ class RulePlanner(Planner):
     'chess' idea: a bolder move first, a reliable confirmation move second.
     """
 
+    def __init__(self, engines: EngineRegistry | None = None) -> None:
+        # The registry is optional so the deterministic playbook keeps working
+        # unchanged when no engine is wired in (tests, offline demo).
+        self.engines = engines
+
+    def _engine_actions(self, asset: AssetProfile) -> list[AttackAction]:
+        """Engine capabilities the planner may select from the shared registry."""
+        if self.engines is None:
+            return []
+        target = asset.ip_or_url
+        if not isinstance(target, str) or not target.lower().startswith(("http://", "https://")):
+            return []  # engines speak HTTP; a bare host is handled by executor tools
+        actions: list[AttackAction] = []
+        if self.engines.for_category(VulnCategory.XSS):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="web-session",
+                technique="T1190",
+                title=f"Web application and session security testing on {asset.asset_id}",
+                stride_category="Tampering",
+                rationale="native web/session checks with deterministic oracles",
+            ))
+        return actions
+
     def _playbook(self, asset: AssetProfile) -> list[AttackAction]:
         aid, target = asset.asset_id, asset.ip_or_url
-        return [
+        return self._engine_actions(asset) + [
             AttackAction(
                 asset_id=aid,
                 target=target,
@@ -243,14 +273,18 @@ def build_planner(
     *,
     model: str = "llama3",
     ollama_url: str = "http://127.0.0.1:11434",
+    engines: EngineRegistry | None = None,
 ) -> Planner:
     """Pick a planner by name.
 
     ``"rule"`` → deterministic playbook (offline default).
     ``"llm"``  → LLM brain backed by the rule playbook (:class:`FallbackPlanner`).
+
+    ``engines`` lets the rule playbook select registered engine capabilities; the
+    LLM planner is still clamped to ``KNOWN_TOOLS`` and never invents an engine.
     """
     if (kind or "rule").lower() == "llm":
         return FallbackPlanner(
-            LLMPlanner(model=model, base_url=ollama_url), RulePlanner()
+            LLMPlanner(model=model, base_url=ollama_url), RulePlanner(engines)
         )
-    return RulePlanner()
+    return RulePlanner(engines)

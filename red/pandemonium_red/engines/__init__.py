@@ -19,9 +19,25 @@ from .base import (
 from .budget import BudgetExceeded, RequestBudget
 from .context import ApplicationContext, Endpoint, Form
 from .evidence import CATEGORY_META, meta_for, to_finding
-from .http import HttpClient, Response, ResponseParser
+from .http import Headers, HttpClient, Response, ResponseParser
 from .oob import Interaction, OOBServer
 from .session import AuthContext, SessionManager, SyntheticAccount
+from .web_session import SessionProbe, StoredXSSSink, WebSessionEngine
+
+
+def default_engines(
+    stored_xss_sinks: list[StoredXSSSink] | None = None,
+    session_probes: list[SessionProbe] | None = None,
+) -> EngineRegistry:
+    """Build the registry with every implemented engine — the real orchestration hook.
+
+    The planner and orchestrator consume this registry; it is the same
+    ``EngineRegistry`` the foundation defined, not a second one.
+    """
+    registry = EngineRegistry()
+    registry.register(WebSessionEngine(stored_xss_sinks=stored_xss_sinks,
+                                       session_probes=session_probes))
+    return registry
 
 __all__ = [
     "TestEngine",
@@ -32,6 +48,11 @@ __all__ = [
     "Evidence",
     "EngineRegistry",
     "new_test_id",
+    "Headers",
+    "WebSessionEngine",
+    "SessionProbe",
+    "StoredXSSSink",
+    "default_engines",
     "RequestBudget",
     "BudgetExceeded",
     "ApplicationContext",
