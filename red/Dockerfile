@@ -58,7 +58,9 @@ COPY config ./config
 COPY fixtures ./fixtures
 COPY schemas ./schemas
 COPY tests ./tests
-RUN pip install ".[dev]" \
+# Editable so ``paths.assets_root()`` resolves to /app in the checkout-style
+# deployment tests, exactly as it does with a repository checkout locally.
+RUN pip install -e ".[dev]" \
     && mkdir /scratch && chown pandemo:pandemo /scratch
 
 # Source stays root-owned; some tests write ./out, so run from a scratch dir.

@@ -324,8 +324,10 @@ def test_a_verifier_that_was_never_registered_is_not_a_trusted_source(tmp_path):
 SUPPORTED = [
     ("sqli", VulnCategory.SQLI, "db_oracle"), ("sqli", VulnCategory.SQLI, "diff"),
     ("xss", VulnCategory.XSS, "dom"), ("xss", VulnCategory.XSS, "oob"),
-    ("ssrf", VulnCategory.SSRF, "oob"), ("cors", VulnCategory.CORS, "header"),
+    ("ssrf", VulnCategory.SSRF, "oob"),     ("cors", VulnCategory.CORS, "header"),
     ("clickjacking", VulnCategory.CLICKJACKING, "header"),
+    ("security_headers", VulnCategory.SECURITY_HEADERS, "header"),
+    ("cookie_configuration", VulnCategory.COOKIE_CONFIGURATION, "header"),
     ("idor", VulnCategory.IDOR, "diff"), ("bola", VulnCategory.BOLA, "diff"),
     ("broken_object_auth", VulnCategory.BROKEN_OBJECT_AUTH, "diff"),
     ("session_fixation", VulnCategory.SESSION_FIXATION, "diff"),

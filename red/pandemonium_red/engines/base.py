@@ -39,6 +39,8 @@ class VulnCategory(str, Enum):
     DEBUG_ENDPOINT = "debug_endpoint"
     GRAPHQL = "graphql"
     BROKEN_OBJECT_AUTH = "broken_object_auth"
+    SECURITY_HEADERS = "security_headers"
+    COOKIE_CONFIGURATION = "cookie_configuration"
 
 
 class TestStatus(str, Enum):
@@ -200,6 +202,16 @@ class EngineRegistry:
 
     def for_category(self, category: VulnCategory) -> list[TestEngine]:
         return [e for e in self._engines if category in e.categories]
+
+    def by_name(self, name: str) -> TestEngine | None:
+        """The engine registered under ``name``, if any."""
+        for engine in self._engines:
+            if engine.name == name:
+                return engine
+        return None
+
+    def names(self) -> list[str]:
+        return [engine.name for engine in self._engines]
 
     def categories(self) -> list[VulnCategory]:
         seen: list[VulnCategory] = []

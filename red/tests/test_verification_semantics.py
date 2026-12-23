@@ -388,9 +388,9 @@ def test_only_claim_specific_demonstrations_are_exploit_confirmed(claim):
     oracles = CLAIM_ORACLES[claim]
     f = _engine_finding(claim, sorted(oracles)[0])
     assert f.is_verified
-    # cors / clickjacking are verified by a header oracle that only inspects configuration;
-    # every other engine claim is demonstrated by a DOM / OOB / DB / differential oracle
-    expected = "configuration" if claim in ("cors", "clickjacking") else "exploit"
+    # Header-only configuration claims are never presented as exploited weaknesses;
+    # every other engine claim is demonstrated by a DOM / OOB / DB / differential oracle.
+    expected = "configuration" if claim in CONFIGURATION_CLAIMS else "exploit"
     assert f.confirmation == expected
 
 
@@ -398,7 +398,7 @@ def test_configuration_claims_are_exactly_the_header_oracle_claims():
     assert CONFIGURATION_CLAIMS == {c for c, o in CLAIM_ORACLES.items() if o == {"header"}}
 
 
-@pytest.mark.parametrize("claim", ["cors", "clickjacking"])
+@pytest.mark.parametrize("claim", sorted(CONFIGURATION_CLAIMS))
 def test_configuration_findings_still_verify_publish_and_are_labelled(tmp_path, claim):
     f = _engine_finding(claim, "header")
     assert f.exploit_status == "verified" and f.confirmation == "configuration"

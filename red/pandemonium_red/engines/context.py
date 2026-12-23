@@ -10,6 +10,7 @@ to generate context-aware hypotheses — e.g. "this endpoint reflects `q` into a
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from urllib.parse import urljoin
 
 from .http import HttpClient, ResponseParser
 
@@ -79,8 +80,9 @@ class ApplicationContext:
             params = ResponseParser.query_params(link)
             self.add_endpoint(link, "GET", params=params, kind="html")
         for form in ResponseParser.forms(resp.body):
-            self.forms.append(Form(action=form["action"], method=form["method"],
+            action = urljoin(self.base_url, form["action"] or self.base_url)
+            self.forms.append(Form(action=action, method=form["method"],
                                    fields=form["fields"]))
-            self.add_endpoint(form["action"] or self.base_url,
-                              form["method"].upper(), params=form["fields"], kind="html")
+            self.add_endpoint(action, form["method"].upper(), params=form["fields"],
+                              kind="html")
         return self
