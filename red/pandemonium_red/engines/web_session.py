@@ -13,10 +13,14 @@ header, a reflected string or a database error message alone:
 * SQL injection is verified only by a controlled boolean differential
   (TRUE payload behaves like the baseline, FALSE payload is suppressed), with
   reflected payload text stripped first so reflection cannot fake the diff;
-* cookie/header/method findings are deliberately ``configuration`` observations,
-  left ``UNVERIFIED`` so the trust boundary can never publish them as exploits;
-* session fixation / insufficient logout invalidation are verified only by a
-  differential access check against a real protected endpoint.
+* security-header and cookie-configuration findings are reported ``VERIFIED`` with a
+  ``header`` oracle, but their categories live in ``trust.CONFIGURATION_CLAIMS`` so the
+  trust boundary classifies them as ``confirmation="configuration"`` — a weak-configuration
+  observation, never an exploit-confirmed finding; advertised dangerous HTTP methods stay
+  ``UNVERIFIED`` (an exposure note, not a demonstration);
+* session fixation / insufficient logout invalidation are verified only by a differential
+  access check that requires a *stable* authenticated signal against the anonymous
+  baseline, so per-request dynamic content (CSRF tokens, nonces, timestamps) cannot fake it.
 
 Everything is offline and stdlib-only. Deferred capabilities (advanced auth
 bypass, business-logic testing, SSRF exploitation, race conditions, deep SQLi
@@ -32,7 +36,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from ..exceptions import PandemoniumRedError
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
@@ -48,6 +52,9 @@ _MAX_HYPOTHESES = 40           # total tests proposed per application
 _COVERAGE_BASELINE = 0.90      # TRUE payload must contain the baseline's content words
 _COVERAGE_SUPPRESSED = 0.60    # FALSE payload must lose most of the TRUE payload's words
 _MIN_BODY_DELTA = 16          # and the absolute body difference must be material
+_BASELINE_SAMPLES = 2         # anon/candidate samples taken to cancel per-request noise
+_MIN_AUTH_SIGNAL = 2          # stable authenticated-only content words required as proof
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})  # never standalone proof of auth
 _WORD_RE = re.compile(r"[A-Za-z0-9_]+")
 
 _DANGEROUS_METHODS = ("PUT", "DELETE", "TRACE", "PATCH", "CONNECT")
@@ -141,10 +148,6 @@ def _strip(body: str, payload: str) -> str:
     return _normalize(text)
 
 
-def _fingerprint(body: str) -> str:
-    return hashlib.sha256(_normalize(body).encode("utf-8", "replace")).hexdigest()[:16]
-
-
 def redact(value: str) -> str:
     """Stable, non-reversible placeholder for a secret (never log the value)."""
     if not value:
@@ -152,10 +155,55 @@ def redact(value: str) -> str:
     return "<redacted:" + hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:12] + ">"
 
 
+#: Query/parameter names whose VALUES must never reach a log, observation or finding.
+_SENSITIVE_KEY_RE = re.compile(
+    r"(?i)(pass|pwd|secret|token|auth|api[_-]?key|apikey|session|sid|sess|"
+    r"csrf|xsrf|otp|passcode|credential|cookie|bearer|key)")
+#: A ``name=value`` pair anywhere in free text (keys stop at ? & = # or whitespace).
+_QUERY_PAIR_RE = re.compile(r"([^\s?&=#]+)=([^\s&#]*)")
+
+
+def _sanitize_diagnostic(text: str, extra_keys: "tuple | list | set" = ()) -> str:
+    """Make an exception/diagnostic string safe to store.
+
+    Credential-bearing URLs can reach here when the HTTP client embeds a full
+    request URL in an error (a redirect error, an unresolved host). This drops URL
+    fragments and redacts the value of any sensitive ``name=value`` pair — passwords,
+    tokens, secrets, session identifiers and the like — while leaving the host, path,
+    error category and non-sensitive parameters intact for diagnosis.
+
+    ``extra_keys`` names additional parameter keys to redact whatever they are called
+    (e.g. an operator-configured ``pass_field`` such as ``pin`` or ``my_login_secret``
+    that the global pattern would not recognise). Keys are compared case-insensitively
+    and after URL-decoding, so an encoded field name (``my%20login%20secret``) still
+    matches.
+    """
+    text = re.sub(r"(https?://\S*?)#\S*", r"\1", text or "")   # strip URL fragments
+    extra = {str(k).strip().lower() for k in extra_keys if k and str(k).strip()}
+
+    def _repl(match: "re.Match") -> str:
+        key = match.group(1)
+        decoded = unquote_plus(key).lower()
+        sensitive = (_SENSITIVE_KEY_RE.search(key) or _SENSITIVE_KEY_RE.search(decoded)
+                     or key.lower() in extra or decoded in extra)
+        return f"{key}=<redacted>" if sensitive else match.group(0)
+
+    return _QUERY_PAIR_RE.sub(_repl, text)
+
+
 def _with_param(url: str, param: str, value: str) -> str:
     parts = urlsplit(url)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != param]
     query.append((param, value))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+
+def _with_params(url: str, params: dict) -> str:
+    """Add/replace several query parameters at once, preserving URL encoding."""
+    parts = urlsplit(url)
+    drop = set(params)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in drop]
+    query.extend((k, v) for k, v in params.items())
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
@@ -216,37 +264,114 @@ class _DOMScan(HTMLParser):
             self._in_script = False
 
 
-def dom_execution(body: str, token: str, vector: str) -> str | None:
-    """Return what executed, or ``None`` when the injection is inert/encoded.
+def _js_code_mask(text: str) -> list[bool]:
+    """Mark indices of ``text`` that are JavaScript *code* — not inside a string
+    literal or a comment.
 
-    ``vector`` is ``"html"`` (``"><script>...``) or ``"js"`` (``";alert(...)//``).
-    This mirrors browser parsing with the stdlib tokenizer: script content is raw
-    text, so a ``<script>`` string reflected *inside* an existing script does not
-    become an element, and an escaped quote prevents a JavaScript break-out.
+    Deterministic and conservative: single-, double- and back-tick strings all honour
+    backslash escaping, ``//`` and ``/* */`` comments are tracked, and when in doubt a
+    position stays *inside* a string. It can therefore only miss an execution, never
+    invent one. This is a lexer, not a JavaScript runtime.
+    """
+    mask = [False] * len(text)
+    i, n, state = 0, len(text), "code"
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            mask[i] = True
+            if c == "/" and nxt == "/":
+                state = "line"; i += 2; continue
+            if c == "/" and nxt == "*":
+                state = "block"; i += 2; continue
+            if c == "'":
+                state = "sq"
+            elif c == '"':
+                state = "dq"
+            elif c == "`":
+                state = "tpl"
+            i += 1; continue
+        if state in ("sq", "dq", "tpl"):
+            if c == "\\":                       # escape: next char is literal, never a closer
+                i += 2; continue
+            if (state == "sq" and c == "'") or (state == "dq" and c == '"') \
+                    or (state == "tpl" and c == "`"):
+                state = "code"
+            i += 1; continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+            i += 1; continue
+        # block comment
+        if c == "*" and nxt == "/":
+            state = "code"; i += 2; continue
+        i += 1
+    return mask
+
+
+def _js_breakout(script_text: str, token: str) -> bool:
+    """True only when ``alert("<token>")`` lands in executable code position.
+
+    The payload's leading ``"`` has to actually close the surrounding double-quoted
+    string for the call to reach code context; a reflection that stays inside a
+    single-quoted, escaped double-quoted, or template-literal string leaves the call
+    in string context, where the mask is False.
+    """
+    signature = f'alert("{token}")'
+    mask = _js_code_mask(script_text)
+    idx = script_text.find(signature)
+    while idx != -1:
+        if mask[idx]:
+            return True
+        idx = script_text.find(signature, idx + 1)
+    return False
+
+
+def _analyze_dom(body: str, token: str, vector: str) -> tuple[str | None, bool]:
+    """Return ``(what_executed_or_None, parse_ok)``.
+
+    ``parse_ok`` is False only when the body cannot be parsed at all, so the caller
+    can return INCONCLUSIVE instead of guessing at execution.
     """
     scan = _DOMScan()
     try:
         scan.feed((body or "")[:_MAX_BODY])
         scan.close()
-    except Exception:  # malformed HTML must make us inconclusive, not "vulnerable"
-        return None
+    except Exception:
+        return None, False
 
     expected = f'alert("{token}")'
     if vector == "html":
         for text in scan.script_texts:
             if text.strip().startswith(expected):
-                return "an injected <script> element that parses as executable code"
+                return "an injected <script> element that parses as executable code", True
         for tag, attr, value in scan.event_handlers:
             if value.strip().startswith(expected):
-                return f"an injected {tag} {attr} event handler"
-        return None
+                return f"an injected {tag} {attr} event handler", True
+        return None, True
 
     if vector == "js":
-        payload = _js_payload(token)
         for text in scan.script_texts:
-            if payload in text:
-                return "an unescaped JavaScript string break-out inside a <script> element"
-    return None
+            if _js_breakout(text, token):
+                return "an unescaped JavaScript break-out into executable code", True
+        return None, True
+
+    return None, True
+
+
+def dom_execution(body: str, token: str, vector: str) -> str | None:
+    """Return what executed, or ``None`` when the injection is inert/encoded.
+
+    ``vector`` is ``"html"`` (``"><script>...``) or ``"js"`` (``";alert(...)//``).
+    This mirrors browser parsing with the stdlib tokenizer plus a conservative JS
+    string/comment lexer: a ``<script>`` string reflected *inside* an existing script
+    does not become an element, and a payload that stays inside a single-, escaped
+    double-, or back-tick-quoted JS string never counts as a break-out. It is
+    deliberately not a JavaScript runtime; anything it cannot place in executable code
+    position is treated as *not executed*, and an unparseable body is reported as such
+    through :func:`_analyze_dom`.
+    """
+    return _analyze_dom(body, token, vector)[0]
 
 
 # --- the engine -------------------------------------------------------------
@@ -276,21 +401,40 @@ class WebSessionEngine(TestEngine):
     # -- discovery ---------------------------------------------------------
 
     def discover(self, ctx) -> list[Hypothesis]:
-        hypotheses: list[Hypothesis] = []
         base = getattr(ctx, "base_url", "") or getattr(ctx, "target", "")
         asset = getattr(ctx, "asset_id", "")
 
+        # Explicit operator intent (config checks + configured stored-XSS sinks and
+        # session probes) is scheduled first and never truncated, so a parameter-rich
+        # page cannot silently consume the slots an operator asked for.
+        configured: list[Hypothesis] = []
         if base:
-            hypotheses.append(self._hypothesis(
+            configured.append(self._hypothesis(
                 asset, VulnCategory.SECURITY_HEADERS, base, "",
                 {"check": "security_headers"}, "Analyse security response headers"))
-            hypotheses.append(self._hypothesis(
+            configured.append(self._hypothesis(
                 asset, VulnCategory.COOKIE_CONFIGURATION, base, "",
                 {"check": "cookies"}, "Analyse session cookie attributes"))
-            hypotheses.append(self._hypothesis(
+            configured.append(self._hypothesis(
                 asset, VulnCategory.SECURITY_HEADERS, base, "",
                 {"check": "http_methods"}, "Analyse advertised HTTP methods"))
+        for sink in self.stored_xss_sinks:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.XSS, sink.read_url, sink.field,
+                {"check": "stored_xss", "sink": sink},
+                "Stored XSS at an operator-approved writable location"))
+        for probe in self.session_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.SESSION_FIXATION, probe.protected_url, "",
+                {"check": "session_fixation", "probe": probe},
+                "Does the application accept an attacker-chosen session id?"))
+            if probe.logout_url:
+                configured.append(self._hypothesis(
+                    asset, VulnCategory.SESSION_LIFECYCLE, probe.protected_url, "",
+                    {"check": "session_lifecycle", "probe": probe},
+                    "Does logout invalidate the server-side session?"))
 
+        generated: list[Hypothesis] = []
         seen: set[tuple[str, str]] = set()
         endpoints = getattr(ctx, "endpoints_with_params", lambda: [])()
         for endpoint in endpoints[:_MAX_ENDPOINTS]:
@@ -299,35 +443,28 @@ class WebSessionEngine(TestEngine):
                 continue
             seen.add(key)
             for param in endpoint.params[:_MAX_PARAMS]:
-                hypotheses.append(self._hypothesis(
+                generated.append(self._hypothesis(
                     asset, VulnCategory.XSS, endpoint.url, param,
                     {"check": "reflected_xss", "method": endpoint.method.upper(),
                      "param": param},
                     "Reflected XSS: does the response create executable markup?"))
                 if endpoint.method.upper() == "GET":
-                    hypotheses.append(self._hypothesis(
+                    generated.append(self._hypothesis(
                         asset, VulnCategory.SQLI, endpoint.url, param,
                         {"check": "sqli", "method": "GET", "param": param},
                         "SQL injection: controlled boolean differential"))
 
-        for sink in self.stored_xss_sinks:
-            hypotheses.append(self._hypothesis(
-                asset, VulnCategory.XSS, sink.read_url, sink.field,
-                {"check": "stored_xss", "sink": sink},
-                "Stored XSS at an operator-approved writable location"))
-
-        for probe in self.session_probes:
-            hypotheses.append(self._hypothesis(
-                asset, VulnCategory.SESSION_FIXATION, probe.protected_url, "",
-                {"check": "session_fixation", "probe": probe},
-                "Does the application accept an attacker-chosen session id?"))
-            if probe.logout_url:
-                hypotheses.append(self._hypothesis(
-                    asset, VulnCategory.SESSION_LIFECYCLE, probe.protected_url, "",
-                    {"check": "session_lifecycle", "probe": probe},
-                    "Does logout invalidate the server-side session?"))
-
-        return hypotheses[:_MAX_HYPOTHESES]
+        # Configured probes keep their slots; generated endpoint hypotheses fill the
+        # remainder of the global budget. Report any generated drop rather than letting
+        # it look like the configured probes were the ones scheduled out.
+        slots = max(0, _MAX_HYPOTHESES - len(configured))
+        self.last_discovery_note = ""
+        if len(generated) > slots:
+            self.last_discovery_note = (
+                f"kept all {len(configured)} configured probe(s); dropped "
+                f"{len(generated) - slots} generated endpoint hypothesis(es) to stay "
+                f"within _MAX_HYPOTHESES={_MAX_HYPOTHESES}")
+        return configured + generated[:slots]
 
     def _hypothesis(self, asset: str, category: VulnCategory, endpoint: str,
                     param: str, data: dict, rationale: str) -> Hypothesis:
@@ -349,15 +486,24 @@ class WebSessionEngine(TestEngine):
             "session_fixation": self._session_fixation,
             "session_lifecycle": self._session_lifecycle,
         }.get(check)
+        # Redact the active probe's configured credential field names too, so a custom
+        # pass_field (e.g. "pin") in a failing GET-login URL is never exposed.
+        probe = hypothesis.data.get("probe")
+        secret_keys = (
+            (getattr(probe, "pass_field", ""), getattr(probe, "session_cookie", ""))
+            if probe is not None else ()
+        )
         try:
             if handler is None:
                 result = self._inconclusive(hypothesis, f"unknown check {check!r}")
             else:
                 result = handler(hypothesis, http, session)
         except BudgetExceeded as exc:
-            result = self._inconclusive(hypothesis, f"request budget exhausted: {exc}")
+            result = self._inconclusive(hypothesis, _sanitize_diagnostic(
+                f"request budget exhausted: {exc}", secret_keys))
         except (PandemoniumRedError, HttpPolicyError, OSError, http_client.HTTPException) as exc:
-            result = self._inconclusive(hypothesis, f"request failed safely: {type(exc).__name__}: {exc}")
+            result = self._inconclusive(hypothesis, _sanitize_diagnostic(
+                f"request failed safely: {type(exc).__name__}: {exc}", secret_keys))
         used = getattr(budget, "used", 0) - started
         result.requests_used = max(0, used)
         result.t_end = _now()
@@ -408,7 +554,10 @@ class WebSessionEngine(TestEngine):
         for vector, payload in (("html", _html_payload(token)), ("js", _js_payload(token))):
             resp = self._send_param(http, h.endpoint, method, param, payload)
             contexts = ResponseParser.reflected_contexts(resp.body, token)
-            executed = dom_execution(resp.body, token, vector) if contexts else None
+            executed, parsed = _analyze_dom(resp.body, token, vector) if contexts else (None, True)
+            if contexts and not parsed:
+                return self._inconclusive(
+                    h, f"{vector} response body could not be parsed for DOM analysis")
             observations = {
                 "check": "reflected_xss", "method": method, "param": param,
                 "vector": vector, "status": resp.status,
@@ -459,7 +608,9 @@ class WebSessionEngine(TestEngine):
 
         read = http.get(sink.read_url)
         contexts = ResponseParser.reflected_contexts(read.body, token)
-        executed = dom_execution(read.body, token, "html") if contexts else None
+        executed, parsed = _analyze_dom(read.body, token, "html") if contexts else (None, True)
+        if contexts and not parsed:
+            return self._inconclusive(h, "stored-content response could not be parsed for DOM analysis")
         observations = {
             "check": "stored_xss", "write_url": sink.write_url, "read_url": sink.read_url,
             "field": sink.field, "write_status": write.status, "read_status": read.status,
@@ -645,48 +796,43 @@ class WebSessionEngine(TestEngine):
         token = _new_token()
         fixed_id = "pandemo" + token
         cookie_name = probe.session_cookie
+        cookie_header = {"Cookie": f"{cookie_name}={fixed_id}"}
         auth = probe.username or "synthetic"
 
-        anon = http.get(probe.protected_url)
-        form = urlencode({probe.user_field: probe.username, probe.pass_field: probe.password})
-        headers = {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Cookie": f"{cookie_name}={fixed_id}",
-        }
-        if probe.login_method.upper() == "POST":
-            login = http.post(probe.login_url, data=form, headers=headers)
-        else:
-            login = http.get(_with_param(probe.login_url, probe.user_field, probe.username))
-
+        anon = [http.get(probe.protected_url) for _ in range(_BASELINE_SAMPLES)]
+        # TASK C: credentials (and the attacker-chosen cookie) are sent on both the
+        # POST and GET login paths; the credential-bearing URL is never stored.
+        login = self._login(http, probe, cookie=f"{cookie_name}={fixed_id}")
         if login.status >= 400:
             return self._inconclusive(h, f"login endpoint returned status {login.status}")
 
-        rotated: list[str] = []
-        for name, value, _attrs in _cookies(login):
-            if name == cookie_name and value and value != fixed_id:
-                rotated.append(name)
-
-        accepted = http.get(probe.protected_url, headers={"Cookie": f"{cookie_name}={fixed_id}"})
-        authenticated = _is_authenticated(anon, accepted)
+        rotated = [name for name, value, _attrs in _cookies(login)
+                   if name == cookie_name and value and value != fixed_id]
+        accepted = [http.get(probe.protected_url, headers=cookie_header)
+                    for _ in range(_BASELINE_SAMPLES)]
+        authenticated = _authenticated(anon, accepted)
         observations = {
             "check": "session_fixation", "login_status": login.status,
-            "anonymous_status": anon.status, "accepted_status": accepted.status,
+            "anonymous_status": _statuses(anon), "accepted_status": _statuses(accepted),
             "attacker_id": redact(fixed_id), "authentication_accepted": authenticated,
             "rotation_observed": bool(rotated),
-            "note": "impact shown by authenticated access with the attacker-chosen id",
+            "note": "impact shown by STABLE authenticated access with the attacker-chosen id",
         }
+        if authenticated is None:
+            return self._inconclusive(
+                h, "could not establish whether the attacker-chosen id is authenticated")
         if authenticated:
             result = self._result(
                 h, TestStatus.VERIFIED,
                 title="Session fixation: attacker-chosen session id is authenticated",
                 observations=observations, cwe="CWE-384", auth=auth)
             result.add_evidence(
-                "diff", "attacker-chosen session id granted authenticated access after login",
-                f"login_status={login.status} anonymous_status={anon.status} "
-                f"accepted_status={accepted.status} attacker_id={redact(fixed_id)} "
+                "diff", "attacker-chosen session id granted stable authenticated access after login",
+                f"login_status={login.status} anonymous_status={_statuses(anon)} "
+                f"accepted_status={_statuses(accepted)} attacker_id={redact(fixed_id)} "
                 f"rotation_observed={bool(rotated)}",
                 oracle="diff", independently_validated=True)
-            self._http_metadata(result, accepted, "access with attacker-chosen id")
+            self._http_metadata(result, accepted[-1], "access with attacker-chosen id")
             return result
 
         result = self._result(
@@ -694,7 +840,8 @@ class WebSessionEngine(TestEngine):
             observations={**observations, "result": "application did not adopt the attacker id"},
             cwe="CWE-384", auth=auth)
         result.add_evidence("response", "negative result",
-                            f"anonymous={anon.status} accepted={accepted.status} rotation={bool(rotated)}",
+                            f"anonymous={_statuses(anon)} accepted={_statuses(accepted)} "
+                            f"rotation={bool(rotated)}",
                             independently_validated=False)
         return result
 
@@ -702,33 +849,32 @@ class WebSessionEngine(TestEngine):
         probe: SessionProbe = h.data["probe"]
         auth = probe.username or "synthetic"
 
-        anon = http.get(probe.protected_url)
-        form = urlencode({probe.user_field: probe.username, probe.pass_field: probe.password})
-        if probe.login_method.upper() == "POST":
-            login = http.post(probe.login_url, data=form,
-                              headers={"Content-Type": "application/x-www-form-urlencoded"})
-        else:
-            login = http.get(_with_param(probe.login_url, probe.user_field, probe.username))
+        anon = [http.get(probe.protected_url) for _ in range(_BASELINE_SAMPLES)]
+        login = self._login(http, probe)   # TASK C: sends username+password on GET and POST
         cookie = _first_session_cookie(login, probe.session_cookie)
         if cookie is None or not cookie[1]:
             return self._inconclusive(h, "login did not establish a session cookie")
         name, value, _attrs = cookie
         cookie_header = {"Cookie": f"{name}={value}"}
 
-        before = http.get(probe.protected_url, headers=cookie_header)
-        if not _is_authenticated(anon, before):
+        before = [http.get(probe.protected_url, headers=cookie_header)
+                  for _ in range(_BASELINE_SAMPLES)]
+        if _authenticated(anon, before) is not True:
             return self._inconclusive(h, "could not establish an authenticated baseline")
 
         logout = http.post(probe.logout_url, data="", headers=cookie_header)
-        after = http.get(probe.protected_url, headers=cookie_header)
-        still_valid = _is_authenticated(anon, after)
+        after = [http.get(probe.protected_url, headers=cookie_header)
+                 for _ in range(_BASELINE_SAMPLES)]
+        still_valid = _authenticated(anon, after)
         observations = {
             "check": "session_lifecycle", "logout_status": logout.status,
-            "before_status": before.status, "after_status": after.status,
-            "anonymous_status": anon.status, "session_still_valid": still_valid,
+            "before_status": _statuses(before), "after_status": _statuses(after),
+            "anonymous_status": _statuses(anon), "session_still_valid": still_valid,
             "cookie": name, "session_id": redact(value),
-            "note": "impact shown by authenticated access after logout",
+            "note": "impact shown by STABLE authenticated access after logout",
         }
+        if still_valid is None:
+            return self._inconclusive(h, "could not determine whether the session survived logout")
         if still_valid:
             result = self._result(
                 h, TestStatus.VERIFIED,
@@ -736,11 +882,11 @@ class WebSessionEngine(TestEngine):
                 observations=observations, cwe="CWE-613", auth=auth)
             result.add_evidence(
                 "diff", "the same session id stayed authenticated after logout",
-                f"before_status={before.status} logout_status={logout.status} "
-                f"after_status={after.status} anonymous_status={anon.status} "
+                f"before_status={_statuses(before)} logout_status={logout.status} "
+                f"after_status={_statuses(after)} anonymous_status={_statuses(anon)} "
                 f"cookie={name} session_id={redact(value)}",
                 oracle="diff", independently_validated=True)
-            self._http_metadata(result, after, "post-logout access")
+            self._http_metadata(result, after[-1], "post-logout access")
             return result
 
         result = self._result(
@@ -748,7 +894,8 @@ class WebSessionEngine(TestEngine):
             observations={**observations, "result": "session was invalidated"}, cwe="CWE-613",
             auth=auth)
         result.add_evidence("response", "negative result",
-                            f"before={before.status} after={after.status} logout={logout.status}",
+                            f"before={_statuses(before)} after={_statuses(after)} "
+                            f"logout={logout.status}",
                             independently_validated=False)
         return result
 
@@ -760,6 +907,34 @@ class WebSessionEngine(TestEngine):
             return http.post(url, data=urlencode({param: value}),
                              headers={"Content-Type": "application/x-www-form-urlencoded"})
         return http.get(_with_param(url, param, value))
+
+    @staticmethod
+    def _login(http: HttpClient, probe: SessionProbe, cookie: str = "") -> Response:
+        """Authenticate with the configured credentials on the configured method.
+
+        POST sends a URL-encoded form body; GET sends the username *and* password as
+        query parameters under the configured field names (TASK C — the GET path used
+        to omit the password, so GET-login apps could never authenticate). For session
+        fixation, ``cookie`` carries the attacker-chosen session id on the login request
+        itself.
+
+        Credential handling is enforced, not assumed safe: the login *response* (whose
+        GET URL carries the credentials) is never passed to evidence or observations —
+        only its status is read — and ``WebSessionEngine.test`` runs every exception
+        diagnostic through :func:`_sanitize_diagnostic`, which redacts credential-bearing
+        query values before they are stored. Transport controls (allowlist, IP-pinning,
+        safe redirects, budget) remain the shared :class:`HttpClient`'s responsibility.
+        """
+        headers: dict[str, str] = {}
+        if cookie:
+            headers["Cookie"] = cookie
+        if probe.login_method.upper() == "POST":
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            form = urlencode({probe.user_field: probe.username, probe.pass_field: probe.password})
+            return http.post(probe.login_url, data=form, headers=headers)
+        url = _with_params(probe.login_url,
+                           {probe.user_field: probe.username, probe.pass_field: probe.password})
+        return http.get(url, headers=headers or None)
 
 
 # --- module-level helpers ---------------------------------------------------
@@ -784,10 +959,62 @@ def _sqli_vectors(base: str) -> list[tuple[str, str, str]]:
     return vectors
 
 
-def _is_authenticated(anon: Response, resp: Response) -> bool:
-    """True only when ``resp`` demonstrably differs from the anonymous baseline."""
-    if resp.status >= 400:
+def _words(body: str) -> set[str]:
+    return set(_WORD_RE.findall(_normalize(body).lower()))
+
+
+def _statuses(samples: list) -> list[int]:
+    return sorted({s.status for s in samples if s is not None})
+
+
+def _authenticated(anon: list, candidate: list) -> bool | None:
+    """Whether ``candidate`` shows authenticated access vs the anonymous baseline.
+
+    Returns True / False / None(=inconclusive). Response variation alone is never
+    enough (TASK B): proof requires either a *stable* status change from the single
+    anonymous status (e.g. 401 -> 200), or stable content words present in **every**
+    candidate sample and absent from **every** anonymous sample. Tokens that vary
+    between the repeated samples — CSRF nonces, request ids, timestamps, other
+    randomized content — are removed by the stability intersection, so ordinary
+    dynamic content cannot fake authentication. When the page is dynamic and no stable
+    signal is found, the result is left inconclusive rather than guessed.
+    """
+    cand = [c for c in candidate if c is not None]
+    base = [a for a in anon if a is not None]
+    if not cand or not base:
+        return None
+    # Candidate failures: only a *consistent* failure (every sample >= 400) is proof of
+    # no access. A mixture of success and failure (e.g. 200 then 500) is unstable and
+    # cannot prove either way -> INCONCLUSIVE. (All-failure, even mixed 4xx/5xx such as
+    # 401 then 500, is treated as consistent non-access: no sample demonstrated access.)
+    failures = [c.status >= 400 for c in cand]
+    if all(failures):
         return False
-    if anon.status != resp.status:
-        return True
-    return _fingerprint(anon.body) != _fingerprint(resp.body)
+    if any(failures):
+        return None
+    anon_status = {a.status for a in base}
+    cand_status = {c.status for c in cand}
+    # A stable status transition is a strong signal, but a 3xx candidate is NOT: a
+    # redirect can equally mean "sent to the login page" (unauthenticated) or "sent to
+    # a dashboard" (authenticated). It only counts with an independent stable content
+    # signal (handled below); on its own it stays inconclusive.
+    cand_is_redirect = len(cand_status) == 1 and next(iter(cand_status)) in _REDIRECT_STATUSES
+    if len(anon_status) == 1 and len(cand_status) == 1 and anon_status != cand_status \
+            and not cand_is_redirect:
+        return True                      # e.g. 401 -> 200: strong, unambiguous signal
+    if anon_status != cand_status and not cand_is_redirect:
+        return None                      # unstable/mixed statuses: cannot decide safely
+    if len(cand) < 2 or len(base) < 2:
+        return None                      # not enough samples to separate signal from noise
+    anon_vocab = set().union(*(_words(a.body) for a in base))
+    stable_cand = _words(cand[0].body)
+    for c in cand[1:]:
+        stable_cand &= _words(c.body)
+    signal = {w for w in (stable_cand - anon_vocab) if len(w) >= 3 and not w.isdigit()}
+    if len(signal) >= _MIN_AUTH_SIGNAL:
+        return True                      # stable authenticated-only content (any status)
+    if cand_is_redirect:
+        return None                      # a bare redirect proves nothing either way
+    if any(_words(base[0].body) != _words(a.body) for a in base[1:]):
+        return None                      # dynamic anonymous page, no stable signal
+    return False

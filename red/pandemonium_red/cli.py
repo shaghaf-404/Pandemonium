@@ -40,7 +40,7 @@ from .engines import (
 from .exceptions import TargetNotAllowedError
 from .executor import Executor, HexStrikeExecutor, ToolResult
 from .gateway import DEFAULT_GRC_URL, Gateway, GatewayError
-from .orchestrator import Campaign, RoundResult
+from .orchestrator import Campaign, RoundResult, discovery_note_finding
 from .paths import assets_root
 from .planner import LLMPlanner, build_planner
 
@@ -317,6 +317,13 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                 published += 1
             except GatewayError as exc:
                 print(_bad(f"  publish refused: {exc}"))
+
+    note = getattr(engine, "last_discovery_note", "")
+    if note:
+        # Reduced generated coverage: show it to the operator and thread it into
+        # the report as an informational notice, not a vulnerability.
+        print(_dim("  note   ") + note)
+        findings.append(discovery_note_finding(args.asset_id, settings["run_id"], note))
 
     round_result = RoundResult(targets=1, attempts=1, verified=verified,
                                rejected=rejected, published=published, findings=findings)

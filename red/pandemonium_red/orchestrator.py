@@ -34,6 +34,26 @@ from .verify import VerifierRegistry, default_registry, recon_confirms, web_vuln
 _MAX_EVIDENCE = 600  # keep chain-step evidence readable
 
 
+def discovery_note_finding(asset_id: str, exercise_run_id: str, note: str) -> Finding:
+    """Surface an engine's ``last_discovery_note`` as an informational finding.
+
+    When an engine drops generated hypotheses to keep operator-configured probes
+    within a capacity cap, that reduced coverage must reach the operator rather
+    than being silently lost between the engine, ``run`` and the report. This
+    builds a non-vulnerability notice for it: ``exploit_status="unverified"`` means
+    the Gateway never publishes it and it appears only in the report's non-verified
+    section, exactly like the engine's other operational notices. Shared by the
+    orchestrator and the ``webcheck`` CLI so both run paths report it identically.
+    """
+    return Finding(
+        target_asset=asset_id,
+        title=f"Web & Session coverage note for {asset_id}",
+        exercise_run_id=exercise_run_id,
+        exploit_status="unverified",
+        status_note=note,
+    )
+
+
 @dataclass
 class RoundResult:
     """What one round did, in numbers plus the findings it produced."""
@@ -238,6 +258,13 @@ class Campaign:
                           finding.finding_id)
             except GatewayError:
                 self._log(0, "publish", asset.asset_id, "report to GRC", "rejected")
+        note = getattr(engine, "last_discovery_note", "")
+        if note:
+            # Generated coverage was trimmed to protect configured probes; report
+            # it as an informational notice, never as a vulnerability.
+            findings.append(
+                discovery_note_finding(asset.asset_id, self.gateway.exercise_run_id, note))
+            self._log(0, "engine", asset.asset_id, "coverage", "note", "discovery")
         return findings
 
     def _engine_note(self, asset: AssetProfile, note: str) -> Finding:
