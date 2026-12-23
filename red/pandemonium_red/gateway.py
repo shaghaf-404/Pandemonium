@@ -23,7 +23,7 @@ from .backend import BackendClient, BackendError, backend_failure
 from .exceptions import PandemoniumRedError
 from .findings import Finding
 from .paths import assets_root
-from .trust import TrustError, require_publishable
+from .trust import AUTHORIZATION_CLAIMS, TrustError, require_publishable
 
 DEFAULT_GRC_URL = "http://127.0.0.1:8765"
 FIXTURE_PATH = assets_root() / "fixtures" / "assets.sample.json"
@@ -83,6 +83,8 @@ class Gateway:
     # Built lazily on first GRC call, so standalone mode never needs (or validates) a URL.
     _client: BackendClient | None = field(default=None, init=False, repr=False, compare=False)
     _client_url: str = field(default="", init=False, repr=False, compare=False)
+    #: Per-gateway replay guard for engine-issued authorization capabilities.
+    _published_attestations: set = field(default_factory=set, init=False, repr=False, compare=False)
 
     # --- API-02: correlation tags -------------------------------------
     def headers(self, attack_stage: str) -> dict:
@@ -146,6 +148,18 @@ class Gateway:
             run_id = require_publishable(finding, self.exercise_run_id)
         except TrustError as exc:
             raise GatewayError(str(exc)) from exc
+        rec = finding.verification
+        if rec is not None and rec.claim in AUTHORIZATION_CLAIMS:
+            nonce = ""
+            if isinstance(rec.attestation_payload, dict):
+                nonce = str(rec.attestation_payload.get("evidence_nonce") or "")
+            if not nonce:
+                raise GatewayError("refusing to publish an authorization finding without "
+                                   "a replay-safe engine attestation")
+            if nonce in self._published_attestations:
+                raise GatewayError("refusing to publish replayed authorization evidence")
+            self._published_attestations.add(nonce)
+
         payload = finding.to_dict()
         payload["exercise_run_id"] = run_id
         payload["provenance"] = "verified"

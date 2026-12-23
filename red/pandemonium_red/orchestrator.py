@@ -229,7 +229,12 @@ class Campaign:
             follow_redirects=False,
             default_headers=self.gateway.headers(attack_stage),
         )
-        ctx = ApplicationContext(asset_id=asset.asset_id, base_url=asset.ip_or_url)
+        ctx = ApplicationContext(
+            asset_id=asset.asset_id, base_url=asset.ip_or_url,
+            exercise_run_id=self.gateway.exercise_run_id,
+            sensitive_names=tuple(getattr(getattr(engine, "config", None),
+                                          "sensitive_fields", ()) or ()),
+        )
         ctx.crawl(http)  # one bounded hop; engines reason over what it found
         if ctx.discovery_state != "ok":
             return [self._engine_note(

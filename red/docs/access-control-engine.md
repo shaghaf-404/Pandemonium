@@ -110,13 +110,19 @@ minimal vulnerable-fixture config:
       "completed_value": "completed",
       "pending_value": "pending",
       "control_user": "bob",
+      "resource": "http://127.0.0.1:8090/workflow/final",
+      "control_resource": "http://127.0.0.1:8090/workflow/final",
+      "attribution": "version",
+      "state_version_header": "ETag",
+      "state_confirm_reads": 2,
       "valid_steps": [
         {"method": "POST", "url": "http://127.0.0.1:8090/workflow/request", "user": "bob"},
         {"method": "POST", "url": "http://127.0.0.1:8090/workflow/approve",
          "data": {"target": "bob"}, "user": "admin"}
       ]
     }
-  ]
+  ],
+  "sensitive_fields": ["price"]
 }
 ```
 
@@ -127,6 +133,9 @@ never puts passwords, cookies, bearer tokens or authorization headers into
 observations/evidence. A state field whose name looks credential- or
 session-bearing (for example `password`, `token`, `api_key`) is redacted in
 observations, evidence and the published PoC; only one-way digests remain.
+`sensitive_fields` adds operator-defined names to that policy for the whole run.
+`from_dict` rejects contradictory account ownership and incomplete workflow
+controls before any request is made.
 
 ### Probe rules
 
@@ -147,6 +156,13 @@ observations, evidence and the published PoC; only one-way digests remain.
   before the final request. Without a successful control the result is
   inconclusive, never verified. A workflow that was already completed before
   the final request is rejected as non-attributable.
+- Workflow state is read at least twice (`state_confirm_reads`) and must be
+  stable. `attribution: "version"` requires the state response to carry an
+  `ETag` (or `state_version_field`) that changes across the transition; a
+  missing or unchanged version is inconclusive. `confirmation_reads` is the
+  explicit fallback for a lab app with no versioning, and still requires the
+  repeated reads and a verified control. `resource` and `control_resource` bind
+  the target and control to the same logical workflow resource.
 - Probe methods are restricted to `GET` and `POST`; config loading rejects
   anything else so a malformed config cannot trigger a destructive method.
 
@@ -167,9 +183,14 @@ Verified access-control findings carry:
   `CWE-472` (parameter tampering), `CWE-841` (workflow)
 - `exercise_run_id`, target asset and evidence target from the existing
   `to_finding`/Gateway path
+- an engine-issued attestation over the canonical evidence payload; the
+  adapter re-validates it and the Gateway verifies a second, finding-level
+  attestation over the record, PoC and differential before publication
 
 `Gateway.publish_finding` still re-checks the verification record and binding;
-a modified proof is refused. Rejected and inconclusive results never publish.
+a modified proof is refused, and an authorization attestation nonce cannot be
+published twice through the same gateway. Rejected and inconclusive results
+never publish.
 
 ## Negative, inconclusive and false-positive controls
 

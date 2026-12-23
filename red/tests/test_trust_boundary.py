@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from pandemonium_red import attestation
 from pandemonium_red.allowlist import Allowlist
 from pandemonium_red.engines import (
     Evidence, TestResult, TestStatus, VulnCategory, to_finding,
@@ -345,6 +346,7 @@ def _authz_data(claim: str) -> dict:
               "request": {"method": "GET", "url": f"{URL}/search"}}
     if claim in {"idor", "bola", "broken_object_auth"}:
         return {**common, "check": "horizontal_object", "attacker": "bob", "owner": "alice",
+                "request": {"method": "GET", "url": f"{URL}/resource/1001"},
                 "resource": "1001", "own_resource": "1002", "field": "owner",
                 "baseline_expected": "bob",
                 "baseline": {"principal": "bob", "status": 200, "value": "bob"},
@@ -353,6 +355,8 @@ def _authz_data(claim: str) -> dict:
                 "candidate": {"principal": "bob", "status": 200, "value": "alice"}}
     if claim == "privilege_escalation":
         return {**common, "check": "vertical", "field": "scope",
+                "request": {"method": "GET", "url": f"{URL}/admin"},
+                "resource": f"{URL}/admin",
                 "low_user": "alice", "admin_user": "admin", "required_marker": "admin",
                 "baseline": {"principal": "admin", "status": 200, "value": "admin"},
                 "candidate": {"principal": "alice", "status": 200, "value": "admin"}}
@@ -361,21 +365,36 @@ def _authz_data(claim: str) -> dict:
                 "original": "user", "forbidden": "admin", "before": "user", "after": "admin",
                 "before_status": 200, "mutation_status": 200, "after_status": 200,
                 "params": ["role"], "sensitive": False,
+                "resource": f"{URL}/account/role",
                 "request": {"method": "POST", "url": f"{URL}/account/role"},
                 "read_request": {"method": "GET", "url": f"{URL}/profile"}}
     return {**common, "check": "workflow_skip", "field": "state", "principal": "alice",
             "pending": "pending", "completed": "completed", "before": "pending",
             "after": "completed", "before_status": 200, "final_status": 200,
             "after_status": 200,
-            "control": {"valid_sequence_completed": True, "control_user": "bob"},
+            "version_before": "v1", "version_after": "v2", "attribution": "version",
+            "control": {"valid_sequence_completed": True, "control_user": "bob",
+                        "resource": f"{URL}/workflow/final",
+                        "request": {"method": "POST", "url": f"{URL}/workflow/final"}},
+            "resource": f"{URL}/workflow/final",
             "request": {"method": "POST", "url": f"{URL}/workflow/final"}}
 
 
 def _authz_ev(claim: str, **over) -> Evidence:
     data = _authz_data(claim)
     data.update(over.pop("differential", {}))
-    return _ev(kind="diff", oracle="authz_diff", claim=claim, target=f"{URL}/search",
-               differential=data, **over)
+    target = str((data.get("request") or {}).get("url") or f"{URL}/search")
+    ev = _ev(kind="diff", oracle="authz_diff", claim=claim, target=target,
+             differential=data, **over)
+    payload = attestation.observation_payload(
+        engine="web-session", claim=claim, check=str(data.get("check", "")),
+        run_id="run-0001", asset="WEB-01", probe=str(data.get("probe", "")),
+        resource=str(data.get("resource", "")),
+        request=data.get("request", {}), observations={}, differential=data,
+        observed=ev.summary)
+    ev.attestation_payload = payload
+    ev.attestation = attestation.issue(payload)
+    return ev
 
 
 @pytest.mark.parametrize("claim,category,kind", SUPPORTED)

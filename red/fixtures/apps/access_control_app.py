@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ACCOUNTS = {
     "alice": {"password": "alice-lab-pass", "role": "user", "owns": ["1001"]},
-    "bob": {"password": "bob-lab-pass", "role": "user", "owns": ["1002"]},
+    "bob": {"password": "bob-lab-pass", "role": "user", "owns": ["1002", "2000"]},
     "admin": {"password": "admin-lab-pass", "role": "admin", "owns": ["9001"]},
 }
 RESOURCE_OWNERS = {"1001": "alice", "1002": "bob", "9001": "admin", "2000": "bob"}
@@ -59,7 +59,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     # -- request/response helpers -----------------------------------------
 
-    def _send_json(self, status: int, payload: dict, *, cookie: str = "") -> None:
+    def _send_json(self, status: int, payload: dict, *, cookie: str = "",
+                   etag: str = "") -> None:
         data = json.dumps(payload, sort_keys=True).encode("utf-8")
         self.server.state["requests"].append({
             "method": self.command,
@@ -70,6 +71,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         if cookie:
             self.send_header("Set-Cookie", cookie)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -107,6 +110,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(200, self._index())
         elif path.startswith("/resource/error/"):
             self._resource_error()
+        elif path.startswith("/resource/reflect/"):
+            self._resource_reflect(unquote(path.rsplit("/", 1)[-1]))
         elif path.startswith("/resource/"):
             self._resource(unquote(path.rsplit("/", 1)[-1]))
         elif path == "/admin":
@@ -125,6 +130,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._order()
         elif path == "/workflow/state":
             self._workflow_state()
+        elif path == "/workflow/state/stale":
+            self._workflow_state_stale()
         elif path == "/workflow/precompleted":
             self._workflow_precompleted()
         elif path == "/login":
@@ -153,6 +160,14 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"id": object_id, "owner": owner,
                               "data": f"resource {object_id}"})
+
+    def _resource_reflect(self, object_id: str) -> None:
+        # A safe negative control: the "owner" is whatever the client supplied.
+        user = self._require_user()
+        if not user:
+            return
+        supplied = parse_qs(urlsplit(self.path).query).get("owner", [""])[0]
+        self._send_json(200, {"id": object_id, "owner": supplied})
 
     def _resource_error(self) -> None:
         # A denial page that still contains a marker must never be ownership proof.
@@ -224,7 +239,16 @@ class _Handler(BaseHTTPRequestHandler):
         user = self._require_user()
         if not user:
             return
-        self._send_json(200, {"state": self.server.state["workflows"][user]})
+        state = self.server.state["workflows"][user]
+        self._send_json(200, {"state": state}, etag=f'"{user}:{state}"')
+
+    def _workflow_state_stale(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        state = self.server.state["workflows"][user]
+        # Deliberately constant version: state changes are not attributable.
+        self._send_json(200, {"state": state}, etag='"fixed"')
 
     def _workflow_precompleted(self) -> None:
         user = self._require_user()
@@ -233,7 +257,8 @@ class _Handler(BaseHTTPRequestHandler):
         if user == "alice":
             # Already completed before any final request: no attributable transition.
             self.server.state["workflows"][user] = "completed"
-        self._send_json(200, {"state": self.server.state["workflows"][user]})
+        state = self.server.state["workflows"][user]
+        self._send_json(200, {"state": state}, etag=f'"{user}:{state}"')
 
     # -- POST --------------------------------------------------------------
 

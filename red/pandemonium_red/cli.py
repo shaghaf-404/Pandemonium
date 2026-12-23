@@ -300,7 +300,11 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
     http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
                       follow_redirects=False,
                       default_headers=gateway.headers("webcheck"))
-    ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    ctx = ApplicationContext(
+        asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
+        sensitive_names=tuple(getattr(getattr(engine, "config", None),
+                                      "sensitive_fields", ()) or ()),
+    ).crawl(http)
     if ctx.discovery_state != "ok":
         print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
         return 1
@@ -379,7 +383,11 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
                       follow_redirects=False,
                       default_headers=gateway.headers("accesscheck"))
-    ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    ctx = ApplicationContext(
+        asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
+        sensitive_names=tuple(getattr(getattr(engine, "config", None),
+                                      "sensitive_fields", ()) or ()),
+    ).crawl(http)
     if ctx.discovery_state != "ok":
         print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
         return 1

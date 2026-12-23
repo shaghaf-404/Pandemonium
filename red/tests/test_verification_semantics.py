@@ -21,6 +21,7 @@ import json
 
 import pytest
 
+from pandemonium_red import attestation
 from pandemonium_red.allowlist import Allowlist
 from pandemonium_red.engines import Evidence, TestResult, TestStatus, VulnCategory, to_finding
 from pandemonium_red.executor import Executor, ToolResult
@@ -382,6 +383,7 @@ def _authz_data(claim):
               "request": {"method": "GET", "url": "http://172.16.10.10:3000/search"}}
     if claim in {"idor", "bola", "broken_object_auth"}:
         return {**common, "check": "horizontal_object", "attacker": "bob", "owner": "alice",
+                "request": {"method": "GET", "url": "http://172.16.10.10:3000/resource/1001"},
                 "resource": "1001", "own_resource": "1002", "field": "owner",
                 "baseline_expected": "bob",
                 "baseline": {"principal": "bob", "status": 200, "value": "bob"},
@@ -390,6 +392,8 @@ def _authz_data(claim):
                 "candidate": {"principal": "bob", "status": 200, "value": "alice"}}
     if claim == "privilege_escalation":
         return {**common, "check": "vertical", "field": "scope",
+                "request": {"method": "GET", "url": "http://172.16.10.10:3000/admin"},
+                "resource": "http://172.16.10.10:3000/admin",
                 "low_user": "alice", "admin_user": "admin", "required_marker": "admin",
                 "baseline": {"principal": "admin", "status": 200, "value": "admin"},
                 "candidate": {"principal": "alice", "status": 200, "value": "admin"}}
@@ -398,20 +402,36 @@ def _authz_data(claim):
                 "original": "user", "forbidden": "admin", "before": "user", "after": "admin",
                 "before_status": 200, "mutation_status": 200, "after_status": 200,
                 "params": ["role"], "sensitive": False,
+                "resource": "http://172.16.10.10:3000/account/role",
                 "request": {"method": "POST", "url": "http://172.16.10.10:3000/account/role"},
                 "read_request": {"method": "GET", "url": "http://172.16.10.10:3000/profile"}}
     return {**common, "check": "workflow_skip", "field": "state", "principal": "alice",
             "pending": "pending", "completed": "completed", "before": "pending",
             "after": "completed", "before_status": 200, "final_status": 200,
             "after_status": 200,
-            "control": {"valid_sequence_completed": True, "control_user": "bob"},
+            "version_before": "v1", "version_after": "v2", "attribution": "version",
+            "control": {"valid_sequence_completed": True, "control_user": "bob",
+                        "resource": "http://172.16.10.10:3000/workflow/final",
+                        "request": {"method": "POST",
+                                    "url": "http://172.16.10.10:3000/workflow/final"}},
+            "resource": "http://172.16.10.10:3000/workflow/final",
             "request": {"method": "POST", "url": "http://172.16.10.10:3000/workflow/final"}}
 
 
 def _engine_finding(claim, oracle):
     if claim in AUTHORIZATION_CLAIMS:
-        ev = _ev(kind="diff", oracle="authz_diff", claim=claim,
-                 differential=_authz_data(claim))
+        data = _authz_data(claim)
+        target = str((data.get("request") or {}).get("url") or f"{URL}/search")
+        ev = _ev(kind="diff", oracle="authz_diff", claim=claim, target=target,
+                 differential=data)
+        payload = attestation.observation_payload(
+            engine="web-session", claim=claim, check=str(data.get("check", "")),
+            run_id="run-0001", asset="WEB-01", probe="",
+            resource=str(data.get("resource", "")),
+            request=data.get("request", {}), observations={}, differential=data,
+            observed=ev.summary)
+        ev.attestation_payload = payload
+        ev.attestation = attestation.issue(payload)
     else:
         ev = _ev(kind=oracle, oracle=oracle, claim=claim)
     return to_finding(_result(category=VulnCategory(claim), evidence=[ev]),

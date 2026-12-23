@@ -440,8 +440,14 @@ def test_config_rejects_unsafe_methods_and_missing_fields():
 def test_config_from_dict_builds_probes():
     config = AccessControlConfig.from_dict({
         "login_url": "http://127.0.0.1:9999/login",
-        "accounts": [{"username": "alice", "password": "x", "role": "user",
-                      "owns": ["1001"]}],
+        "accounts": [
+            {"username": "alice", "password": "x", "role": "user",
+             "owns": ["1001"]},
+            {"username": "bob", "password": "x", "role": "user",
+             "owns": ["1002"]},
+            {"username": "admin", "password": "x", "role": "admin",
+             "owns": ["9001"]},
+        ],
         "objects": [{"name": "o", "template": "http://127.0.0.1:9999/r/{object_id}",
                      "object_id": "1002", "own_object_id": "1001",
                      "owner": "bob", "attacker": "alice"}],
@@ -453,7 +459,9 @@ def test_config_from_dict_builds_probes():
                         "state_field": "role", "original_value": "user",
                         "forbidden_value": "admin"}],
         "workflows": [{"name": "w", "final_url": "http://127.0.0.1:9999/f",
-                       "user": "alice", "state_url": "http://127.0.0.1:9999/s"}],
+                       "user": "alice", "state_url": "http://127.0.0.1:9999/s",
+                       "control_user": "bob",
+                       "valid_steps": [{"url": "http://127.0.0.1:9999/request"}]}],
     })
     assert config.configured
     assert config.objects[0].category == VulnCategory.BOLA

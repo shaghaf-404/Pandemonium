@@ -50,6 +50,9 @@ class ApplicationContext:
     #: silently treating the target as having no endpoints.
     discovery_state: str = "ok"
     discovery_error: str = ""
+    exercise_run_id: str = ""
+    #: Operator-defined sensitive field names, propagated to diagnostics.
+    sensitive_names: tuple = ()
 
     # -- queries engines use ----------------------------------------------
 
@@ -77,17 +80,17 @@ class ApplicationContext:
             resp = http.get(self.base_url)
         except TargetNotAllowedError as exc:
             self.discovery_state = "blocked"
-            self.discovery_error = sanitize_diagnostic(str(exc))
+            self.discovery_error = sanitize_diagnostic(str(exc), extra_keys=self.sensitive_names)
             return self
         except (HttpPolicyError, OSError, http_client.HTTPException) as exc:
             self.discovery_state = "transport_error"
             self.discovery_error = sanitize_diagnostic(
-                f"{type(exc).__name__}: {exc}")
+                f"{type(exc).__name__}: {exc}", extra_keys=self.sensitive_names)
             return self
         except Exception as exc:  # keep campaign alive, but never hide the failure
             self.discovery_state = "internal_error"
             self.discovery_error = sanitize_diagnostic(
-                f"{type(exc).__name__}: {exc}")
+                f"{type(exc).__name__}: {exc}", extra_keys=self.sensitive_names)
             return self
         self.headers = resp.headers
         server = resp.header("Server")

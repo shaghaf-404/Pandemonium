@@ -27,6 +27,7 @@ import hashlib
 import json
 import re
 
+from . import attestation
 from .exceptions import PandemoniumRedError
 from .findings import Finding, VerificationRecord
 from .redaction import is_sensitive_name
@@ -165,6 +166,57 @@ def _is_2xx(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 200 <= value < 300
 
 
+def same_request_target(a: object, b: object) -> bool:
+    """Exact normalized URL comparison for an authorization observation.
+
+    Host-only comparison is not enough for object/workflow identity: two paths on
+    the same host can represent different resources.
+    """
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    try:
+        from urllib.parse import urlsplit, urlunsplit
+        pa, pb = urlsplit(a.strip()), urlsplit(b.strip())
+    except ValueError:
+        return False
+    if not pa.scheme or not pa.netloc or not pb.scheme or not pb.netloc:
+        return a.strip() == b.strip()
+    def norm(parts):
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
+        port = parts.port
+        if port is None:
+            port = {"http": 80, "https": 443}.get(scheme)
+        path = parts.path or "/"
+        return scheme, host, port, path, parts.query
+    return norm(pa) == norm(pb)
+
+
+def resource_in_request(resource: object, request_url: object) -> bool:
+    """True when the resource identity is visibly bound to the request target."""
+    if not isinstance(resource, str) or not resource.strip():
+        return False
+    if not isinstance(request_url, str) or not request_url.strip():
+        return False
+    try:
+        from urllib.parse import parse_qsl, unquote, urlsplit
+        parts = urlsplit(request_url)
+    except ValueError:
+        return False
+    resource = unquote(resource.strip())
+    path = unquote(parts.path or "")
+    if resource == path:
+        return True
+    segments = [segment for segment in path.split("/") if segment]
+    if resource in segments:
+        return True
+    query_values = [value for _, value in parse_qsl(parts.query, keep_blank_values=True)]
+    if resource in query_values:
+        return True
+    # A full URL resource identity is acceptable only when it is the request target.
+    return same_request_target(resource, request_url)
+
+
 def _obs_problem(label: str, obs: object, *, principal: str | None = None,
                  value: str | None = None) -> str:
     if not isinstance(obs, dict):
@@ -214,6 +266,9 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
             problems.append("authorization differential uses the same attacker and owner")
         if data.get("resource") == data.get("own_resource"):
             problems.append("authorization differential uses the same target and own resource")
+        if not resource_in_request(data.get("resource"), data.get("request", {}).get("url")
+                                   if isinstance(data.get("request"), dict) else ""):
+            problems.append("authorization differential resource is not bound to the request target")
         baseline = data.get("baseline")
         owner_baseline = data.get("owner_baseline")
         candidate = data.get("candidate")
@@ -235,6 +290,12 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
                 problems.append(f"authorization differential has no {name}")
         if data.get("low_user") == data.get("admin_user"):
             problems.append("authorization differential uses the same low and admin user")
+        resource = data.get("resource")
+        if not isinstance(resource, str) or not resource.strip():
+            problems.append("authorization differential has no resource")
+        elif not resource_in_request(resource, data.get("request", {}).get("url")
+                                     if isinstance(data.get("request"), dict) else ""):
+            problems.append("authorization differential resource is not bound to the request target")
         problems.append(_obs_problem("admin baseline", data.get("baseline"),
                                      principal=data.get("admin_user"),
                                      value=data.get("required_marker")))
@@ -245,6 +306,12 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         for name in ("principal", "original", "forbidden", "before", "after"):
             if not isinstance(data.get(name), str) or not data[name].strip():
                 problems.append(f"authorization differential has no {name}")
+        resource = data.get("resource")
+        if not isinstance(resource, str) or not resource.strip():
+            problems.append("authorization differential has no resource")
+        elif not resource_in_request(resource, data.get("request", {}).get("url")
+                                     if isinstance(data.get("request"), dict) else ""):
+            problems.append("authorization differential resource is not bound to the request target")
         if data.get("before") == data.get("after"):
             problems.append("authorization differential did not observe a state change")
         if data.get("before") != data.get("original"):
@@ -279,6 +346,12 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         for name in ("principal", "pending", "completed", "before", "after"):
             if not isinstance(data.get(name), str):
                 problems.append(f"authorization differential has no {name}")
+        resource = data.get("resource")
+        if not isinstance(resource, str) or not resource.strip():
+            problems.append("workflow differential has no resource identity")
+        elif not resource_in_request(resource, data.get("request", {}).get("url")
+                                     if isinstance(data.get("request"), dict) else ""):
+            problems.append("workflow differential resource is not bound to the request target")
         if data.get("pending") == data.get("completed"):
             problems.append("authorization differential has the same pending and completed value")
         if data.get("before") != data.get("pending"):
@@ -293,8 +366,26 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         control = data.get("control")
         if not isinstance(control, dict) or control.get("valid_sequence_completed") is not True:
             problems.append("workflow differential has no successful valid-sequence control")
-        elif control.get("control_user") == data.get("principal"):
-            problems.append("workflow control must use a distinct principal")
+        else:
+            if control.get("control_user") == data.get("principal"):
+                problems.append("workflow control must use a distinct principal")
+            if control.get("resource") != resource:
+                problems.append("workflow control is bound to a different resource")
+            if control.get("resource") and not resource_in_request(
+                    control.get("resource"), control.get("request", {}).get("url", "")):
+                problems.append("workflow control resource is not bound to its request target")
+        attribution = data.get("attribution", "version")
+        if attribution not in {"version", "confirmation_reads"}:
+            problems.append("workflow differential has an unsupported attribution mode")
+        if attribution == "version":
+            before_version = data.get("version_before")
+            after_version = data.get("version_after")
+            if not isinstance(before_version, str) or not before_version.strip():
+                problems.append("workflow differential has no version before the transition")
+            if not isinstance(after_version, str) or not after_version.strip():
+                problems.append("workflow differential has no version after the transition")
+            if before_version == after_version:
+                problems.append("workflow differential version did not change")
     return [p for p in problems if p]
 
 
@@ -309,14 +400,19 @@ def _digest(asset: str, claim: str, oracle: str, target: str, observed: str, poc
 
 def make_record(*, claim: str, oracle: str, source: str, asset: str, target: str,
                 observed: str, poc: str, independently_validated: bool,
-                strength: str = "oracle", differential: dict | None = None) -> VerificationRecord:
+                strength: str = "oracle", differential: dict | None = None,
+                exercise_run_id: str = "", attestation: str = "",
+                attestation_payload: dict | None = None,
+                sensitive_values: tuple = (), sensitive_fields: tuple = ()) -> VerificationRecord:
     """Build a record bound to the asset and the proof text it supports."""
     observed = (observed or "").strip()[:_MAX_TEXT]
     return VerificationRecord(
         claim=claim, oracle=oracle, source=source, asset=asset, target=target,
         observed=observed, independently_validated=bool(independently_validated),
         strength=strength, binding=_digest(asset, claim, oracle, target, observed, poc.strip(), differential),
-        differential=differential,
+        differential=differential, exercise_run_id=exercise_run_id,
+        attestation=attestation, attestation_payload=attestation_payload,
+        sensitive_values=tuple(sensitive_values), sensitive_fields=tuple(sensitive_fields),
     )
 
 
@@ -331,6 +427,71 @@ STRENGTHS = ("oracle", "scanner")
 CONFIRMATION_LEVELS = ("none", "scanner", "exposure", "configuration", "exploit")
 #: Verified, but detected only: no level in here means anything was exploited.
 DETECTED_LEVELS = ("scanner", "exposure", "configuration")
+
+
+def _authorization_attestation_problems(rec: VerificationRecord,
+                                        finding: Finding) -> list[str]:
+    """Validate the engine-issued capability on an authorization record.
+
+    The record must carry a signed payload that binds the claim, oracle, source,
+    asset, run, target, observed proof, PoC and differential.  A syntactically
+    consistent record built by hand has no valid token and is refused.
+    """
+    if not isinstance(rec.attestation_payload, dict) or not rec.attestation:
+        return ["authorization evidence has no engine-issued attestation"]
+    payload = rec.attestation_payload
+    problems: list[str] = []
+    if not attestation.verify(payload, rec.attestation):
+        problems.append("authorization attestation signature is invalid")
+    if payload.get("version") != "authz-record-attest-v1":
+        problems.append("authorization attestation has an unsupported record version")
+    for field_name, expected in (
+        ("claim", rec.claim), ("oracle", rec.oracle), ("source", rec.source),
+        ("asset", rec.asset), ("target", rec.target), ("run_id", rec.exercise_run_id),
+    ):
+        if payload.get(field_name) != expected:
+            problems.append(f"authorization attestation {field_name} does not match the record")
+    if payload.get("observed_digest") != attestation.digest(rec.observed):
+        problems.append("authorization attestation observed proof does not match the record")
+    poc = finding.verified_poc if isinstance(finding.verified_poc, str) else ""
+    if payload.get("poc_digest") != attestation.digest(poc.strip()):
+        problems.append("authorization attestation proof text does not match the finding")
+    if payload.get("differential_digest") != attestation.digest(rec.differential or {}):
+        problems.append("authorization attestation differential does not match the record")
+    request = payload.get("request")
+    if not isinstance(request, dict) or not isinstance(request.get("url"), str):
+        problems.append("authorization attestation has no request target")
+    elif not same_request_target(request.get("url"), rec.target):
+        problems.append("authorization attestation request target does not match the record")
+    resource = payload.get("resource")
+    if not isinstance(resource, str) or not resource.strip():
+        problems.append("authorization attestation has no resource identity")
+    elif isinstance(request, dict) and not resource_in_request(resource, request.get("url")):
+        problems.append("authorization attestation resource is not bound to the request target")
+    evidence_payload = payload.get("evidence_payload")
+    evidence_token = payload.get("evidence_attestation")
+    if not isinstance(evidence_payload, dict) or not isinstance(evidence_token, str):
+        problems.append("authorization attestation has no evidence capability")
+    else:
+        if not attestation.verify(evidence_payload, evidence_token):
+            problems.append("authorization evidence capability signature is invalid")
+        if evidence_payload.get("nonce") != payload.get("evidence_nonce"):
+            problems.append("authorization evidence capability nonce does not match")
+        if evidence_payload.get("claim") != rec.claim:
+            problems.append("authorization evidence capability supports a different claim")
+        if evidence_payload.get("engine") != rec.source:
+            problems.append("authorization evidence capability belongs to a different engine")
+        if evidence_payload.get("asset") not in (rec.asset, ""):
+            problems.append("authorization evidence capability belongs to a different asset")
+        if evidence_payload.get("run_id") not in (rec.exercise_run_id, ""):
+            problems.append("authorization evidence capability belongs to a different run")
+        if evidence_payload.get("resource") != resource:
+            problems.append("authorization evidence capability belongs to a different resource")
+        if evidence_payload.get("differential_digest") != attestation.digest(rec.differential or {}):
+            problems.append("authorization evidence capability differential does not match")
+        if evidence_payload.get("observed_digest") != attestation.digest(rec.observed):
+            problems.append("authorization evidence capability observation does not match")
+    return problems
 
 
 def record_problems(finding: Finding) -> list[str]:
@@ -353,6 +514,7 @@ def record_problems(finding: Finding) -> list[str]:
     if rec.claim in AUTHORIZATION_CLAIMS:
         problems.extend(authorization_differential_problems(rec.claim, rec.differential,
                                                             target=rec.target))
+        problems.extend(_authorization_attestation_problems(rec, finding))
     if not is_trusted_source(rec.source):
         problems.append(f"evidence source {rec.source!r} is not trusted")
     if rec.independently_validated is not True:
@@ -431,5 +593,12 @@ def require_publishable(finding: Finding, run_id: str) -> str:
         raise TrustError(
             f"finding {finding.finding_id} belongs to run {own!r}, not this gateway's run {run_id!r}"
         )
+    rec = finding.verification
+    if rec is not None and rec.claim in AUTHORIZATION_CLAIMS and rec.exercise_run_id:
+        if rec.exercise_run_id != run_id:
+            raise TrustError(
+                f"authorization evidence for {finding.finding_id} belongs to run "
+                f"{rec.exercise_run_id!r}, not this gateway's run {run_id!r}"
+            )
     return own
 

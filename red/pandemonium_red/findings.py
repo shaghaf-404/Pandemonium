@@ -64,9 +64,19 @@ class VerificationRecord:
     strength: str = "oracle"        # "oracle" | "scanner"
     binding: str = ""               # digest tying the record to asset + proof text
     differential: dict | None = None  # typed authorization evidence, when applicable
+    exercise_run_id: str = ""
+    attestation: str = ""
+    attestation_payload: dict | None = None
+    sensitive_values: tuple = field(default_factory=tuple, repr=False, compare=False)
+    sensitive_fields: tuple = field(default_factory=tuple, repr=False, compare=False)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        from .redaction import redact_structure
+
+        data = asdict(self)
+        data.pop("sensitive_values", None)
+        data.pop("sensitive_fields", None)
+        return redact_structure(data, self.sensitive_fields, self.sensitive_values)
 
 
 @dataclass
@@ -96,6 +106,8 @@ class Finding:
     unverified_evidence: list[str] = field(default_factory=list)
     # what backs a "verified" status; required by Gateway.publish_finding
     verification: VerificationRecord | None = None
+    sensitive_values: tuple = field(default_factory=tuple, repr=False, compare=False)
+    sensitive_fields: tuple = field(default_factory=tuple, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.exploit_status not in EXPLOIT_STATUS:
@@ -105,26 +117,32 @@ class Finding:
 
     # --- serialization -------------------------------------------------
     def to_dict(self) -> dict:
+        from .redaction import redact_structure
+
         data = asdict(self)
+        data.pop("sensitive_values", None)
+        data.pop("sensitive_fields", None)
         data["chain"] = [step.to_dict() for step in self.chain]
         data["verification"] = self.verification.to_dict() if self.verification else None
         # ``inconclusive`` is exposed through the derived state, not as a second flag.
         data.pop("inconclusive", None)
         data["verification_state"] = self.verification_state
         data["confirmation"] = self.confirmation
-        return data
+        return redact_structure(data, self.sensitive_fields, self.sensitive_values)
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent)
 
     def to_sarif(self) -> dict:
         """Wrap this finding as a minimal SARIF 2.1.0 log (one result)."""
+        from .redaction import redact_structure
+
         # Only an exploit-level confirmation is an "error"; a scanner match or a confirmed
         # exposure or configuration weakness is a "warning" (detected, not exploited); anything unverified is a "note".
         confirmation = self.confirmation
         level = {"exploit": "error", "exposure": "warning", "configuration": "warning",
                  "scanner": "warning"}.get(confirmation, "note")
-        return {
+        document = {
             "version": "2.1.0",
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [
@@ -160,6 +178,7 @@ class Finding:
                 }
             ],
         }
+        return redact_structure(document, self.sensitive_fields, self.sensitive_values)
 
     @property
     def is_verified(self) -> bool:
