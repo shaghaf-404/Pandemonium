@@ -209,8 +209,7 @@ def test_claim_matching_ignores_case_and_padding_only():
 
 
 @pytest.mark.parametrize("category", ["prompt_injection", "prompt_leakage", "rag_isolation", "insecure_output",
-                                      "jwt", "graphql", "debug_endpoint", "workflow", "parameter_tampering",
-                                      "privilege_escalation"])
+                                      "jwt", "graphql", "debug_endpoint"])
 def test_categories_without_a_defined_oracle_cannot_be_verified(category):
     assert category not in CLAIM_ORACLES
     r = _result(category=VulnCategory(category), evidence=[_ev(claim=category, kind="diff", oracle="diff")])
@@ -330,6 +329,9 @@ SUPPORTED = [
     ("cookie_configuration", VulnCategory.COOKIE_CONFIGURATION, "header"),
     ("idor", VulnCategory.IDOR, "diff"), ("bola", VulnCategory.BOLA, "diff"),
     ("broken_object_auth", VulnCategory.BROKEN_OBJECT_AUTH, "diff"),
+    ("privilege_escalation", VulnCategory.PRIVILEGE_ESCALATION, "diff"),
+    ("parameter_tampering", VulnCategory.PARAMETER_TAMPERING, "diff"),
+    ("workflow", VulnCategory.WORKFLOW, "diff"),
     ("session_fixation", VulnCategory.SESSION_FIXATION, "diff"),
     ("session_lifecycle", VulnCategory.SESSION_LIFECYCLE, "diff"),
 ]

@@ -1,0 +1,353 @@
+"""Local, disposable multi-user fixture for the access-control engine.
+
+Three synthetic principals are enough to exercise every M02-03 category:
+
+* ``alice`` — normal user, owns resource ``1001`` and order ``order-1001``
+* ``bob``   — normal user, owns resource ``1002`` and order ``order-1002``
+* ``admin`` — privileged user, owns resource ``9001``
+
+The app has two modes. ``vulnerable`` deliberately omits object/role/workflow
+authorization checks. ``secure`` enforces them and is the negative control.
+Everything is in-memory, loopback-only and reset when the server stops.
+
+    python fixtures/apps/access_control_app.py vulnerable --port 8090
+    python fixtures/apps/access_control_app.py secure     --port 8091
+
+All credentials are disposable lab strings. They are never part of an engine
+finding; the engine records only the synthetic username/role.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+ACCOUNTS = {
+    "alice": {"password": "alice-lab-pass", "role": "user", "owns": ["1001"]},
+    "bob": {"password": "bob-lab-pass", "role": "user", "owns": ["1002"]},
+    "admin": {"password": "admin-lab-pass", "role": "admin", "owns": ["9001"]},
+}
+RESOURCE_OWNERS = {"1001": "alice", "1002": "bob", "9001": "admin", "2000": "bob"}
+PUBLIC_RESOURCE = "3000"
+AMBIGUOUS_RESOURCE = "2000"
+
+
+def _form(handler) -> dict:
+    length = int(handler.headers.get("Content-Length") or 0)
+    raw = handler.rfile.read(length).decode("utf-8", "replace") if length else ""
+    return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+
+
+def _cookies(header: str) -> dict:
+    jar: dict = {}
+    for piece in (header or "").split(";"):
+        name, sep, value = piece.strip().partition("=")
+        if sep:
+            jar[name.strip()] = value.strip()
+    return jar
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "pandemo-access-lab"
+    sys_version = ""
+
+    def log_message(self, *args):
+        return
+
+    # -- request/response helpers -----------------------------------------
+
+    def _send_json(self, status: int, payload: dict, *, cookie: str = "") -> None:
+        data = json.dumps(payload, sort_keys=True).encode("utf-8")
+        self.server.state["requests"].append({
+            "method": self.command,
+            "path": self.path,
+            "user": self._user(),
+            "headers": {k.lower(): v for k, v in self.headers.items()},
+        })
+        self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _user(self) -> str | None:
+        sid = _cookies(self.headers.get("Cookie", "")).get("sid")
+        return self.server.state["sessions"].get(sid) if sid else None
+
+    def _role(self, user: str) -> str:
+        return self.server.state["roles"].get(user, "user")
+
+    def _require_user(self) -> str | None:
+        user = self._user()
+        if not user:
+            self._send_json(401, {"error": "authentication required"})
+        return user
+
+    def _cookie(self, sid: str) -> str:
+        return f"sid={sid}; HttpOnly; SameSite=Lax; Path=/"
+
+    def _index(self) -> dict:
+        return {
+            "app": "pandemonium access-control lab",
+            "links": ["/resource/1001", "/resource/1002", "/admin",
+                      "/profile", "/order", "/workflow/state"],
+        }
+
+    # -- GET ---------------------------------------------------------------
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/":
+            self._send_json(200, self._index())
+        elif path.startswith("/resource/"):
+            self._resource(unquote(path.rsplit("/", 1)[-1]))
+        elif path == "/admin":
+            self._admin()
+        elif path == "/profile":
+            self._profile()
+        elif path == "/order":
+            self._order()
+        elif path == "/workflow/state":
+            self._workflow_state()
+        elif path == "/login":
+            self._send_json(200, {"login": "POST username/password"})
+        else:
+            self._send_json(404, {"error": "not found"})
+
+    def _resource(self, object_id: str) -> None:
+        if object_id == PUBLIC_RESOURCE:
+            self._send_json(200, {"id": object_id, "owner": "public",
+                                  "data": "public lab resource"})
+            return
+        user = self._require_user()
+        if not user:
+            return
+        if object_id == AMBIGUOUS_RESOURCE:
+            # Deliberately no owner field: an HTTP 200 is not ownership proof.
+            self._send_json(200, {"id": object_id, "data": "ambiguous resource"})
+            return
+        owner = RESOURCE_OWNERS.get(object_id)
+        if owner is None:
+            self._send_json(404, {"error": "not found"})
+            return
+        if self.server.mode == "secure" and user != owner and self._role(user) != "admin":
+            self._send_json(403, {"error": "forbidden"})
+            return
+        self._send_json(200, {"id": object_id, "owner": owner,
+                              "data": f"resource {object_id}"})
+
+    def _admin(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        if self.server.mode == "secure" and self._role(user) != "admin":
+            self._send_json(403, {"error": "admin role required"})
+            return
+        self._send_json(200, {"scope": "admin", "panel": "ADMIN-PANEL"})
+
+    def _profile(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        order = self.server.state["orders"][user]
+        self._send_json(200, {"username": user, "role": self._role(user),
+                              "order": order, "workflow": self.server.state["workflows"][user]})
+
+    def _order(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        self._send_json(200, dict(self.server.state["orders"][user]))
+
+    def _workflow_state(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        self._send_json(200, {"state": self.server.state["workflows"][user]})
+
+    # -- POST --------------------------------------------------------------
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        if path == "/login":
+            self._login()
+        elif path == "/account/role":
+            self._change_role()
+        elif path == "/order/price":
+            self._change_price()
+        elif path == "/order/owner":
+            self._change_owner()
+        elif path == "/echo/price":
+            self._echo_price()
+        elif path == "/workflow/request":
+            self._workflow_request()
+        elif path == "/workflow/approve":
+            self._workflow_approve()
+        elif path == "/workflow/final":
+            self._workflow_final()
+        else:
+            self._send_json(404, {"error": "not found"})
+
+    def _login(self) -> None:
+        form = _form(self)
+        username = form.get("username", "")
+        password = form.get("password", "")
+        account = ACCOUNTS.get(username)
+        if account is None or account["password"] != password:
+            self._send_json(401, {"error": "invalid credentials"})
+            return
+        sid = secrets.token_hex(16)
+        self.server.state["sessions"][sid] = username
+        self._send_json(200, {"login": "ok", "username": username}, cookie=self._cookie(sid))
+
+    def _change_role(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        role = _form(self).get("role", "")
+        if role not in ("user", "admin"):
+            self._send_json(400, {"error": "unknown role"})
+            return
+        if self.server.mode == "secure":
+            self._send_json(403, {"error": "role changes require an administrator"})
+            return
+        self.server.state["roles"][user] = role
+        self._send_json(200, {"updated": True, "role": role})
+
+    def _change_price(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        raw = _form(self).get("price", "")
+        try:
+            price = int(raw)
+        except ValueError:
+            self._send_json(400, {"error": "price must be an integer"})
+            return
+        if price < 0:
+            self._send_json(400, {"error": "price must be non-negative"})
+            return
+        if self.server.mode == "secure":
+            self._send_json(403, {"error": "price changes require an administrator"})
+            return
+        self.server.state["orders"][user]["price"] = price
+        self._send_json(200, {"updated": True, "price": price})
+
+    def _change_owner(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        owner = _form(self).get("owner_id", "")
+        if owner not in ACCOUNTS:
+            self._send_json(400, {"error": "unknown owner"})
+            return
+        if self.server.mode == "secure":
+            self._send_json(403, {"error": "ownership changes require an administrator"})
+            return
+        self.server.state["orders"][user]["owner"] = owner
+        self._send_json(200, {"updated": True, "owner": owner})
+
+    def _echo_price(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        # Reflection only: the server-side order is deliberately unchanged.
+        self._send_json(200, {"echo": {"price": _form(self).get("price", "")}})
+
+    def _workflow_request(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        self.server.state["workflows"][user] = "pending"
+        self._send_json(200, {"state": "pending"})
+
+    def _workflow_approve(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        if self._role(user) != "admin":
+            self._send_json(403, {"error": "approval requires an administrator"})
+            return
+        target = _form(self).get("target", "") or user
+        if target not in ACCOUNTS:
+            self._send_json(400, {"error": "unknown workflow owner"})
+            return
+        self.server.state["workflows"][target] = "approved"
+        self._send_json(200, {"state": "approved", "target": target})
+
+    def _workflow_final(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        state = self.server.state["workflows"][user]
+        if self.server.mode == "secure" and state != "approved":
+            self._send_json(409, {"error": "approval required", "state": state})
+            return
+        self.server.state["workflows"][user] = "completed"
+        self._send_json(200, {"state": "completed"})
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_OPTIONS(self):
+        self._send_json(200, {"allow": "GET, POST, OPTIONS"})
+
+
+class AccessControlApp(ThreadingHTTPServer):
+    """In-memory lab app; each instance starts from the same deterministic state."""
+
+    daemon_threads = True
+
+    def __init__(self, mode: str = "vulnerable", host: str = "127.0.0.1", port: int = 0):
+        if mode not in ("vulnerable", "secure"):
+            raise ValueError("mode must be 'vulnerable' or 'secure'")
+        self.mode = mode
+        self.state = {
+            "sessions": {},
+            "roles": {name: data["role"] for name, data in ACCOUNTS.items()},
+            "orders": {
+                name: {"id": f"order-{data['owns'][0]}", "owner": name, "price": 100}
+                for name, data in ACCOUNTS.items()
+            },
+            "workflows": {name: "pending" for name in ACCOUNTS},
+            "requests": [],
+        }
+        super().__init__((host, port), _Handler)
+
+
+class VulnerableAccessApp(AccessControlApp):
+    def __init__(self, host: str = "127.0.0.1", port: int = 0):
+        super().__init__("vulnerable", host, port)
+
+
+class SecureAccessApp(AccessControlApp):
+    def __init__(self, host: str = "127.0.0.1", port: int = 0):
+        super().__init__("secure", host, port)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the local access-control corpus")
+    parser.add_argument("mode", choices=["vulnerable", "secure"])
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8090)
+    args = parser.parse_args(argv)
+    cls = VulnerableAccessApp if args.mode == "vulnerable" else SecureAccessApp
+    app = cls(args.host, args.port)
+    print(f"{args.mode} access-control fixture on http://{args.host}:{app.server_address[1]}")
+    try:
+        app.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

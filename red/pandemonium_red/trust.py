@@ -41,10 +41,10 @@ ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header"})
 #:    "known_vulnerability" is a scanner template match (strength "scanner"); it can
 #:    support only that claim, never an exploit-class claim such as sqli or xss.
 #:  * Engine categories map to the evidence kinds already defined in ``engines.base``
-#:    (db_oracle | oob | dom | diff | header). Categories with no entry (prompt_injection,
-#:    prompt_leakage, rag_isolation, insecure_output, jwt, graphql, debug_endpoint,
-#:    workflow, parameter_tampering, privilege_escalation) have no oracle defined yet and
-#:    therefore cannot be verified by the adapter.
+#:    (db_oracle | oob | dom | diff | header). Authorization claims use a controlled
+#:    differential (``diff``); categories without an entry (prompt_injection,
+#:    prompt_leakage, rag_isolation, insecure_output, jwt, graphql, debug_endpoint)
+#:    cannot be verified by the adapter.
 CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "open_service": frozenset({"port_state_rescan"}),
     "known_vulnerability": frozenset({"scanner_template_match"}),
@@ -60,6 +60,9 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "idor": frozenset({"diff"}),
     "bola": frozenset({"diff"}),
     "broken_object_auth": frozenset({"diff"}),
+    "privilege_escalation": frozenset({"diff"}),
+    "parameter_tampering": frozenset({"diff"}),
+    "workflow": frozenset({"diff"}),
 }
 
 #: claims backed only by a scanner's own output.
