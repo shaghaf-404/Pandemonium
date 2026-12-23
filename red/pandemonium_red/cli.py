@@ -24,11 +24,23 @@ from pathlib import Path
 
 from . import __version__, banner
 from .allowlist import Allowlist
+from .backend import BackendError, parse_backend_url
 from .config import load_allowlist
+from .engines import (
+    ApplicationContext,
+    HttpClient,
+    RequestBudget,
+    SessionManager,
+    SessionProbe,
+    StoredXSSSink,
+    TestStatus,
+    default_engines,
+    to_finding,
+)
 from .exceptions import TargetNotAllowedError
 from .executor import Executor, HexStrikeExecutor, ToolResult
-from .gateway import DEFAULT_GRC_URL, Gateway
-from .orchestrator import Campaign
+from .gateway import DEFAULT_GRC_URL, Gateway, GatewayError
+from .orchestrator import Campaign, RoundResult
 from .paths import assets_root
 from .planner import LLMPlanner, build_planner
 
@@ -42,16 +54,40 @@ DEFAULT_OLLAMA = "http://127.0.0.1:11434"
 HEXSTRIKE_ENV = "PANDEMO_HEXSTRIKE_URL"
 OLLAMA_ENV = "PANDEMO_OLLAMA_URL"
 GRC_ENV = "PANDEMO_GRC_URL"
+_SERVICE_NAMES = {HEXSTRIKE_ENV: "HexStrike", OLLAMA_ENV: "Ollama", GRC_ENV: "GRC"}
+
+
+def _backend_url(value: str, service: str, source: str) -> str:
+    """Validate a backend-service URL (env var or flag); exit with a safe message if bad.
+
+    The message never echoes credentials: see ``backend.sanitize_url_for_display``.
+    """
+    try:
+        parse_backend_url(value, service)
+        return value
+    except BackendError as exc:
+        raise SystemExit(f"{source}: {exc}") from None
 
 
 def _endpoint(env_name: str, default: str) -> str:
-    """Return the http(s) URL in ``env_name``, or ``default`` when unset/blank."""
+    """Return the validated http(s) URL in ``env_name``, or ``default`` when unset/blank.
+
+    Precedence for each backend (HexStrike, GRC, Ollama) is: built-in default, then the
+    ``PANDEMO_*_URL`` environment variable, then the explicit ``--hexstrike``/``--grc``/
+    ``--ollama`` flag. Every value is validated by the same backend-service policy.
+    """
     value = os.environ.get(env_name, "").strip()
     if not value:
         return default
-    if not (value.startswith("http://") or value.startswith("https://")):
-        raise SystemExit(f"{env_name} must be an http:// or https:// URL, got {value!r}")
-    return value
+    return _backend_url(value, _SERVICE_NAMES.get(env_name, "backend"), env_name)
+
+
+def _url_flag(service: str, flag: str):
+    """argparse ``type=`` for a backend URL flag."""
+    def _check(value: str) -> str:
+        return _backend_url(value.strip(), service, flag)
+    return _check
+
 
 # Built-in lab allowlist, used when no allowlist file is present (e.g. after a
 # plain `pip install`), so `pandemo` works with zero extra files.
@@ -175,12 +211,15 @@ def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) ->
     """Build the pieces, run one round, print a readable summary."""
     executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
     hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
-    planner, brain = _planner_for(settings, demo)
+    # The offline demo keeps its mock targets: no real HTTP engine traffic there.
+    engines = None if demo else default_engines()
+    planner, brain = _planner_for(settings, demo, engines)
 
     _print_header(brain, hands, settings,
                   "chained kill-chain (M03)" if chain else "independent attempts")
 
-    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner)
+    campaign = Campaign(_build_gateway(settings, allowlist), executor, planner=planner,
+                        engines=engines)
     result = campaign.run_campaign() if chain else campaign.run_round()
     print("  " + _ok(result.summary))
     _emit_reports(result, settings)
@@ -208,14 +247,83 @@ def _run_chess(settings: dict, allowlist, *, demo: bool, rounds: int = 3) -> int
     return 0
 
 
-def _planner_for(settings: dict, demo: bool):
+def _planner_for(settings: dict, demo: bool, engines=None):
     """Pick the planner (and a status label) from settings."""
     if settings["brain"] == "llm" and not demo:
         if LLMPlanner(model=settings["model"], base_url=settings["ollama"]).available():
-            return build_planner("llm", model=settings["model"], ollama_url=settings["ollama"]), \
+            return build_planner("llm", model=settings["model"], ollama_url=settings["ollama"],
+                                 engines=engines), \
                 f"LLM {settings['model']} (connected)"
-        return build_planner("rule"), f"LLM {settings['model']} unreachable -> rule playbook"
-    return build_planner("rule"), "rule playbook"
+        return build_planner("rule", engines=engines), \
+            f"LLM {settings['model']} unreachable -> rule playbook"
+    return build_planner("rule", engines=engines), "rule playbook"
+
+
+def _run_webcheck(settings: dict, allowlist, args) -> int:
+    """Run only the Web & Session engine against one allowlisted target."""
+    target = args.target.strip()
+    if not target.lower().startswith(("http://", "https://")):
+        print(_bad("  target must be an absolute http:// or https:// URL"))
+        return 2
+    try:
+        allowlist.enforce(target)
+    except TargetNotAllowedError as exc:
+        print(f"  {_bad('[-] refused')}  {exc}")
+        return 1
+
+    sinks = []
+    if args.stored_write and args.stored_read:
+        sinks.append(StoredXSSSink(args.stored_write, args.stored_read,
+                                   field=args.stored_field))
+    probes = []
+    if args.login_url and args.protected_url:
+        probes.append(SessionProbe(
+            login_url=args.login_url, protected_url=args.protected_url,
+            logout_url=args.logout_url, username=args.session_user,
+            password=args.session_pass, session_cookie=args.session_cookie,
+        ))
+
+    registry = default_engines(sinks, probes)
+    engine = registry.by_name("web-session")
+    budget = RequestBudget()
+    gateway = _build_gateway(settings, allowlist)
+    http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
+                      follow_redirects=False,
+                      default_headers=gateway.headers("webcheck"))
+    ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    if not ctx.headers and not ctx.endpoints:
+        print(_bad("  application did not answer discovery; engine not run"))
+        return 1
+
+    _print_header("web-session engine", f"HttpClient @ {target}", settings,
+                  f"{len(ctx.endpoints)} endpoint(s) discovered")
+    results = engine.run(ctx, SessionManager(), http, budget)
+
+    findings = []
+    verified = published = rejected = 0
+    for test_result in results:
+        finding = to_finding(test_result, exercise_run_id=settings["run_id"],
+                             asset_id=args.asset_id)
+        findings.append(finding)
+        line = (f"  {test_result.category.value:18} {finding.verification_state:12} "
+                f"{finding.confirmation:13} {test_result.title}")
+        print((_ok if finding.is_verified else _dim)(line))
+        if test_result.status == TestStatus.REJECTED:
+            rejected += 1
+        if finding.is_verified:
+            verified += 1
+            try:
+                gateway.publish_finding(finding)
+                published += 1
+            except GatewayError as exc:
+                print(_bad(f"  publish refused: {exc}"))
+
+    round_result = RoundResult(targets=1, attempts=1, verified=verified,
+                               rejected=rejected, published=published, findings=findings)
+    print("  " + _ok(f"web-session: {verified} verified, {rejected} rejected, "
+                     f"{published} published (requests used: {budget.used})"))
+    _emit_reports(round_result, settings)
+    return 0
 
 
 def _status(settings: dict, allowlist) -> None:
@@ -360,14 +468,35 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run one real round")
     p_run.add_argument("--brain", choices=["rule", "llm"], default="rule")
     p_run.add_argument("--model", default="llama3")
-    p_run.add_argument("--ollama", default=_endpoint(OLLAMA_ENV, DEFAULT_OLLAMA))
-    p_run.add_argument("--hexstrike", default=_endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE))
+    p_run.add_argument("--ollama", default=_endpoint(OLLAMA_ENV, DEFAULT_OLLAMA),
+                       type=_url_flag("Ollama", "--ollama"))
+    p_run.add_argument("--hexstrike", default=_endpoint(HEXSTRIKE_ENV, DEFAULT_HEXSTRIKE),
+                       type=_url_flag("HexStrike", "--hexstrike"))
     p_run.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
-    p_run.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL))
+    p_run.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                       type=_url_flag("GRC", "--grc"))
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
     p_run.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
+
+    p_web = sub.add_parser("webcheck", help="run the Web & Session engine against one target")
+    p_web.add_argument("target", help="absolute http(s) URL inside the allowlist")
+    p_web.add_argument("--asset-id", default="WEB-LOCAL", help="GRC asset id for findings")
+    p_web.add_argument("--run-id", default="run-0001")
+    p_web.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
+    p_web.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                       type=_url_flag("GRC", "--grc"))
+    p_web.add_argument("--out", default="out")
+    p_web.add_argument("--login-url", default="")
+    p_web.add_argument("--protected-url", default="")
+    p_web.add_argument("--logout-url", default="")
+    p_web.add_argument("--session-user", default="")
+    p_web.add_argument("--session-pass", default="")
+    p_web.add_argument("--session-cookie", default="session")
+    p_web.add_argument("--stored-write", default="")
+    p_web.add_argument("--stored-read", default="")
+    p_web.add_argument("--stored-field", default="comment")
 
     args = parser.parse_args(argv)
 
@@ -404,6 +533,10 @@ def main(argv: list[str] | None = None) -> int:
             "run_id": args.run_id, "out": args.out, "evade": args.evade,
         }
         return _run_round(settings, allowlist, demo=args.demo)
+    if args.command == "webcheck":
+        settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
+                    "grc": args.grc, "out": args.out}
+        return _run_webcheck(settings, allowlist, args)
     return 2
 
 

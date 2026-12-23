@@ -15,12 +15,11 @@ Uses the Python standard library only (no extra dependencies).
 from __future__ import annotations
 
 import json
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .allowlist import Allowlist
+from .backend import BackendClient, BackendError, backend_failure
 from .exceptions import PandemoniumRedError
 from .findings import Finding
 from .paths import assets_root
@@ -81,6 +80,9 @@ class Gateway:
     fixture: Path = FIXTURE_PATH
     allowlist: Allowlist | None = None
     out_dir: Path = Path("out")  # where standalone findings are written
+    # Built lazily on first GRC call, so standalone mode never needs (or validates) a URL.
+    _client: BackendClient | None = field(default=None, init=False, repr=False, compare=False)
+    _client_url: str = field(default="", init=False, repr=False, compare=False)
 
     # --- API-02: correlation tags -------------------------------------
     def headers(self, attack_stage: str) -> dict:
@@ -107,6 +109,9 @@ class Gateway:
             data = self._get("/api/v1/assets/profile")
         if isinstance(data, dict):
             data = data.get("assets", [data])
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise GatewayError("GRC returned a malformed asset profile response "
+                               "(expected an object or a list of objects)")
         return [AssetProfile.from_dict(item) for item in data]
 
     def prioritized_targets(self, in_scope_only: bool = True) -> list[AssetProfile]:
@@ -130,7 +135,11 @@ class Gateway:
         status string is not taken on faith. Nothing is mutated: an empty
         ``exercise_run_id`` is filled from this gateway's own run id in the outgoing
         payload only; a different or malformed one is refused. ``provenance`` is stamped
-        ``verified`` only after those checks pass.
+        ``verified`` only after those checks pass. The checks include the finding's
+        verification state (an inconclusive finding is refused whatever its status says)
+        and its record's strength; the payload carries ``verification_state`` and
+        ``confirmation`` (``scanner`` | ``exposure`` | ``configuration`` | ``exploit``) so a scanner match is
+        never presented as an exploited weakness.
         """
         # M04-03 anti-hallucination gate: never publish what isn't verified.
         try:
@@ -148,32 +157,31 @@ class Gateway:
             return {"mode": "standalone", "written": str(path)}
         return self._post("/api/v1/findings", payload)
 
-    # --- low-level HTTP (stdlib only) ---------------------------------
+    # --- low-level HTTP: the shared backend-service client -------------
+    def _grc(self) -> BackendClient:
+        if self._client is None or self._client_url != self.base_url:
+            try:
+                self._client = BackendClient("GRC", self.base_url, connect_timeout=5.0,
+                                             total_timeout=10.0, read_timeout=10.0)
+                self._client_url = self.base_url
+            except BackendError as exc:
+                raise backend_failure(GatewayError, exc) from exc
+        return self._client
+
     def _get(self, path: str) -> object:
-        return self._send(urllib.request.Request(self.base_url + path, method="GET"))
+        return self._call("GET", path, None)
 
     def _post(self, path: str, body: dict) -> object:
-        req = urllib.request.Request(
-            self.base_url + path,
-            data=json.dumps(body).encode("utf-8"),
-            method="POST",
-            headers={"Content-Type": "application/json"},
-        )
-        return self._send(req)
+        return self._call("POST", path, body)
 
-    def _send(self, req: urllib.request.Request) -> object:
+    def _call(self, method: str, path: str, body: dict | None) -> object:
+        """One GRC call; every failure is a ``GatewayError`` (never a partial success)."""
+        client = self._grc()
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                raw = resp.read().decode("utf-8")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")
-            raise GatewayError(f"GRC {exc.code} on {req.full_url}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise GatewayError(
-                f"cannot reach GRC at {self.base_url} ({exc.reason}); "
-                "start GRC or use mode='standalone'"
-            ) from exc
-        return json.loads(raw) if raw else {}
+            return client.request_json(method, path, body)
+        except BackendError as exc:
+            raise backend_failure(GatewayError, exc,
+                                  hint="start GRC or use mode='standalone'") from exc
 
 
 def _demo() -> None:

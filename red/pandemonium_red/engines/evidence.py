@@ -13,8 +13,10 @@ Rules (kept consistent with ``Gateway.publish_finding``):
   this result's target, marked independently validated. A scanner severity, a raw
   HTTP ``request``/``response``, or any evidence without that contract never verifies;
   such a result is downgraded to ``unverified`` with ``status_note`` saying why.
-  ``INCONCLUSIVE`` stays distinguishable (``status_note`` starts "inconclusive") and
-  ``REJECTED`` is never promoted by evidence.
+  ``INCONCLUSIVE`` becomes an explicit unverified state (``Finding.inconclusive`` /
+  ``verification_state == "inconclusive"``; ``status_note`` starts "inconclusive" and keeps
+  the engine's own reason) and ``REJECTED`` is never promoted by evidence. Whatever the
+  engine did observe is kept as ``unverified_evidence`` lines, never as proof.
 * ``verified_poc`` and ``chain`` are filled only for verified findings, so an
   unverified finding never carries proof-shaped content. The gateway refuses
   to publish anything that is not ``verified`` and stamps ``provenance`` itself.
@@ -63,6 +65,8 @@ CATEGORY_META: dict[str, dict] = {
     "jwt": {"title": "JWT weakness", "cwe_id": None, "stride_category": None, "mitre_technique_id": None},
     "debug_endpoint": {"title": "Exposed debug endpoint", "cwe_id": "CWE-489", "stride_category": "Information Disclosure", "mitre_technique_id": None},
     "graphql": {"title": "GraphQL exposure", "cwe_id": None, "stride_category": None, "mitre_technique_id": None},
+    "security_headers": {"title": "Security header misconfiguration", "cwe_id": "CWE-693", "stride_category": None, "mitre_technique_id": None},
+    "cookie_configuration": {"title": "Cookie configuration weakness", "cwe_id": "CWE-614", "stride_category": None, "mitre_technique_id": None},
 }
 
 _FIELDS = ("title", "cwe_id", "stride_category", "mitre_technique_id")
@@ -72,6 +76,11 @@ _MITRE_RE = re.compile(r"^T\d{4}(\.\d{3})?$")  # same pattern as finding.schema.
 _CVSS3_RE = re.compile(r"^CVSS:3\.[01]/AV:[NALP]/AC:[LH]/PR:[NLH]/UI:[NR]/S:[UC]/C:[NLH]/I:[NLH]/A:[NLH]$")
 
 _MAX_DETAIL = 2000  # cap per evidence item so a PoC stays readable
+_MAX_REASON = 300       # cap on an engine-supplied reason kept in status_note
+_MAX_KEPT = 20          # most evidence lines kept on a finding that did not verify
+_MAX_KEPT_LINE = 300
+# Where an engine may leave why it could not finish (TestResult has no reason field).
+_REASON_KEYS = ("inconclusive_reason", "reason", "error")
 
 
 def _category_key(category: Any) -> str:
@@ -124,6 +133,31 @@ def _normalize_evidence(items: Any) -> list[Evidence]:
     return out
 
 
+def _one_line(value: Any, limit: int) -> str:
+    text = " ".join(str(value).split())
+    return text[:limit] + ("..." if len(text) > limit else "")
+
+
+def engine_reason(result: TestResult) -> str:
+    """The reason an engine gave for not finishing a test, as one short line ('' if none)."""
+    obs = result.observations if isinstance(result.observations, dict) else {}
+    for key in _REASON_KEYS:
+        value = obs.get(key)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool) and str(value).strip():
+            return _one_line(value, _MAX_REASON)
+    return ""
+
+
+def kept_evidence(result: TestResult) -> list[str]:
+    """What the engine observed, as short informational lines for a finding that did not verify."""
+    lines: list[str] = []
+    for ev in _normalize_evidence(result.evidence)[:_MAX_KEPT]:
+        kind = _one_line(ev.kind, 40) or "evidence"
+        source = f" (source: {_one_line(ev.source, 60)})" if ev.source else ""
+        lines.append(f"[{kind}] {_one_line(ev.summary, _MAX_KEPT_LINE)}{source}")
+    return lines
+
+
 def _render_poc(evidence: list[Evidence]) -> str:
     lines: list[str] = []
     for ev in evidence:
@@ -174,7 +208,8 @@ def evaluate_result(result: TestResult, asset_id: str | None = None) -> Decision
     if status == TestStatus.REJECTED:
         return Decision("rejected", "engine rejected the hypothesis")
     if status == TestStatus.INCONCLUSIVE:
-        return Decision("inconclusive", "engine could not complete the test")
+        why = engine_reason(result)
+        return Decision("inconclusive", "engine could not complete the test" + (f": {why}" if why else ""))
     if status != TestStatus.VERIFIED:
         return Decision("unverified", "not yet verified")
 
@@ -244,6 +279,8 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
     if not verified:
         if decision.state in ("inconclusive", "unverified") and decision.reason:
             finding.status_note = f"{decision.state}: {decision.reason}"
+        finding.inconclusive = decision.state == "inconclusive"
+        finding.unverified_evidence = kept_evidence(result)
         return finding
 
     first = decision.supporting[0]

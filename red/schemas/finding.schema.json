@@ -18,6 +18,9 @@
     "exploit_status": { "type": "string", "enum": ["unverified", "verified", "failed", "rejected"] },
     "verified_poc": { "type": "string" },
     "status_note": { "type": "string", "description": "Why the finding is not verified (informational), e.g. 'inconclusive: ...'." },
+    "verification_state": { "type": "string", "enum": ["verified", "unverified", "inconclusive", "rejected", "failed"], "description": "Explicit verification state. 'inconclusive' means the test could not be completed; it is carried with exploit_status 'unverified'." },
+    "confirmation": { "type": "string", "enum": ["none", "scanner", "exposure", "configuration", "exploit"], "description": "How strongly a verified finding is confirmed. scanner: a scanner template matched, nothing was exploited. exposure: a re-scan showed the service reachable, nothing was exploited. configuration: response headers show a weak configuration (cors, clickjacking), the attack was not demonstrated. exploit: a claim-specific oracle reproduced the weakness. none: not verified." },
+    "unverified_evidence": { "type": "array", "items": { "type": "string" }, "description": "What the engine observed for a finding that did not verify. Informational; never proof." },
     "verification": {
       "type": ["object", "null"],
       "description": "What backs a verified status. Red re-checks it before publishing; GRC may ignore it.",

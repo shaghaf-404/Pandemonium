@@ -1,7 +1,14 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Proposal only — no code yet. Non-destructive, offline-testable, synthetic targets only.*
+*Design background. The shared foundation and the first engine (Web & Session) are
+implemented; the remaining three engines are still proposed only.*
+
+> **Implemented now:** `pandemonium_red/engines/web_session.py` is registered in the
+> shared `EngineRegistry`, selected by the planner, and publishes evidence-backed
+> findings through the existing trust boundary. Supported checks, the evidence
+> contract, deferred capabilities and the local corpus walkthrough are documented in
+> [`docs/web-session-engine.md`](docs/web-session-engine.md).
 
 ---
 
@@ -214,7 +221,7 @@ $ pandemo demo
   mode   standalone (run run-0001)
   style  chained kill-chain (M03)
 
-  round: 4 target(s), 8 attempt(s) -> 4 verified, 0 rejected, 4 published to GRC
+  round: 4 target(s), 8 attempt(s) -> 3 verified (0 exploit-confirmed, 3 detected only), 1 rejected, 3 published to GRC
   report  out/report-run-0001.md
   sarif   out/findings-run-0001.sarif
 ```
@@ -227,8 +234,9 @@ $ pandemo chess --demo
   hands  mock (demo data, nothing sent)
   style  chess campaign — up to 3 rounds
 
-  round 1  4 verified, 4 published
-  campaign: 1 round(s), 4 asset(s) compromised, 4 finding(s) published to GRC
+  round 1  3 verified, 3 published
+  round 2  0 verified, 0 published
+  campaign: 2 round(s), 0 asset(s) compromised, 3 detected only, 3 finding(s) published to GRC
   report  out/report-run-0001.md
   sarif   out/findings-run-0001.sarif
   ledger  out/ledger-run-0001.jsonl  (16 events)
@@ -272,8 +280,9 @@ Each run writes three deliverables to `out/`.
 attack chain with evidence:
 
 ```markdown
-### 1. Exploitable web vulnerability on DC-01  ·  HIGH
-- Asset: DC-01 · Technique: T1190 · Status: verified
+### 1. Scanner-detected web vulnerability on APP-01 (not exploited)  ·  HIGH
+- Asset: APP-01 · Technique: T1190 · Status: verified
+- Confirmation: scanner-detected (a scanner template matched; not exploited)
 
 | Step | Technique | Action                 | Evidence                             |
 | 1    | T1046     | Service discovery      | 22/tcp open ssh                      |
@@ -286,7 +295,7 @@ attack chain with evidence:
 ```json
 {"exercise_run_id":"run-0001","round":1,"stage":"recon",   "target":"10.10.30.10","outcome":"open"}
 {"exercise_run_id":"run-0001","round":1,"stage":"web_scan","target":"10.10.30.10","outcome":"vuln"}
-{"exercise_run_id":"run-0001","round":1,"stage":"verify",  "target":"10.10.30.10","outcome":"confirmed"}
+{"exercise_run_id":"run-0001","round":1,"stage":"verify",  "target":"10.10.30.10","outcome":"scanner-confirmed"}
 {"exercise_run_id":"run-0001","round":1,"stage":"publish", "target":"DC-01",      "outcome":"published"}
 ```
 
@@ -300,6 +309,7 @@ The engagement is a closed loop, and each role is a separate, swappable layer:
 |---|---|---|
 | **Brain** | `planner.py` | decides the next attack and adapts on failure (rule playbook or a local LLM) |
 | **Hands** | `executor.py` | runs real tools (nmap, nuclei) via the HexStrike API — the *only* place the allowlist is enforced |
+| **Engines** | `engines/` | native web/session checks over the shared `HttpClient`, with deterministic oracles (planner-selected) |
 | **Judge** | `verify.py` | confirms a finding with real tool evidence — never a model's word (anti-hallucination) |
 | **Coach** | `orchestrator.py` | builds the multi-step kill-chain and runs the multi-round campaign |
 | **Scribe** | `report.py` / `ledger.py` | writes the report, the SARIF log, and the audit trail |
@@ -308,7 +318,7 @@ The engagement is a closed loop, and each role is a separate, swappable layer:
 pick target (by criticality)
    └─ recon (T1046) --service?--> web scan (T1190) --vuln?--> verify --> publish to GRC
                                                                  (every move logged, run-id correlated)
-round after round: skip what's compromised, stop when converged
+round after round: skip what's resolved (compromised or detected), stop when converged
 ```
 
 Two guarantees hold on every step: the **allowlist** refuses anything outside
@@ -323,6 +333,7 @@ the lab, and **only verified findings** reach GRC.
 | `pandemo campaign` | one real multi-step chain |
 | `pandemo chess [--rounds N] [--evade]` | multi-round closed loop + audit ledger |
 | `pandemo run [--brain rule\|llm] [--evade]` | one round with the chosen brain |
+| `pandemo webcheck <url> [...]` | run only the Web & Session engine against one allowlisted target |
 | `pandemo targets` | list in-scope targets, most critical first |
 | `pandemo check <target>` | test a target against the allowlist |
 | `pandemo allow` | show the active allowlist |
@@ -364,11 +375,116 @@ transport only accepts a request the gate approved.
   resolve and connect to the destination itself, outside the policy.
 
 Known limits: a hostname allowed *by name* with `resolve: false` is trusted by the
-operator, so its (single, pinned) address is not range-checked; the same-origin
-pinning guarantee covers `HttpClient` only — the control-plane calls to HexStrike,
-GRC and Ollama (`executor.py`, `gateway.py`, `planner.py`) use `urllib` against
-operator-configured URLs and are out of scope here; the OS-level network (firewall,
-routing) is the final backstop, not this code.
+operator, so its (single, pinned) address is not range-checked; the guarantee
+covers `HttpClient` only (the HexStrike / GRC / Ollama calls have their own policy,
+below); the OS-level network (firewall, routing) is the final backstop, not this code.
+
+## Backend service communication
+
+HexStrike (execution), GRC (governance) and Ollama (LLM) are **operator-configured
+backend services, not attack targets**, so they do **not** use the attack-target
+policy above. They share one client, `pandemonium_red/backend.py`
+(`BackendClient`), with a policy of its own; `executor.py`, `gateway.py` and
+`planner.py` no longer use `urllib`.
+
+**Configuration** (per service, later wins): built-in default
+(`127.0.0.1:8888` / `:8765` / `:11434`) → `PANDEMO_HEXSTRIKE_URL` /
+`PANDEMO_GRC_URL` / `PANDEMO_OLLAMA_URL` → the `--hexstrike` / `--grc` /
+`--ollama` flags of `pandemo run`. There is no configuration file for these URLs.
+Every value, from every source, goes through the same validation and a bad one is
+refused with a message that never echoes credentials.
+
+**What is accepted.** `http` or `https`; a host name, IPv4 or `[IPv6]`; a port in
+1–65535; an optional path prefix. **Rejected:** other schemes (`file`, `ftp`, …),
+userinfo (`http://user:pw@host`), query/fragment, control/non-ASCII characters,
+backslashes, bad ports, legacy numeric hosts (`0x7f000001`, `127.1`, `2130706433`).
+
+**Network policy.** Loopback, private (RFC 1918 / ULA), CGNAT, Docker bridge and
+`host.docker.internal` addresses are **allowed**, as are public ones (an operator may
+run Ollama elsewhere); the lab allowlist does not apply. Refused whatever the name:
+unspecified (`0.0.0.0`, `::`), multicast, link-local (`169.254.0.0/16`, `fe80::/10`,
+which includes cloud metadata endpoints) and the reserved/broadcast IPv4 blocks —
+checked on literals at configuration time and on **every resolved address** (a name
+answering with any forbidden address is refused as a whole), including each redirect hop.
+
+**Transport.** A name is resolved once per hop, the answer is policy-checked, and the
+socket is opened to exactly those IP literals (no second lookup); `Host` stays the
+configured name; TLS sends SNI and verifies the certificate for the name (system
+store / `SSL_CERT_FILE`; there is no "skip verification" switch). **Proxies are never
+used:** `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` are not read.
+
+**Limits.** Connect timeout 5 s; total wall-clock limit enforced by a watchdog
+(HexStrike 180 s, GRC 10 s, Ollama 60 s; `available()` 5 s) so a slow-drip reply
+cannot stall a run; responses capped (HexStrike 16 MiB, GRC 8 MiB, Ollama 4 MiB) and
+refused rather than truncated.
+
+**Redirects** are followed up to 3 times, each hop re-validated and re-resolved.
+Refused: `https`→`http`, loops, invalid targets, and a **different host** (unless
+explicitly enabled). On any origin change `Authorization`/`Cookie`/token headers are
+dropped, and a request body is never forwarded to another origin (301/302/303 turn
+`POST` into body-less `GET`).
+
+**Failures are structured and fail closed.** Every failure is a `BackendError`
+(`service`, `kind`, `status`, sanitized `url`) surfaced to callers as `ExecutorError`
+or `GatewayError` with the same attributes: `unavailable`, `timeout`, `http_error`,
+`malformed_response`, `response_too_large`, `redirect_refused`, `invalid_url`,
+`destination_refused`. A backend problem can only mean *no result*: a HexStrike reply
+that is not a JSON object, has a non-boolean `success` / non-integer `return_code`, or
+carries neither is an error or `ok=False` (it used to count as ok unless it contained
+`error`); a GRC publish that fails or returns garbage is not counted as published;
+Ollama failures yield no proposal and the rule playbook takes over. Error text from a
+service is truncated and any configured secret value is replaced by `[REDACTED]`;
+headers are never logged or shown (`repr(client)` omits them).
+
+**Optional and standalone.** None of the three is required: `pandemo demo`, standalone
+mode and the rule planner never open a socket, and a URL is only validated when a
+service is actually used (the CLI validates what you configure up front).
+
+**Trust assumptions and limits (not claimed away).** The *operator* chooses these
+endpoints and is trusted to own their DNS. Pinning closes the gap between "checked"
+and "connected", and the destination policy stops a name from being steered to
+never-a-service ranges such as link-local, but it cannot stop an
+operator-controlled name from legitimately moving to another private or public
+address, and the first lookup is not cryptographically authenticated. Plain `http` to a
+remote host is cleartext. Name resolution itself (`getaddrinfo`) cannot be interrupted,
+so it is not covered by the total timeout. The network (firewall, Docker network) is
+the final backstop.
+
+## Verification semantics
+
+A finding's state is explicit, and what it was confirmed *by* is explicit too.
+
+**State** (`Finding.verification_state`; `exploit_status` keeps the GRC contract values):
+
+| `verification_state` | `exploit_status` | Meaning |
+|---|---|---|
+| `verified` | `verified` | A valid verification record backs it (see below). Only this reaches GRC. |
+| `unverified` | `unverified` | Tested or proposed, not proven. |
+| `inconclusive` | `unverified` | The engine could not complete the test. Keeps the engine's reason in `status_note` ("inconclusive: ...") and what it observed in `unverified_evidence`. Never verified, never published, never counted as verified in reports. |
+| `rejected` | `rejected` | The check ran and did not confirm the hypothesis. |
+
+**Confirmation** (`Finding.confirmation`, derived from the verification record, never stored):
+
+| `confirmation` | Set when | What it does **not** mean |
+|---|---|---|
+| `scanner` | a scanner template matched (nuclei, claim `known_vulnerability`, `strength: scanner`) | not exploited |
+| `exposure` | a re-scan independently showed the service reachable (`open_service`) | not exploited |
+| `configuration` | response headers show a weak configuration (`cors`, `clickjacking`: header-only oracle) | the attack (cross-origin read, framing) was not demonstrated |
+| `exploit` | a claim-specific oracle (DOM, OOB, DB, diff, header) reproduced the weakness | |
+| `none` | not verified, or the record does not hold up | |
+
+The Gateway re-derives this from the record in `trust.require_publishable`: a finding flagged
+inconclusive is refused even if its status says `verified`; an unknown strength, a scanner
+claim recorded as an oracle result (or the reverse), or a record that no longer matches its
+proof is refused. The payload carries `verification_state` and `confirmation`; SARIF carries them
+in `properties` with level `error` for `exploit`, `warning` for `scanner`/`exposure`/`configuration` and `note`
+otherwise; the Markdown report labels each finding and lists not-verified ones in a
+"Not verified" section. In a campaign an asset counts as **compromised** only on an `exploit`
+confirmation; scanner, exposure or configuration confirmations are reported as **detected only**.
+
+Limit: GRC does not read `confirmation`. It accepts any `verified` finding, so a scanner-only
+finding is scored by GRC like any other verified one. The distinction is carried in Red's
+payload, report and SARIF, and in the finding's title ("... (not exploited)").
 
 ## Docker
 

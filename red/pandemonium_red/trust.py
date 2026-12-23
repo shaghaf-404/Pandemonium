@@ -55,6 +55,8 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "session_lifecycle": frozenset({"diff"}),
     "cors": frozenset({"header"}),
     "clickjacking": frozenset({"header"}),
+    "security_headers": frozenset({"header"}),
+    "cookie_configuration": frozenset({"header"}),
     "idor": frozenset({"diff"}),
     "bola": frozenset({"diff"}),
     "broken_object_auth": frozenset({"diff"}),
@@ -144,6 +146,19 @@ def make_record(*, claim: str, oracle: str, source: str, asset: str, target: str
     )
 
 
+# Claims that show a service is reachable, not that a weakness was exploited.
+EXPOSURE_CLAIMS = frozenset({"open_service"})
+# Claims whose "header" oracle only inspects response headers / configuration (a permissive
+# CORS policy, missing frame protection, missing security headers, weak cookie attributes).
+# That shows a weak configuration, not that an attack was demonstrated, so it is never ``exploit``.
+CONFIGURATION_CLAIMS = frozenset({"cors", "clickjacking", "security_headers",
+                                 "cookie_configuration"})
+STRENGTHS = ("oracle", "scanner")
+CONFIRMATION_LEVELS = ("none", "scanner", "exposure", "configuration", "exploit")
+#: Verified, but detected only: no level in here means anything was exploited.
+DETECTED_LEVELS = ("scanner", "exposure", "configuration")
+
+
 def record_problems(finding: Finding) -> list[str]:
     """Every reason the finding's verification record does not hold up (empty = valid)."""
     rec = finding.verification
@@ -165,7 +180,9 @@ def record_problems(finding: Finding) -> list[str]:
         problems.append(f"evidence source {rec.source!r} is not trusted")
     if rec.independently_validated is not True:
         problems.append("evidence is not independently validated")
-    if (rec.claim in SCANNER_CLAIMS) != (rec.strength == "scanner"):
+    if rec.strength not in STRENGTHS:
+        problems.append(f"unknown verification strength {rec.strength!r}")
+    elif (rec.claim in SCANNER_CLAIMS) != (rec.strength == "scanner"):
         problems.append(f"strength {rec.strength!r} does not match claim {rec.claim!r}")
     if rec.asset != finding.target_asset:
         problems.append("verification record belongs to a different asset")
@@ -178,6 +195,26 @@ def record_problems(finding: Finding) -> list[str]:
             not same_target(rec.target, finding.target_asset):
         problems.append("evidence target does not match the finding's target")
     return problems
+
+
+def confirmation_level(finding: Finding) -> str:
+    """``none`` | ``scanner`` | ``exposure`` | ``configuration`` | ``exploit`` for a finding, from its record.
+
+    Anything that is not ``verified`` (or is flagged inconclusive), or whose record does
+    not hold up, is ``none``. Otherwise the level follows the record's claim: a scanner
+    claim is ``scanner``, an exposure claim is ``exposure``, a header/configuration claim is
+    ``configuration``, every other claim was reproduced by its own oracle and is ``exploit``. A scanner match is never ``exploit``.
+    """
+    if not isinstance(finding, Finding) or not finding.is_verified or record_problems(finding):
+        return "none"
+    claim = finding.verification.claim
+    if claim in SCANNER_CLAIMS:
+        return "scanner"
+    if claim in EXPOSURE_CLAIMS:
+        return "exposure"
+    if claim in CONFIGURATION_CLAIMS:
+        return "configuration"
+    return "exploit"
 
 
 def require_publishable(finding: Finding, run_id: str) -> str:
@@ -193,6 +230,11 @@ def require_publishable(finding: Finding, run_id: str) -> str:
         raise TrustError(
             f"refusing to publish finding {finding.finding_id}: exploit_status "
             f"is {finding.exploit_status!r}, not 'verified'"
+        )
+    if finding.inconclusive:
+        raise TrustError(
+            f"refusing to publish finding {finding.finding_id}: it is flagged inconclusive, "
+            "which a 'verified' status cannot override"
         )
     problems = record_problems(finding)
     if problems:

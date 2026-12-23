@@ -17,11 +17,11 @@ Two implementations:
 from __future__ import annotations
 
 import json
-import urllib.error
-import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from .backend import BackendClient, BackendError, BackendProtocolError
+from .engines import EngineRegistry, VulnCategory
 from .findings import ChainStep, Finding
 from .gateway import AssetProfile
 
@@ -41,11 +41,14 @@ class AttackAction:
     title: str
     stride_category: str = ""
     rationale: str = ""
+    #: When set, the orchestrator runs this registered engine instead of an executor
+    #: tool. ``tool`` stays empty for engine actions.
+    engine: str = ""
 
     @property
-    def signature(self) -> tuple[str, str]:
+    def signature(self) -> tuple[str, str, str]:
         """What makes two attempts 'the same' for adaptation purposes."""
-        return (self.tool, self.technique)
+        return (self.tool, self.engine, self.technique)
 
     def to_finding(self, exercise_run_id: str, attack_stage: str = "recon") -> Finding:
         """Turn this proposal into an (unverified) candidate finding."""
@@ -85,9 +88,35 @@ class RulePlanner(Planner):
     'chess' idea: a bolder move first, a reliable confirmation move second.
     """
 
+    def __init__(self, engines: EngineRegistry | None = None) -> None:
+        # The registry is optional so the deterministic playbook keeps working
+        # unchanged when no engine is wired in (tests, offline demo).
+        self.engines = engines
+
+    def _engine_actions(self, asset: AssetProfile) -> list[AttackAction]:
+        """Engine capabilities the planner may select from the shared registry."""
+        if self.engines is None:
+            return []
+        target = asset.ip_or_url
+        if not isinstance(target, str) or not target.lower().startswith(("http://", "https://")):
+            return []  # engines speak HTTP; a bare host is handled by executor tools
+        actions: list[AttackAction] = []
+        if self.engines.for_category(VulnCategory.XSS):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="web-session",
+                technique="T1190",
+                title=f"Web application and session security testing on {asset.asset_id}",
+                stride_category="Tampering",
+                rationale="native web/session checks with deterministic oracles",
+            ))
+        return actions
+
     def _playbook(self, asset: AssetProfile) -> list[AttackAction]:
         aid, target = asset.asset_id, asset.ip_or_url
-        return [
+        return self._engine_actions(asset) + [
             AttackAction(
                 asset_id=aid,
                 target=target,
@@ -118,6 +147,10 @@ class RulePlanner(Planner):
         return None
 
 
+#: a model reply is small; refuse anything larger instead of buffering it.
+_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
 class LLMPlanner(Planner):
     """Ask a local Ollama model for the next action as structured JSON.
 
@@ -136,7 +169,11 @@ class LLMPlanner(Planner):
         timeout: int = 60,
     ) -> None:
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        # Backend-service policy; validated eagerly. The model call is bounded in time and size.
+        self._client = BackendClient(
+            "Ollama", base_url, connect_timeout=5.0, read_timeout=timeout, total_timeout=timeout,
+            max_response_bytes=_MAX_RESPONSE_BYTES)
+        self.base_url = self._client.base_url
         self.tools = tools
         self.timeout = timeout
 
@@ -146,13 +183,14 @@ class LLMPlanner(Planner):
         The CLI uses this to decide whether to run the LLM brain live or fall
         back to the rule-based one, so a demo never hard-fails on a cold model.
         """
+        probe = BackendClient("Ollama", self.base_url, connect_timeout=5.0, total_timeout=5.0,
+                              max_response_bytes=_MAX_RESPONSE_BYTES)
         try:
-            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                tags = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, ValueError, KeyError):
+            tags = probe.request_json("GET", "/api/tags", allow_empty=False)
+            models = tags["models"]
+            names = [str(m.get("name", "")) for m in models]
+        except (BackendError, ValueError, KeyError, TypeError, AttributeError):
             return False
-        names = [str(m.get("name", "")) for m in tags.get("models", [])]
         want = self.model.split(":")[0]
         return any(n.split(":")[0] == want for n in names)
 
@@ -163,7 +201,7 @@ class LLMPlanner(Planner):
         try:
             raw = self._ask(prompt)
             return self._parse(raw, asset)
-        except (urllib.error.URLError, ValueError, KeyError, json.JSONDecodeError):
+        except (BackendError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
     def _build_prompt(self, asset: AssetProfile, history: list[AttackAction]) -> str:
@@ -198,18 +236,15 @@ class LLMPlanner(Planner):
         )
 
     def _ask(self, prompt: str) -> str:
-        body = json.dumps(
-            {"model": self.model, "prompt": prompt, "stream": False, "format": "json"}
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            f"{self.base_url}/api/generate",
-            data=body,
-            method="POST",
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        return payload["response"]
+        payload = self._client.request_json(
+            "POST", "/api/generate",
+            {"model": self.model, "prompt": prompt, "stream": False, "format": "json"},
+            allow_empty=False)
+        response = payload.get("response") if isinstance(payload, dict) else None
+        if not isinstance(response, str):
+            raise BackendProtocolError("Ollama", "Ollama returned a malformed response "
+                                                 "(no 'response' string)", url=self.base_url)
+        return response
 
 
 class FallbackPlanner(Planner):
@@ -238,14 +273,18 @@ def build_planner(
     *,
     model: str = "llama3",
     ollama_url: str = "http://127.0.0.1:11434",
+    engines: EngineRegistry | None = None,
 ) -> Planner:
     """Pick a planner by name.
 
     ``"rule"`` → deterministic playbook (offline default).
     ``"llm"``  → LLM brain backed by the rule playbook (:class:`FallbackPlanner`).
+
+    ``engines`` lets the rule playbook select registered engine capabilities; the
+    LLM planner is still clamped to ``KNOWN_TOOLS`` and never invents an engine.
     """
     if (kind or "rule").lower() == "llm":
         return FallbackPlanner(
-            LLMPlanner(model=model, base_url=ollama_url), RulePlanner()
+            LLMPlanner(model=model, base_url=ollama_url), RulePlanner(engines)
         )
-    return RulePlanner()
+    return RulePlanner(engines)
