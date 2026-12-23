@@ -1,0 +1,36 @@
+# GRC AI FinOps (E05)
+
+GRC records every LLM call it makes and reports usage and estimated cost. It never invents usage or billing figures:
+with no LLM configured, every number is zero.
+
+## What is recorded
+
+One row per call in the `ai_usage` table: time, month, operation (`compliance_ask`, `compliance_mapping`,
+`threat_modeling`, `policy_procedures`, `after_action_summary`), model, document reference, incident reference, input and output tokens, token source,
+latency, status (`ok`, `ok_fallback_model`, `timeout`, `error`, `blocked_budget`), cost and cost basis.
+
+| Field | Rule |
+|---|---|
+| Token source | `measured` when the provider returns a `usage` block; `estimated` (≈ characters ÷ 4) otherwise; `none` for refused calls |
+| Cost | Tokens × the per-1k price for that model in `grc/config/llm_pricing.json` (or the file named by `GRC_LLM_PRICING`). No price → `null`, shown as *unpriced*. |
+| Cost basis | `estimate from configured pricing (USD)` or `pricing_not_configured`. Every cost is an estimate from configured prices, never a bill; the token source column says whether the tokens themselves were measured or estimated |
+
+The shipped pricing file lists three local Ollama models at price 0, with a note that hardware and power are not
+modelled. Before using a hosted model, add the provider's current published prices; GRC does not look them up.
+
+## Reports
+
+`GET /api/v1/finops` (and the *AI FinOps* dashboard page) returns: total and successful calls; usage and estimated cost
+by operation, document, incident, month and model; p50 and p95 latency of successful calls; the monthly token budget,
+tokens used this month, percent used and a warning above 80 % and when exhausted; and the call history.
+
+## Budget
+
+`GRC_LLM_MONTHLY_TOKEN_BUDGET` sets a cap in tokens per calendar month (unset or 0 = no cap). Once the month's tokens
+reach it, further calls are refused before being sent (`status: blocked_budget`) and the feature falls back to its
+deterministic path. Tested by `test_token_budget_blocks_and_falls_back`.
+
+## Evidence in this build
+
+All FinOps tests run against a local fake model that returns a known `usage` block (measured case) or none
+(estimated case). No real provider was called, so there is no real usage to report.
