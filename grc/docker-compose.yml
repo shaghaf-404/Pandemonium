@@ -10,9 +10,9 @@ services:
       - "127.0.0.1:8765:8765"
     volumes:
       - grc-data:/data
-      # Optional reviewer bindings and a custom asset inventory:
-      # - ./var/reviewers.json:/config/reviewers.json:ro
-    # command: ["--reviewers", "/config/reviewers.json"]
+      # Optional role-based users (enforced RBAC). Token digests only, never raw tokens:
+      # - ./var/users.json:/config/users.json:ro
+    # command: ["--users", "/config/users.json"]
     environment:
       # Optional LLM for mapping, AAR summaries and procedure drafts (OpenAI-compatible API).
       # Example with Ollama on the host: GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1
@@ -20,6 +20,13 @@ services:
       GRC_LLM_MODEL: ${GRC_LLM_MODEL:-}
       GRC_LLM_API_KEY: ${GRC_LLM_API_KEY:-}
       GRC_LLM_ALLOW_REMOTE: ${GRC_LLM_ALLOW_REMOTE:-0}
+      GRC_LLM_FALLBACK_MODEL: ${GRC_LLM_FALLBACK_MODEL:-}
+      GRC_LLM_TIMEOUT_SEC: ${GRC_LLM_TIMEOUT_SEC:-30}
+      GRC_LLM_MONTHLY_TOKEN_BUDGET: ${GRC_LLM_MONTHLY_TOKEN_BUDGET:-}
+      # Document ingestion limits
+      GRC_MAX_PDF_PAGES: ${GRC_MAX_PDF_PAGES:-1000}
+      GRC_MAX_UPLOAD_MB: ${GRC_MAX_UPLOAD_MB:-40}
+      GRC_OCR: ${GRC_OCR:-auto}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

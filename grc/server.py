@@ -1625,6 +1625,8 @@ def restore_state(path, assets, corpus):
 
 
 def init_db(path):
+    # A fresh clone has no grc/var/ directory; create the parent so the first start works.
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS evidence (
