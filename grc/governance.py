@@ -1,5 +1,6 @@
 """Deterministic governance calculations for the capstone demo."""
 
+import recovery
 from datetime import datetime
 from math import isfinite
 
@@ -206,18 +207,9 @@ def nonnegative_number(value):
     return (type(value) is int and value >= 0) or (type(value) is float and isfinite(value) and value >= 0)
 
 
-def bia(profile, observed_data_loss_minutes):
-    if not nonnegative_number(observed_data_loss_minutes):
-        raise ValueError("observed_data_loss_minutes must be a finite nonnegative number")
-    recovery = profile["rto_minutes"] + profile["wrt_minutes"]
-    return {
-        "planned_recovery_minutes": recovery,
-        "mtd_minutes": profile["mtd_minutes"],
-        "downtime_within_mtd": recovery <= profile["mtd_minutes"],
-        "observed_data_loss_minutes": observed_data_loss_minutes,
-        "rpo_minutes": profile["rpo_minutes"],
-        "data_loss_within_rpo": observed_data_loss_minutes <= profile["rpo_minutes"],
-    }
+def bia(profile, observed_data_loss_minutes=None, proposed=None, observed_downtime_minutes=None):
+    """BIA report; proposed objectives are validated as a hard invariant (see recovery.py)."""
+    return recovery.evaluate(profile, proposed, observed_data_loss_minutes, observed_downtime_minutes)
 
 
 def incident_metrics(incident):

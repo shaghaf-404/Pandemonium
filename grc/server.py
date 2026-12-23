@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import re
+import sys
 import sqlite3
 import threading
 from contextlib import closing
@@ -18,6 +19,8 @@ from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry, Resource
 
 import llm
+import recovery
+from recovery import RecoveryValidationError, validate_objectives, validate_plan
 from compliance import assess_compliance, extract_document, objects, text_field
 from governance import after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
 from optimizer import select_treatments
@@ -77,7 +80,7 @@ def treatment_state(record):
 
 def publish(profile):
     """Asset profile as Red and Blue read it, with the numeric tier the SRS names."""
-    return {**profile, "criticality_level": CRITICALITY_LEVEL[profile["criticality_tier"]]}
+    return {"profile_version": 1, **profile, "criticality_level": CRITICALITY_LEVEL[profile["criticality_tier"]]}
 
 
 def validator(path, registry):
@@ -269,6 +272,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"llm": llm.describe(), "frameworks": list(self.corpus.frameworks),
                                    "risk_methods": ["product", "qualitative", "iso27005", "octave_allegro"]})
                 return
+            if request.path == "/api/v1/recovery-plans":
+                self.respond(200, self.recovery_plans(params.get("asset_id", [None])[0]))
+                return
             if request.path == "/api/v1/risk-methods":
                 self.respond(200, describe_methods())
                 return
@@ -384,13 +390,16 @@ class Handler(BaseHTTPRequestHandler):
             "/api/v1/ai-systems/assess": lambda data: assess_ai_systems(data, self.assets),
         }
         asset_calculations = {
-            "/api/v1/bia": lambda profile, data: bia(profile, data.get("observed_data_loss_minutes")),
+            "/api/v1/bia": lambda profile, data: bia(
+                profile, data.get("observed_data_loss_minutes"),
+                {key: data[key] for key in recovery.OBJECTIVES if key in data} or None,
+                data.get("observed_downtime_minutes")),
             "/api/v1/recovery": lambda profile, data: recovery_options(profile, data.get("options"), data.get("budget")),
             "/api/v1/continuity": continuity_review,
         }
         stored = {"/api/v1/findings", "/api/v1/incidents", "/api/v1/treatments", "/api/v1/compliance/map",
                   "/api/v1/compliance/reviews", "/api/v1/assets/profile", "/api/v1/breach-clocks",
-                  "/api/v1/org-controls", "/api/v1/ai-systems"}
+                  "/api/v1/org-controls", "/api/v1/ai-systems", "/api/v1/assets/import", "/api/v1/recovery-plans"}
         routes = stored | calculations.keys() | asset_calculations.keys()
         if path not in routes:
             self.respond(404, {"error": "Unknown endpoint"})
@@ -421,6 +430,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.update_asset(record)
             elif path == "/api/v1/breach-clocks":
                 self.update_clock(record)
+            elif path == "/api/v1/assets/import":
+                self.import_assets(record)
+            elif path == "/api/v1/recovery-plans":
+                self.store_recovery_plan(record)
             elif path == "/api/v1/org-controls":
                 self.store_org_controls(record)
             elif path == "/api/v1/ai-systems":
@@ -431,6 +444,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(*self.store_evidence(path.rsplit("/", 1)[-1], record))
         except ValidationError as exc:
             self.respond(422, {"error": exc.message})
+        except RecoveryValidationError as exc:
+            self.respond(422, exc.body())
         except PermissionError as exc:
             self.respond(403, {"error": str(exc)})
         except (ValueError, TypeError, OverflowError) as exc:
@@ -654,9 +669,7 @@ class Handler(BaseHTTPRequestHandler):
         ASSET.validate(record)
         if level is not None and level != CRITICALITY_LEVEL[record["criticality_tier"]]:
             raise ValueError("criticality_level does not match criticality_tier")
-        for key in ("rto_minutes", "wrt_minutes", "mtd_minutes", "rpo_minutes"):
-            if not nonnegative_number(record.get(key)):
-                raise ValueError(f"{key} must be a finite nonnegative number")
+        validate_objectives(record)
         reviewer = self.reviewer(bool(self.reviewers))
         with self.lock:
             current = self.assets.get(record["asset_id"])
@@ -668,7 +681,100 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("INSERT INTO asset_versions VALUES (?, ?, ?)",
                            (record["asset_id"], version, json.dumps(profile)))
             self.assets[record["asset_id"]] = profile
-        self.respond(201 if current is None else 200, publish(profile))
+        invalidated = self.revalidate_plans(profile)
+        body = publish(profile)
+        if invalidated:
+            body = {**body, "recovery_plans_invalidated": invalidated}
+        self.respond(201 if current is None else 200, body)
+
+    def import_assets(self, record):
+        """All-or-nothing import of asset profiles. Every profile must pass schema and BIA validation."""
+        items = objects(record.get("assets"), "assets", limit=500)
+        problems, seen = [], set()
+        for index, item in enumerate(items):
+            item = {k: v for k, v in item.items() if k not in ("profile_version", "updated_at", "updated_by", "criticality_level")}
+            subject = item.get("asset_id", f"assets[{index}]")
+            try:
+                ASSET.validate(item)
+                validate_objectives(item)
+                if item["asset_id"] in seen:
+                    raise ValueError(f"Duplicate asset_id {item['asset_id']} in import")
+                seen.add(item["asset_id"])
+            except ValidationError as exc:
+                problems.append({"subject": subject, "violations": [{"constraint": "schema", "message": exc.message}]})
+            except RecoveryValidationError as exc:
+                problems.append({"subject": subject, "violations": exc.violations})
+            except ValueError as exc:
+                problems.append({"subject": subject, "violations": [{"constraint": "duplicate", "message": str(exc)}]})
+        if problems:
+            self.respond(422, {"error": f"Import rejected: {len(problems)} invalid asset profile(s); nothing was saved",
+                               "invalid": problems})
+            return
+        stored = []
+        for item in items:
+            current = self.assets.get(item["asset_id"])
+            version = (current or {}).get("profile_version", 1 if current else 0) + 1
+            profile = {**{k: v for k, v in item.items() if k not in ("profile_version", "updated_at", "updated_by", "criticality_level")},
+                       "profile_version": version, "updated_at": now()}
+            with self.lock:
+                with closing(sqlite3.connect(self.database)) as db, db:
+                    db.execute("INSERT INTO asset_versions VALUES (?, ?, ?)", (profile["asset_id"], version, json.dumps(profile)))
+                self.assets[profile["asset_id"]] = profile
+            stored.append({"asset_id": profile["asset_id"], "profile_version": version,
+                           "recovery_plans_invalidated": self.revalidate_plans(profile)})
+        self.respond(200, {"imported": stored})
+
+    # Recovery plans (SRS M12-01/02) ------------------------------------------
+
+    def store_recovery_plan(self, record):
+        asset_id = record.get("asset_id")
+        if asset_id not in self.assets:
+            raise ValueError("Unknown asset_id")
+        plan_id = text_field(record.get("plan_id"), "plan_id")
+        strategy = record.get("strategy")
+        if strategy not in ("cold", "warm", "hot", "mirrored", "shared"):
+            raise ValueError("strategy must be cold, warm, hot, mirrored or shared")
+        if "cost" in record and not nonnegative_number(record["cost"]):
+            raise ValueError("cost must be a finite nonnegative number")
+        plan = validate_plan(self.assets[asset_id], record)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            row = db.execute("SELECT MAX(version) FROM recovery_plans WHERE plan_id = ?", (plan_id,)).fetchone()
+            previous = db.execute("SELECT payload FROM recovery_plans WHERE plan_id = ? ORDER BY version DESC LIMIT 1",
+                                  (plan_id,)).fetchone()
+            if previous and json.loads(previous[0])["asset_id"] != asset_id:
+                raise ValueError("plan_id already belongs to another asset")
+            version = (row[0] or 0) + 1
+            stored = {**plan, "plan_id": plan_id, "version": version, "status": "valid", "recorded_at": now(),
+                      "validated_against": {k: self.assets[asset_id][k] for k in ("mtd_minutes", "rpo_minutes", "wrt_minutes")}}
+            db.execute("INSERT INTO recovery_plans VALUES (?, ?, ?, ?)", (plan_id, version, asset_id, json.dumps(stored)))
+        self.respond(201, stored)
+
+    def recovery_plans(self, asset_id=None):
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute(
+                "SELECT payload FROM recovery_plans p WHERE version = (SELECT MAX(version) FROM recovery_plans q "
+                "WHERE q.plan_id = p.plan_id)" + (" AND asset_id = ?" if asset_id else "") + " ORDER BY plan_id",
+                (asset_id,) if asset_id else ()).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def revalidate_plans(self, profile):
+        """After an asset change, mark stored plans that no longer satisfy its MTD or RPO."""
+        invalidated = []
+        for plan in self.recovery_plans(profile["asset_id"]):
+            try:
+                validate_plan(profile, {k: plan[k] for k in plan if k in (
+                    "recovery_minutes", "wrt_minutes", "backup_interval_minutes", "data_loss_minutes")})
+                status, violations = "valid", []
+            except RecoveryValidationError as exc:
+                status, violations = "invalid_after_asset_change", exc.violations
+            if status != plan["status"]:
+                plan = {**plan, "status": status, "violations": violations, "revalidated_at": now()}
+                with closing(sqlite3.connect(self.database)) as db, db:
+                    db.execute("UPDATE recovery_plans SET payload = ? WHERE plan_id = ? AND version = ?",
+                               (json.dumps(plan), plan["plan_id"], plan["version"]))
+                if status != "valid":
+                    invalidated.append({"plan_id": plan["plan_id"], "violations": violations})
+        return invalidated
 
     # Breach notification clocks (SRS M12-03) ---------------------------------
 
@@ -926,9 +1032,7 @@ def load_assets(path):
     assets = {}
     for profile in json.loads(path.read_text()):
         ASSET.validate(profile)
-        for key in ("rto_minutes", "wrt_minutes", "mtd_minutes", "rpo_minutes"):
-            if not nonnegative_number(profile.get(key)):
-                raise ValueError(f"{key} must be a finite nonnegative number")
+        validate_objectives(profile)  # initial configuration must satisfy RTO + WRT <= MTD
         asset_id = profile["asset_id"]
         if asset_id in assets:
             raise ValueError(f"Duplicate asset_id {asset_id}")
@@ -952,7 +1056,10 @@ def main():
         for name, digest in reviewers.items()
     ) or len(set(reviewers.values())) != len(reviewers):
         parser.error("Reviewers must have unique SHA-256 token digests and nonempty IDs")
-    assets = load_assets(args.assets)
+    try:
+        assets = load_assets(args.assets)
+    except RecoveryValidationError as exc:
+        parser.exit(2, f"error: {args.assets}: {exc}\n")
     init_db(args.db)
     corpus = Corpus()
     restore_state(args.db, assets, corpus)
@@ -991,7 +1098,16 @@ def restore_state(path, assets, corpus):
         for asset_id, payload in db.execute(
             "SELECT asset_id, payload FROM asset_versions a WHERE version = (SELECT MAX(version) FROM asset_versions b WHERE b.asset_id = a.asset_id)"
         ):
-            assets[asset_id] = json.loads(payload)
+            profile = json.loads(payload)
+            try:
+                validate_objectives(profile)
+            except RecoveryValidationError as exc:
+                # A database written before the invariant existed may hold an invalid version: keep the
+                # last valid one in service and report the rejected version instead of loading it.
+                print(f"warning: ignored stored profile version {profile.get('profile_version')} of {asset_id}: {exc}",
+                      file=sys.stderr, flush=True)
+                continue
+            assets[asset_id] = profile
         for (payload,) in db.execute("SELECT payload FROM compliance_reports ORDER BY created_at"):
             corpus.index_document(json.loads(payload))
         for source, target, decision, relationship, rationale, reviewer in db.execute(
@@ -1043,6 +1159,8 @@ def init_db(path):
                 relationship TEXT, rationale TEXT, reviewer TEXT, recorded_at TEXT
             )
         """)
+        db.execute("CREATE TABLE IF NOT EXISTS recovery_plans (plan_id TEXT, version INTEGER, asset_id TEXT, payload TEXT, "
+                   "PRIMARY KEY (plan_id, version))")
         for table, key in (("breach_clocks", "clock_id"), ("org_controls", "control_id"), ("ai_systems", "system_id")):
             db.execute(f"CREATE TABLE IF NOT EXISTS {table} ({key} TEXT PRIMARY KEY, payload TEXT)")
         db.execute("""
