@@ -301,6 +301,9 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                       follow_redirects=False,
                       default_headers=gateway.headers("webcheck"))
     ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    if ctx.discovery_state != "ok":
+        print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
+        return 1
     if not ctx.headers and not ctx.endpoints:
         print(_bad("  application did not answer discovery; engine not run"))
         return 1
@@ -377,6 +380,9 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
                       follow_redirects=False,
                       default_headers=gateway.headers("accesscheck"))
     ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    if ctx.discovery_state != "ok":
+        print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
+        return 1
     if not ctx.headers and not ctx.endpoints:
         print(_bad("  application did not answer discovery; engine not run"))
         return 1

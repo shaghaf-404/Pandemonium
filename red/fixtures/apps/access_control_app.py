@@ -105,16 +105,28 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/":
             self._send_json(200, self._index())
+        elif path.startswith("/resource/error/"):
+            self._resource_error()
         elif path.startswith("/resource/"):
             self._resource(unquote(path.rsplit("/", 1)[-1]))
         elif path == "/admin":
             self._admin()
+        elif path == "/admin/error":
+            self._admin_error()
         elif path == "/profile":
             self._profile()
+        elif path == "/profile/error":
+            self._profile_error()
+        elif path == "/profile/error-after":
+            self._profile_error_after()
+        elif path == "/profile/password":
+            self._password_state()
         elif path == "/order":
             self._order()
         elif path == "/workflow/state":
             self._workflow_state()
+        elif path == "/workflow/precompleted":
+            self._workflow_precompleted()
         elif path == "/login":
             self._send_json(200, {"login": "POST username/password"})
         else:
@@ -142,6 +154,21 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json(200, {"id": object_id, "owner": owner,
                               "data": f"resource {object_id}"})
 
+    def _resource_error(self) -> None:
+        # A denial page that still contains a marker must never be ownership proof.
+        user = self._user()
+        object_id = unquote(self.path.rsplit("/", 1)[-1])
+        if user == "alice" and object_id == "1001":
+            self._send_json(200, {"id": object_id, "owner": "alice"})
+            return
+        if user == "bob" and object_id == "1002":
+            self._send_json(200, {"id": object_id, "owner": "bob"})
+            return
+        if user == "bob":
+            self._send_json(200, {"error": "forbidden", "owner": "alice"})
+            return
+        self._send_json(401, {"error": "authentication required"})
+
     def _admin(self) -> None:
         user = self._require_user()
         if not user:
@@ -151,6 +178,15 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"scope": "admin", "panel": "ADMIN-PANEL"})
 
+    def _admin_error(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        if self._role(user) == "admin":
+            self._send_json(200, {"scope": "admin"})
+            return
+        self._send_json(200, {"error": "admin role required", "scope": "admin"})
+
     def _profile(self) -> None:
         user = self._require_user()
         if not user:
@@ -158,6 +194,25 @@ class _Handler(BaseHTTPRequestHandler):
         order = self.server.state["orders"][user]
         self._send_json(200, {"username": user, "role": self._role(user),
                               "order": order, "workflow": self.server.state["workflows"][user]})
+
+    def _profile_error(self) -> None:
+        self._send_json(200, {"error": "forbidden", "price": 1})
+
+    def _profile_error_after(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        self.server.state["error_reads"] += 1
+        if self.server.state["error_reads"] == 1:
+            self._send_json(200, dict(self.server.state["orders"][user]))
+            return
+        self._send_json(200, {"error": "forbidden", "price": 1})
+
+    def _password_state(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        self._send_json(200, {"password": self.server.state["passwords"][user]})
 
     def _order(self) -> None:
         user = self._require_user()
@@ -171,14 +226,27 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"state": self.server.state["workflows"][user]})
 
+    def _workflow_precompleted(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        if user == "alice":
+            # Already completed before any final request: no attributable transition.
+            self.server.state["workflows"][user] = "completed"
+        self._send_json(200, {"state": self.server.state["workflows"][user]})
+
     # -- POST --------------------------------------------------------------
 
     def do_POST(self):
         path = urlsplit(self.path).path
         if path == "/login":
             self._login()
+        elif path == "/login/always401":
+            self._login_always401()
         elif path == "/account/role":
             self._change_role()
+        elif path == "/account/password":
+            self._change_password()
         elif path == "/order/price":
             self._change_price()
         elif path == "/order/owner":
@@ -206,6 +274,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.state["sessions"][sid] = username
         self._send_json(200, {"login": "ok", "username": username}, cookie=self._cookie(sid))
 
+    def _login_always401(self) -> None:
+        # A Set-Cookie on a failed login must not establish an identity.
+        self._send_json(401, {"error": "invalid credentials"},
+                        cookie=self._cookie("failed-login-cookie"))
+
     def _change_role(self) -> None:
         user = self._require_user()
         if not user:
@@ -219,6 +292,17 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self.server.state["roles"][user] = role
         self._send_json(200, {"updated": True, "role": role})
+
+    def _change_password(self) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        password = _form(self).get("password", "")
+        if not password:
+            self._send_json(400, {"error": "password required"})
+            return
+        self.server.state["passwords"][user] = password
+        self._send_json(200, {"updated": True})
 
     def _change_price(self) -> None:
         user = self._require_user()
@@ -316,6 +400,8 @@ class AccessControlApp(ThreadingHTTPServer):
                 for name, data in ACCOUNTS.items()
             },
             "workflows": {name: "pending" for name in ACCOUNTS},
+            "passwords": {name: "initial-lab-pass" for name in ACCOUNTS},
+            "error_reads": 0,
             "requests": [],
         }
         super().__init__((host, port), _Handler)

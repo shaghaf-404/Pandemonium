@@ -6,6 +6,8 @@ and ``Gateway.publish_finding``:
 1. **Verification is claim-specific.** Each vulnerability claim (``CLAIM_ORACLES``)
    lists the oracles that can support it. A scanner severity, an HTTP response, a
    non-empty evidence list or a generic "success" message supports none of them.
+   Authorization claims additionally require a typed differential
+   (``AUTHORIZATION_CLAIMS``): choosing the ``diff`` label is not enough.
 2. **Evidence has a contract.** A ``verified`` status needs a ``VerificationRecord``:
    claim, oracle, trusted source, asset, the target the observation was made against,
    what was observed, and whether it was independently validated.
@@ -22,10 +24,12 @@ can never be verified by the evidence adapter.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 from .exceptions import PandemoniumRedError
 from .findings import Finding, VerificationRecord
+from .redaction import is_sensitive_name
 from .target import InvalidTargetError, validate_target
 
 
@@ -34,17 +38,18 @@ class TrustError(PandemoniumRedError):
 
 
 #: Oracle kinds. ``request`` / ``response`` are raw traffic and are NEVER an oracle.
-ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header"})
+#: ``authz_diff`` is the typed authorization differential; ``diff`` is the generic
+#: differential oracle used by Web & Session.
+ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header", "authz_diff"})
 
 #: claim -> oracles that can independently support it.
 #:  * open_service / known_vulnerability are the two claims the built-in verifiers make.
 #:    "known_vulnerability" is a scanner template match (strength "scanner"); it can
 #:    support only that claim, never an exploit-class claim such as sqli or xss.
 #:  * Engine categories map to the evidence kinds already defined in ``engines.base``
-#:    (db_oracle | oob | dom | diff | header). Authorization claims use a controlled
-#:    differential (``diff``); categories without an entry (prompt_injection,
-#:    prompt_leakage, rag_isolation, insecure_output, jwt, graphql, debug_endpoint)
-#:    cannot be verified by the adapter.
+#:    (db_oracle | oob | dom | diff | header). Authorization claims use the stricter
+#:    ``AUTHORIZATION_CLAIMS`` contract below; a bare ``diff`` label is not enough.
+#:    Categories without an entry cannot be verified by the adapter.
 CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "open_service": frozenset({"port_state_rescan"}),
     "known_vulnerability": frozenset({"scanner_template_match"}),
@@ -57,13 +62,37 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "clickjacking": frozenset({"header"}),
     "security_headers": frozenset({"header"}),
     "cookie_configuration": frozenset({"header"}),
-    "idor": frozenset({"diff"}),
-    "bola": frozenset({"diff"}),
-    "broken_object_auth": frozenset({"diff"}),
-    "privilege_escalation": frozenset({"diff"}),
-    "parameter_tampering": frozenset({"diff"}),
-    "workflow": frozenset({"diff"}),
+    # Authorization claims use the typed contract; the oracle name makes a bare
+    # ``diff`` label visibly insufficient.
+    "idor": frozenset({"authz_diff"}),
+    "bola": frozenset({"authz_diff"}),
+    "broken_object_auth": frozenset({"authz_diff"}),
+    "privilege_escalation": frozenset({"authz_diff"}),
+    "parameter_tampering": frozenset({"authz_diff"}),
+    "workflow": frozenset({"authz_diff"}),
 }
+
+#: Claims whose proof must be a typed differential, not an engine-selected label.
+AUTHORIZATION_CLAIMS = frozenset({
+    "idor", "bola", "broken_object_auth",
+    "privilege_escalation", "parameter_tampering", "workflow",
+})
+AUTHORIZATION_ORACLE = "authz_diff"
+_AUTHORIZATION_CHECK = {
+    "idor": "horizontal_object",
+    "bola": "horizontal_object",
+    "broken_object_auth": "horizontal_object",
+    "privilege_escalation": "vertical",
+    "parameter_tampering": "parameter",
+    "workflow": "workflow_skip",
+}
+
+
+def claim_oracles(claim: str) -> frozenset[str] | None:
+    """Oracles accepted for a claim, including the strict authorization contract."""
+    if claim in AUTHORIZATION_CLAIMS:
+        return frozenset({AUTHORIZATION_ORACLE})
+    return CLAIM_ORACLES.get(claim)
 
 #: claims backed only by a scanner's own output.
 SCANNER_CLAIMS = frozenset({"known_vulnerability"})
@@ -130,22 +159,164 @@ def same_target(a: object, b: object) -> bool:
     return pa[0] == pb[0] and (pa[1] == pb[1] or pa[1] is None or pb[1] is None)
 
 
+# --- typed authorization evidence ------------------------------------------
+
+def _is_2xx(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 200 <= value < 300
+
+
+def _obs_problem(label: str, obs: object, *, principal: str | None = None,
+                 value: str | None = None) -> str:
+    if not isinstance(obs, dict):
+        return f"{label} observation is not an object"
+    if not _is_2xx(obs.get("status")):
+        return f"{label} observation is not a successful HTTP response"
+    if principal is not None and obs.get("principal") != principal:
+        return f"{label} observation belongs to the wrong principal"
+    if value is not None and obs.get("value") != value:
+        return f"{label} observation does not contain the required value"
+    return ""
+
+
+def authorization_differential_problems(claim: str, data: object, *, target: str = "") -> list[str]:
+    """Validate the typed differential required for authorization claims.
+
+    This is intentionally stricter than the generic evidence table: the engine
+    cannot make an authorization claim publishable by choosing ``diff`` alone.
+    """
+    if claim not in AUTHORIZATION_CLAIMS:
+        return []
+    if not isinstance(data, dict):
+        return ["authorization claim has no typed differential evidence"]
+    problems: list[str] = []
+    if data.get("version") != "authz-v1":
+        problems.append("authorization differential has an unsupported version")
+    expected_check = _AUTHORIZATION_CHECK.get(claim)
+    if data.get("check") != expected_check:
+        problems.append(f"authorization differential check does not match claim {claim!r}")
+    field = data.get("field")
+    if (not isinstance(field, str) or not field.strip()
+            or any(not part.strip() for part in field.split("."))):
+        problems.append("authorization differential has no unambiguous field")
+    request = data.get("request")
+    if not isinstance(request, dict) or request.get("method") not in {"GET", "POST"}:
+        problems.append("authorization differential has no valid request")
+    elif not isinstance(request.get("url"), str) or not request["url"].strip():
+        problems.append("authorization differential request has no URL")
+    elif target and not same_target(request["url"], target):
+        problems.append("authorization differential request target does not match evidence target")
+
+    if expected_check == "horizontal_object":
+        for name in ("attacker", "owner", "resource", "own_resource", "baseline_expected"):
+            if not isinstance(data.get(name), str) or not data[name].strip():
+                problems.append(f"authorization differential has no {name}")
+        if data.get("attacker") == data.get("owner"):
+            problems.append("authorization differential uses the same attacker and owner")
+        if data.get("resource") == data.get("own_resource"):
+            problems.append("authorization differential uses the same target and own resource")
+        baseline = data.get("baseline")
+        owner_baseline = data.get("owner_baseline")
+        candidate = data.get("candidate")
+        anonymous = data.get("anonymous")
+        problems.append(_obs_problem("attacker baseline", baseline,
+                                     principal=data.get("attacker"),
+                                     value=data.get("baseline_expected")))
+        problems.append(_obs_problem("owner baseline", owner_baseline,
+                                     principal=data.get("owner"), value=data.get("owner")))
+        problems.append(_obs_problem("cross-user candidate", candidate,
+                                     principal=data.get("attacker"), value=data.get("owner")))
+        if not isinstance(anonymous, dict):
+            problems.append("authorization differential has no anonymous observation")
+        elif _is_2xx(anonymous.get("status")) and anonymous.get("value") == data.get("owner"):
+            problems.append("anonymous request already exposes the owner marker")
+    elif expected_check == "vertical":
+        for name in ("low_user", "admin_user", "required_marker"):
+            if not isinstance(data.get(name), str) or not data[name].strip():
+                problems.append(f"authorization differential has no {name}")
+        if data.get("low_user") == data.get("admin_user"):
+            problems.append("authorization differential uses the same low and admin user")
+        problems.append(_obs_problem("admin baseline", data.get("baseline"),
+                                     principal=data.get("admin_user"),
+                                     value=data.get("required_marker")))
+        problems.append(_obs_problem("low-privilege candidate", data.get("candidate"),
+                                     principal=data.get("low_user"),
+                                     value=data.get("required_marker")))
+    elif expected_check == "parameter":
+        for name in ("principal", "original", "forbidden", "before", "after"):
+            if not isinstance(data.get(name), str) or not data[name].strip():
+                problems.append(f"authorization differential has no {name}")
+        if data.get("before") == data.get("after"):
+            problems.append("authorization differential did not observe a state change")
+        if data.get("before") != data.get("original"):
+            problems.append("authorization differential baseline does not match the original value")
+        if data.get("after") != data.get("forbidden"):
+            problems.append("authorization differential result does not match the forbidden value")
+        for name in ("before_status", "mutation_status", "after_status"):
+            if not _is_2xx(data.get(name)):
+                problems.append(f"authorization differential {name} is not successful")
+        read_request = data.get("read_request")
+        if not isinstance(read_request, dict) or not isinstance(read_request.get("url"), str):
+            problems.append("authorization differential has no independent read request")
+        elif isinstance(request, dict) and read_request.get("url") == request.get("url") \
+                and read_request.get("method") == request.get("method"):
+            problems.append("authorization differential read-back is not independent of the mutation")
+        params = data.get("params")
+        if not isinstance(params, list) or not params:
+            problems.append("authorization differential has no submitted parameters")
+        elif data.get("sensitive") is not True and any(is_sensitive_name(p) for p in params):
+            problems.append("sensitive authorization parameters require a redacted differential")
+        if data.get("sensitive") is True:
+            for name in ("original_digest", "forbidden_digest", "before_digest", "after_digest"):
+                if not isinstance(data.get(name), str) or not data[name]:
+                    problems.append(f"sensitive authorization differential has no {name}")
+            if data.get("before_digest") == data.get("after_digest"):
+                problems.append("sensitive authorization differential digests are unchanged")
+            if data.get("before_digest") != data.get("original_digest"):
+                problems.append("sensitive authorization differential baseline digest mismatch")
+            if data.get("after_digest") != data.get("forbidden_digest"):
+                problems.append("sensitive authorization differential result digest mismatch")
+    elif expected_check == "workflow_skip":
+        for name in ("principal", "pending", "completed", "before", "after"):
+            if not isinstance(data.get(name), str):
+                problems.append(f"authorization differential has no {name}")
+        if data.get("pending") == data.get("completed"):
+            problems.append("authorization differential has the same pending and completed value")
+        if data.get("before") != data.get("pending"):
+            problems.append("workflow differential did not start in the configured pending state")
+        if data.get("after") != data.get("completed"):
+            problems.append("workflow differential did not end in the configured completed state")
+        if data.get("before") == data.get("after"):
+            problems.append("workflow differential did not observe a transition")
+        for name in ("before_status", "final_status", "after_status"):
+            if not _is_2xx(data.get(name)):
+                problems.append(f"workflow differential {name} is not successful")
+        control = data.get("control")
+        if not isinstance(control, dict) or control.get("valid_sequence_completed") is not True:
+            problems.append("workflow differential has no successful valid-sequence control")
+        elif control.get("control_user") == data.get("principal"):
+            problems.append("workflow control must use a distinct principal")
+    return [p for p in problems if p]
+
+
 # --- the record -------------------------------------------------------------
 
-def _digest(asset: str, claim: str, oracle: str, target: str, observed: str, poc: str) -> str:
-    blob = "\x1f".join([asset, claim, oracle, target, observed, poc]).encode("utf-8", "replace")
+def _digest(asset: str, claim: str, oracle: str, target: str, observed: str, poc: str,
+            differential: dict | None = None) -> str:
+    typed = json.dumps(differential or {}, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    blob = "\x1f".join([asset, claim, oracle, target, observed, poc, typed]).encode("utf-8", "replace")
     return hashlib.sha256(blob).hexdigest()
 
 
 def make_record(*, claim: str, oracle: str, source: str, asset: str, target: str,
                 observed: str, poc: str, independently_validated: bool,
-                strength: str = "oracle") -> VerificationRecord:
+                strength: str = "oracle", differential: dict | None = None) -> VerificationRecord:
     """Build a record bound to the asset and the proof text it supports."""
     observed = (observed or "").strip()[:_MAX_TEXT]
     return VerificationRecord(
         claim=claim, oracle=oracle, source=source, asset=asset, target=target,
         observed=observed, independently_validated=bool(independently_validated),
-        strength=strength, binding=_digest(asset, claim, oracle, target, observed, poc.strip()),
+        strength=strength, binding=_digest(asset, claim, oracle, target, observed, poc.strip(), differential),
+        differential=differential,
     )
 
 
@@ -174,11 +345,14 @@ def record_problems(finding: Finding) -> list[str]:
             problems.append(f"verification record has an empty {name}")
     if problems:
         return problems
-    oracles = CLAIM_ORACLES.get(rec.claim)
+    oracles = claim_oracles(rec.claim)
     if oracles is None:
         problems.append(f"claim {rec.claim!r} has no defined verification oracle")
     elif rec.oracle not in oracles:
         problems.append(f"oracle {rec.oracle!r} cannot support claim {rec.claim!r}")
+    if rec.claim in AUTHORIZATION_CLAIMS:
+        problems.extend(authorization_differential_problems(rec.claim, rec.differential,
+                                                            target=rec.target))
     if not is_trusted_source(rec.source):
         problems.append(f"evidence source {rec.source!r} is not trusted")
     if rec.independently_validated is not True:
@@ -192,7 +366,8 @@ def record_problems(finding: Finding) -> list[str]:
     poc = finding.verified_poc if isinstance(finding.verified_poc, str) else ""
     if not poc.strip():
         problems.append("verified finding has no verified_poc")
-    elif rec.binding != _digest(rec.asset, rec.claim, rec.oracle, rec.target, rec.observed, poc.strip()):
+    elif rec.binding != _digest(rec.asset, rec.claim, rec.oracle, rec.target, rec.observed,
+                                poc.strip(), rec.differential):
         problems.append("verification record does not match the finding's proof (changed after verification?)")
     if not any(same_target(rec.target, c.target) for c in finding.chain) and \
             not same_target(rec.target, finding.target_asset):

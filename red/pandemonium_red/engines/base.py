@@ -96,6 +96,7 @@ class Evidence:
     target: str = ""
     oracle: str = ""
     independently_validated: bool = False
+    differential: dict | None = None  # typed authorization evidence, when applicable
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -132,7 +133,8 @@ class TestResult:
         return self.status == TestStatus.VERIFIED
 
     def add_evidence(self, kind: str, summary: str, detail: str = "", *,
-                     oracle: str = "", independently_validated: bool | None = None) -> None:
+                     oracle: str = "", independently_validated: bool | None = None,
+                     differential: dict | None = None) -> None:
         """Record evidence stamped with this result's engine, category and endpoint.
 
         ``independently_validated`` defaults to True only for oracle-class kinds
@@ -145,7 +147,7 @@ class TestResult:
         self.evidence.append(Evidence(
             kind=kind, summary=summary, detail=detail, source=self.engine, claim=category,
             target=self.endpoint or self.target, oracle=oracle or kind,
-            independently_validated=independently_validated,
+            independently_validated=independently_validated, differential=differential,
         ))
 
     def to_dict(self) -> dict:

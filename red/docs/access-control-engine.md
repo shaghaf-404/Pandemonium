@@ -14,12 +14,15 @@ verification policy and Gateway used by the Web & Session engine.
 | Vertical IDOR / privilege escalation | `VerticalProbe` | Admin baseline must expose the protected marker; the low-privilege request must expose the same marker. |
 | Hidden parameter tampering | `ParameterProbe` | Server-side read-back must change to the configured forbidden value. Reflected input alone is rejected. |
 | Business-rule violations | `ParameterProbe` with `rule` | A protected owner/price/state field must actually change server-side. |
-| Workflow-step skipping | `WorkflowProbe` | The final state must be reached without prerequisites; a valid prerequisite sequence is a negative control. |
+| Workflow-step skipping | `WorkflowProbe` | The target principal must start pending, the final request must reach completed, and a distinct control principal must first complete the configured valid sequence. |
 
 `200 OK`, a missing/extra header, a reflected value, or a status-code change is
 never proof by itself. The engine requires the configured ownership or state
-observation and records it as `diff` evidence. A finding cannot be verified
-without that evidence contract (`trust.CLAIM_ORACLES`).
+observation and records it as typed `diff` evidence with oracle `authz_diff`.
+A bare `diff` label is not enough: `trust.AUTHORIZATION_CLAIMS` validates the
+differential (principals, exact field, baselines, candidate, control and
+request target) before a finding can verify. Denial/error pages are rejected
+even when they contain the expected marker.
 
 ## Integration path
 
@@ -27,7 +30,7 @@ without that evidence contract (`trust.CLAIM_ORACLES`).
 RulePlanner
   -> EngineRegistry.by_name("access-control")   (only when configured)
   -> AccessControlEngine.run(ctx, SessionManager, HttpClient, RequestBudget)
-  -> TestResult (diff evidence)
+  -> TestResult (typed authz_diff evidence)
   -> evidence.to_finding
   -> Gateway.publish_finding                    (verified only)
   -> JSON / SARIF reporting
@@ -105,29 +108,45 @@ minimal vulnerable-fixture config:
       "state_url": "http://127.0.0.1:8090/workflow/state",
       "state_field": "state",
       "completed_value": "completed",
-      "pending_value": "pending"
+      "pending_value": "pending",
+      "control_user": "bob",
+      "valid_steps": [
+        {"method": "POST", "url": "http://127.0.0.1:8090/workflow/request", "user": "bob"},
+        {"method": "POST", "url": "http://127.0.0.1:8090/workflow/approve",
+         "data": {"target": "bob"}, "user": "admin"}
+      ]
     }
   ]
 }
 ```
 
 `login_url` may be omitted when every account already has a preloaded token or
-cookie. Only POST logins are supported. The engine never puts passwords,
-cookies, bearer tokens or authorization headers into observations/evidence.
+cookie. Only POST logins are supported, and only a 2xx response may establish
+an identity: a 3xx/4xx/5xx login is cleared even if it sets a cookie. The engine
+never puts passwords, cookies, bearer tokens or authorization headers into
+observations/evidence. A state field whose name looks credential- or
+session-bearing (for example `password`, `token`, `api_key`) is redacted in
+observations, evidence and the published PoC; only one-way digests remain.
 
 ### Probe rules
 
 - `ObjectProbe.template` must contain `{object_id}`. `object_id` belongs to
-  `owner`; `own_object_id` belongs to `attacker`. `owner_field` must be a stable
-  server-side owner marker (JSON key or a simple field pattern).
+  `owner`; `own_object_id` belongs to `attacker`; ids and principals must differ.
+  `owner_field` is an exact dotted JSON path (for example `owner` or `data.owner`).
+  Missing, duplicate-key, nested-object, error-page and free-text values are not
+  ownership proof.
 - `public: true` marks a resource that is public by design; it is a negative
   control and is never reported as cross-user access.
 - `ParameterProbe` requires a server-side `read_url`, `state_field` and
-  `original_value`. The original value must be observed before the mutation;
-  reflected-only changes are rejected.
-- `WorkflowProbe.valid_steps` is optional. When present, the engine also runs
-  the valid sequence and expects a normal completion; that control is rejected,
-  not reported as a bypass.
+  distinct `original_value`/`forbidden_value`. The original value must be
+  observed before the mutation; reflected-only changes and error/denial
+  read-backs are rejected.
+- `WorkflowProbe` needs a distinct `control_user` and a `valid_steps` sequence.
+  The engine first proves the valid sequence reaches the completed state on the
+  control principal, then checks that the target principal's state was pending
+  before the final request. Without a successful control the result is
+  inconclusive, never verified. A workflow that was already completed before
+  the final request is rejected as non-attributable.
 - Probe methods are restricted to `GET` and `POST`; config loading rejects
   anything else so a malformed config cannot trigger a destructive method.
 
@@ -137,11 +156,13 @@ Verified access-control findings carry:
 
 - `claim`: `idor`, `bola`, `privilege_escalation`, `parameter_tampering` or
   `workflow`
-- `oracle`: `diff`
+- `oracle`: `authz_diff` (kind `diff`)
 - `source`: `access-control`
 - synthetic `auth_context` (username only)
 - observations: endpoint/method, principals, owner/state values, baseline and
-  cross-user/read-back statuses
+  cross-user/read-back statuses (credential/session-like state is redacted)
+- typed `differential`: version, check, principals, exact field, baseline and
+  candidate observations, request target, and for workflow the mandatory control
 - CWE mapping: `CWE-639` (object access), `CWE-862` (missing authorization),
   `CWE-472` (parameter tampering), `CWE-841` (workflow)
 - `exercise_run_id`, target asset and evidence target from the existing
@@ -160,8 +181,12 @@ The local corpus covers:
 - ambiguous resource without an owner marker (inconclusive)
 - same-principal object access and admin-on-admin access (rejected)
 - valid workflow sequence (rejected)
-- failed login, exhausted budget, unreachable/out-of-scope target (inconclusive)
-- credentials/session tokens absent from results
+- failed login (including a 401 that sets a cookie), exhausted budget,
+  unreachable/out-of-scope target (inconclusive)
+- denial pages that contain the owner/admin marker (rejected)
+- error-page read-back after a successful mutation (inconclusive)
+- already-completed workflow with no attributable transition (rejected)
+- credentials/session tokens and sensitive state absent from results and PoCs
 - correlation headers present on every request
 - session identities not mixed between principals
 
@@ -186,12 +211,15 @@ python -m pandemonium_red.cli accesscheck http://127.0.0.1:8090 \
 
 For the secure control, start `python fixtures/apps/access_control_app.py secure
 --port 8091`, replace the port in the config, and run the same command. The
-secure app should produce rejected checks and no published findings.
+secure app should produce rejected checks and no published findings. The fixture
+is stateful: restart it before each run (or use a fresh port) so a price change
+or completed workflow from a previous run does not become a false baseline.
 
 Run the tests:
 
 ```bash
 python -m pytest -q tests/test_access_control_engine.py tests/test_access_control_integration.py
+python -m pytest -q tests/test_access_control_remediation.py tests/test_trust_boundary.py
 python -m pytest -q
 ```
 
@@ -205,9 +233,10 @@ python -m pytest -q
 | Price/role tampering | `ParameterProbe`, `_parameter` | `test_role_parameter_tampering_is_verified`, `test_price_parameter_tampering_is_verified`, secure/reflected tests | Implemented |
 | Workflow skipping | `WorkflowProbe`, `_workflow_skip` | `test_workflow_step_skipping_is_verified`; secure/valid controls | Implemented |
 | Business rules | `ParameterProbe.rule`, `_parameter` | `test_business_rule_violation_is_verified` | Implemented |
-| Deterministic verification | `diff` evidence + `CLAIM_ORACLES` + Gateway | `test_*_is_verified`, Gateway tamper/rejected tests | Implemented |
+| Deterministic verification | typed `authz_diff` + `AUTHORIZATION_CLAIMS` + Gateway | `test_*_is_verified`, `test_typed_authorization_differential_verifies_and_publishes`, Gateway tamper/rejected tests | Implemented |
+| Adversarial false positives | exact JSON state, denial-page rejection, mandatory workflow control | `tests/test_access_control_remediation.py` | Implemented |
 | Allowlist enforcement | shared `HttpClient` | `test_out_of_scope_target_sends_no_request`; existing HTTP security suite | Implemented |
-| Credential redaction | result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results` | Implemented |
+| Credential redaction | shared `redaction` + result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results`, `test_sensitive_state_is_redacted_in_evidence_and_published_poc` | Implemented |
 
 ## Deferred capabilities
 
@@ -221,5 +250,6 @@ python -m pytest -q
 - CSRF, clickjacking and session-cookie checks (owned by Web & Session).
 - Stateful probes share the target's mutable state. Use a fresh fixture (or
   order probes deliberately) when several checks mutate the same field; the
-  engine reads a baseline before each mutation and reports a changed baseline as
+  engine reads a baseline before each mutation, requires the expected pending
+  baseline for workflows, and reports a changed/ambiguous baseline as
   inconclusive rather than inventing a finding.

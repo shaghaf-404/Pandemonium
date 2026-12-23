@@ -8,7 +8,7 @@ Rules (kept consistent with ``Gateway.publish_finding``):
 
 * A finding is ``verified`` only if the engine set the result to
   ``TestStatus.VERIFIED`` **and** at least one piece of evidence supports *this
-  claim*: an oracle kind that ``trust.CLAIM_ORACLES`` lists for the category,
+  claim*: an oracle kind that ``trust.claim_oracles`` accepts for the category,
   produced by a trusted source that matches ``TestResult.engine``, observed against
   this result's target, marked independently validated. A scanner severity, a raw
   HTTP ``request``/``response``, or any evidence without that contract never verifies;
@@ -36,7 +36,9 @@ from typing import Any
 
 from ..findings import ChainStep, Finding
 from ..trust import (
-    CLAIM_ORACLES, ORACLE_KINDS, SCANNER_CLAIMS, is_trusted_source, make_record, same_target, valid_run_id,
+    AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE, CLAIM_ORACLES, ORACLE_KINDS, SCANNER_CLAIMS,
+    authorization_differential_problems, claim_oracles, is_trusted_source, make_record,
+    same_target, valid_run_id,
 )
 from .base import Evidence, TestResult, TestStatus, VulnCategory
 
@@ -125,6 +127,7 @@ def _normalize_evidence(items: Any) -> list[Evidence]:
                 claim=str(item.get("claim", "")), target=str(item.get("target", "")),
                 oracle=str(item.get("oracle", "")),
                 independently_validated=item.get("independently_validated") is True,
+                differential=item.get("differential") if isinstance(item.get("differential"), dict) else None,
             )
         else:
             continue
@@ -170,7 +173,7 @@ def _render_poc(evidence: list[Evidence]) -> str:
 
 def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str | None) -> str | None:
     """Why ``ev`` cannot support ``claim`` for ``result`` (None = it can)."""
-    oracles = CLAIM_ORACLES.get(claim, frozenset())
+    oracles = claim_oracles(claim) or frozenset()
     if not all(isinstance(v, str) for v in (ev.kind, ev.source, ev.claim, ev.target, ev.oracle)):
         return "malformed evidence fields"
     if ev.kind in ("request", "response"):
@@ -182,6 +185,12 @@ def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str
         return f"oracle {oracle!r} does not support claim {claim!r}"
     if ev.claim.strip().lower() != claim:
         return f"evidence supports {ev.claim!r}, not {claim!r}"
+    if claim in AUTHORIZATION_CLAIMS:
+        if ev.oracle.strip() != AUTHORIZATION_ORACLE:
+            return "authorization evidence must use the typed authorization oracle"
+        typed = authorization_differential_problems(claim, ev.differential, target=ev.target)
+        if typed:
+            return "authorization evidence is incomplete: " + "; ".join(typed)
     if not ev.source.strip() or not is_trusted_source(ev.source):
         return f"evidence source {ev.source!r} is not trusted"
     if ev.source != result.engine:
@@ -214,7 +223,7 @@ def evaluate_result(result: TestResult, asset_id: str | None = None) -> Decision
         return Decision("unverified", "not yet verified")
 
     claim = _category_key(result.category)
-    if claim not in CLAIM_ORACLES or claim in SCANNER_CLAIMS:
+    if claim_oracles(claim) is None or claim in SCANNER_CLAIMS:
         return Decision("unverified", f"no independent oracle is defined for category {claim or '(none)'!r}")
     items = _normalize_evidence(result.evidence)
     if not items:
@@ -296,5 +305,6 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
         claim=_category_key(result.category), oracle=(first.oracle.strip() or first.kind.strip()),
         source=first.source, asset=target, target=first.target.strip(),
         observed=first.summary, poc=finding.verified_poc, independently_validated=True,
+        differential=first.differential,
     )
     return finding

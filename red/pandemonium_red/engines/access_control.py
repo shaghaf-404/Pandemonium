@@ -10,8 +10,9 @@ needs a controlled differential:
   low-privilege request must expose the same marker;
 * parameter/business-rule tampering: a server-side read-back must change to the
   forbidden value; reflected input alone is never enough;
-* workflow skipping: the protected final state must actually be reached without
-  its prerequisite; a valid sequence is a negative control.
+* workflow skipping: the target must start in the configured pending state and
+  reach the protected final state; a distinct control principal must first
+  complete the configured valid prerequisite sequence.
 
 All requests use the shared :class:`HttpClient` (allowlist, DNS pinning, budget,
 timeouts, response limits). Credentials live only in the session manager and
@@ -19,14 +20,16 @@ are never copied into observations or evidence.
 """
 from __future__ import annotations
 
+import hashlib
 import http.client as http_client
 import json
-import re
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from ..exceptions import PandemoniumRedError
+from ..redaction import is_sensitive_name, redact, sanitize_diagnostic
+from ..trust import AUTHORIZATION_ORACLE
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
 from .http import HttpClient, HttpPolicyError, Response
@@ -129,6 +132,7 @@ class WorkflowProbe:
     final_method: str = "POST"
     final_data: dict = field(default_factory=dict)
     valid_steps: tuple[RequestStep, ...] = ()
+    control_user: str = ""           # distinct principal used for the valid-sequence control
     category: VulnCategory = VulnCategory.WORKFLOW
     cwe: str = "CWE-841"
 
@@ -161,8 +165,11 @@ class AccessControlConfig:
         for item in data.get("accounts", []) or []:
             if not isinstance(item, dict) or not item.get("username"):
                 raise ValueError("each account needs a username")
+            username = str(item["username"]).strip()
+            if any(a.username == username for a in accounts):
+                raise ValueError(f"duplicate account username {username!r}")
             accounts.append(SyntheticAccount(
-                username=str(item["username"]),
+                username=username,
                 password=str(item.get("password", "")),
                 role=str(item.get("role", "user")),
                 owns=[str(v) for v in item.get("owns", []) or []],
@@ -174,17 +181,27 @@ class AccessControlConfig:
         for item in data.get("objects", []) or []:
             if not isinstance(item, dict):
                 raise ValueError("object probe must be an object")
-            template = str(item.get("template") or item.get("endpoint") or "")
+            template = _validate_url(str(item.get("template") or item.get("endpoint") or ""),
+                                     "object probe template")
             if "{object_id}" not in template:
                 raise ValueError("object probe template must contain {object_id}")
+            object_id = _required(item, "object_id", "object probe")
+            own_object_id = _required(item, "own_object_id", "object probe")
+            owner = _required(item, "owner", "object probe")
+            attacker = _required(item, "attacker", "object probe")
+            if object_id == own_object_id:
+                raise ValueError("object probe needs distinct object_id and own_object_id")
+            if owner == attacker:
+                raise ValueError("object probe needs distinct owner and attacker")
             objects.append(ObjectProbe(
                 name=str(item.get("name", "object")),
                 template=template,
-                object_id=_required(item, "object_id", "object probe"),
-                own_object_id=_required(item, "own_object_id", "object probe"),
-                owner=_required(item, "owner", "object probe"),
-                attacker=_required(item, "attacker", "object probe"),
-                owner_field=str(item.get("owner_field", "owner")),
+                object_id=object_id,
+                own_object_id=own_object_id,
+                owner=owner,
+                attacker=attacker,
+                owner_field=_validate_field_path(str(item.get("owner_field", "owner")),
+                                                 "object probe owner_field"),
                 own_marker=str(item.get("own_marker", "")),
                 method=_method(item.get("method"), "GET"),
                 data={str(k): str(v) for k, v in (item.get("data") or {}).items()},
@@ -197,13 +214,20 @@ class AccessControlConfig:
         for item in data.get("vertical", []) or []:
             if not isinstance(item, dict):
                 raise ValueError("vertical probe must be an object")
+            low_user = _required(item, "low_user", "vertical probe")
+            admin_user = _required(item, "admin_user", "vertical probe")
+            if low_user == admin_user:
+                raise ValueError("vertical probe needs distinct low_user and admin_user")
             vertical.append(VerticalProbe(
                 name=str(item.get("name", "vertical")),
-                endpoint=_required(item, "endpoint", "vertical probe"),
-                low_user=_required(item, "low_user", "vertical probe"),
-                admin_user=_required(item, "admin_user", "vertical probe"),
-                marker_field=str(item.get("marker_field", "scope")),
-                required_marker=str(item.get("required_marker", "admin")),
+                endpoint=_validate_url(_required(item, "endpoint", "vertical probe"),
+                                       "vertical probe endpoint"),
+                low_user=low_user,
+                admin_user=admin_user,
+                marker_field=_validate_field_path(str(item.get("marker_field", "scope")),
+                                                  "vertical probe marker_field"),
+                required_marker=_required({"required_marker": item.get("required_marker", "admin")},
+                                          "required_marker", "vertical probe"),
                 method=_method(item.get("method"), "GET"),
                 data={str(k): str(v) for k, v in (item.get("data") or {}).items()},
                 category=_category(item.get("category", "privilege_escalation")),
@@ -214,15 +238,25 @@ class AccessControlConfig:
         for item in data.get("parameters", []) or []:
             if not isinstance(item, dict):
                 raise ValueError("parameter probe must be an object")
+            params = {str(k): str(v) for k, v in (item.get("params") or {}).items()}
+            if not params:
+                raise ValueError("parameter probe requires at least one parameter")
+            original = _required(item, "original_value", "parameter probe")
+            forbidden = _required(item, "forbidden_value", "parameter probe")
+            if original == forbidden:
+                raise ValueError("parameter probe original_value and forbidden_value must differ")
             parameters.append(ParameterProbe(
                 name=str(item.get("name", "parameter")),
-                endpoint=_required(item, "endpoint", "parameter probe"),
+                endpoint=_validate_url(_required(item, "endpoint", "parameter probe"),
+                                       "parameter probe endpoint"),
                 user=_required(item, "user", "parameter probe"),
-                params={str(k): str(v) for k, v in (item.get("params") or {}).items()},
-                read_url=_required(item, "read_url", "parameter probe"),
-                state_field=_required(item, "state_field", "parameter probe"),
-                original_value=_required(item, "original_value", "parameter probe"),
-                forbidden_value=_required(item, "forbidden_value", "parameter probe"),
+                params=params,
+                read_url=_validate_url(_required(item, "read_url", "parameter probe"),
+                                       "parameter probe read_url"),
+                state_field=_validate_field_path(_required(item, "state_field", "parameter probe"),
+                                                 "parameter probe state_field"),
+                original_value=original,
+                forbidden_value=forbidden,
                 method=_method(item.get("method"), "POST"),
                 read_method=_method(item.get("read_method"), "GET"),
                 rule=str(item.get("rule", "")),
@@ -234,38 +268,56 @@ class AccessControlConfig:
         for item in data.get("workflows", []) or []:
             if not isinstance(item, dict):
                 raise ValueError("workflow probe must be an object")
+            pending = str(item.get("pending_value", "pending"))
+            completed = str(item.get("completed_value", "completed"))
+            if pending == completed:
+                raise ValueError("workflow pending_value and completed_value must differ")
+            control_user = str(item.get("control_user", "")).strip()
+            user = _required(item, "user", "workflow probe")
+            if control_user and control_user == user:
+                raise ValueError("workflow control_user must differ from user")
             steps = []
             for step in item.get("valid_steps", []) or []:
                 if not isinstance(step, dict):
                     raise ValueError("workflow step must be an object")
                 steps.append(RequestStep(
                     method=_method(step.get("method"), "POST"),
-                    url=_required(step, "url", "workflow step"),
+                    url=_validate_url(_required(step, "url", "workflow step"), "workflow step URL"),
                     data={str(k): str(v) for k, v in (step.get("data") or {}).items()},
                     user=str(step.get("user", "")),
                 ))
             workflows.append(WorkflowProbe(
                 name=str(item.get("name", "workflow")),
-                final_url=_required(item, "final_url", "workflow probe"),
-                user=_required(item, "user", "workflow probe"),
-                state_url=_required(item, "state_url", "workflow probe"),
-                state_field=str(item.get("state_field", "state")),
-                completed_value=str(item.get("completed_value", "completed")),
-                pending_value=str(item.get("pending_value", "pending")),
+                final_url=_validate_url(_required(item, "final_url", "workflow probe"),
+                                        "workflow probe final_url"),
+                user=user,
+                state_url=_validate_url(_required(item, "state_url", "workflow probe"),
+                                        "workflow probe state_url"),
+                state_field=_validate_field_path(str(item.get("state_field", "state")),
+                                                 "workflow probe state_field"),
+                completed_value=completed,
+                pending_value=pending,
                 final_method=_method(item.get("final_method"), "POST"),
                 final_data={str(k): str(v) for k, v in (item.get("final_data") or {}).items()},
                 valid_steps=tuple(steps),
+                control_user=control_user,
                 category=_category(item.get("category", "workflow")),
                 cwe=str(item.get("cwe", "CWE-841")),
             ))
 
+        login_url = str(data.get("login_url", "")).strip()
+        if login_url:
+            login_url = _validate_url(login_url, "login_url")
+        login_method = str(data.get("login_method", "POST")).upper()
+        if login_method != "POST":
+            raise ValueError("only POST logins are supported")
         return cls(
-            login_url=str(data.get("login_url", "")),
-            login_method=str(data.get("login_method", "POST")).upper(),
+            login_url=login_url,
+            login_method=login_method,
             login_as_json=bool(data.get("login_as_json", False)),
-            user_field=str(data.get("user_field", "username")),
-            pass_field=str(data.get("pass_field", "password")),
-            token_field=str(data.get("token_field", "token")),
+            user_field=_validate_field_path(str(data.get("user_field", "username")), "user_field"),
+            pass_field=_validate_field_path(str(data.get("pass_field", "password")), "pass_field"),
+            token_field=_validate_field_path(str(data.get("token_field", "token")), "token_field"),
             accounts=accounts, objects=objects, vertical=vertical,
             parameters=parameters, workflows=workflows,
         )
@@ -294,12 +346,63 @@ def _required(item: dict, key: str, label: str) -> str:
     return str(value)
 
 
+def _validate_url(value: str, label: str) -> str:
+    text = str(value or "").strip()
+    parts = urlsplit(text)
+    if (parts.scheme not in {"http", "https"} or not parts.netloc or parts.username
+            or parts.password or any(ch.isspace() for ch in text)):
+        raise ValueError(f"{label} must be an absolute http(s) URL without embedded credentials")
+    return text
+
+
+def _validate_field_path(value: str, label: str) -> str:
+    path = str(value or "").strip()
+    if not path or any(not segment for segment in path.split(".")) or "[" in path or "]" in path:
+        raise ValueError(f"{label} must be a non-empty dotted JSON field path")
+    return path
+
+
+def _digest_value(value: str) -> str:
+    return hashlib.sha256(str(value).encode("utf-8", "replace")).hexdigest()
+
+
+def _state_view(field: str, value: str) -> str:
+    """Safe display value for state observations and PoC text."""
+    return redact(value) if is_sensitive_name(field) else value
+
+
 def _now() -> float:
     return time.time()
 
 
 def _ok(resp: Response) -> bool:
     return 200 <= resp.status < 300
+
+
+def _error_response(resp: Response) -> str:
+    """Return a conservative error/denial marker, or '' for a usable response."""
+    if not _ok(resp):
+        return f"HTTP {resp.status}"
+    try:
+        data = json.loads(resp.body or "")
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    for key in ("error", "errors", "denied", "forbidden"):
+        if data.get(key) not in (None, "", False, []):
+            return f"response contains {key!r}"
+    if data.get("success") is False or data.get("ok") is False:
+        return "response reports failure"
+    status = data.get("status")
+    if isinstance(status, str) and status.strip().lower() in {"error", "failed", "denied", "forbidden"}:
+        return "response reports an error status"
+    message = data.get("message")
+    if isinstance(message, str) and any(word in message.lower() for word in
+                                       ("denied", "forbidden", "not authorized", "not stored",
+                                        "not permitted", "failed", "error")):
+        return "response message reports a denial or failure"
+    return ""
 
 
 def _with_params(url: str, params: dict) -> str:
@@ -316,34 +419,45 @@ def _render(template: str, object_id: str) -> str:
     return template.replace("{object_id}", quote(str(object_id), safe=""))
 
 
+def _json_object(body: str) -> dict | None:
+    """Parse exactly one JSON object; duplicate keys are ambiguous and rejected."""
+    def _no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate JSON field")
+            out[key] = value
+        return out
+
+    try:
+        data = json.loads(body or "", object_pairs_hook=_no_duplicates)
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _field_value(body: str, field_name: str) -> str:
-    """Read a stable server-side field, or '' when it is absent/ambiguous."""
+    """Read an exact, configured JSON path; never infer state from free text.
+
+    ``field_name`` is a dotted path (``owner`` or ``data.owner``). The path must
+    exist in a valid JSON object and resolve to a scalar. Missing, malformed,
+    duplicate, nested-object and wrong-type values all return ``""``.
+    """
     if not field_name:
         return ""
-    try:
-        data = json.loads(body or "")
-    except (ValueError, TypeError):
-        data = None
-    if isinstance(data, dict):
-        value = _lookup(data, field_name)
-        if value is not None:
-            return str(value)
-    # Small fallback for non-JSON lab endpoints; reflection alone is not proof.
-    m = re.search(rf'"{re.escape(field_name)}"\s*:\s*"([^"]*)"', body or "")
-    if m:
-        return m.group(1)
-    m = re.search(rf'\b{re.escape(field_name)}\b\s*[:=]\s*([^\s,;<"]+)', body or "")
-    return m.group(1) if m else ""
-
-
-def _lookup(data: dict, field_name: str):
-    if field_name in data:
-        return data[field_name]
-    for key in ("data", "resource", "order", "account", "state", "profile"):
-        nested = data.get(key)
-        if isinstance(nested, dict) and field_name in nested:
-            return nested[field_name]
-    return None
+    data = _json_object(body)
+    if data is None:
+        return ""
+    value = data
+    for segment in str(field_name).split("."):
+        if not isinstance(value, dict) or segment not in value:
+            return ""
+        value = value[segment]
+    if isinstance(value, (str, int, float, bool)) and not isinstance(value, bool):
+        return str(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return ""
 
 
 class AccessControlEngine(TestEngine):
@@ -391,11 +505,6 @@ class AccessControlEngine(TestEngine):
                 asset, probe.category, probe.final_url, "",
                 {"check": "workflow_skip", "probe": probe},
                 f"Workflow step skipping for {probe.name}"))
-            if probe.valid_steps:
-                hypotheses.append(self._hypothesis(
-                    asset, probe.category, probe.final_url, "",
-                    {"check": "workflow_valid", "probe": probe},
-                    f"Valid workflow control for {probe.name}"))
         return hypotheses[:_MAX_HYPOTHESES]
 
     def _hypothesis(self, asset: str, category: VulnCategory, endpoint: str,
@@ -437,7 +546,9 @@ class AccessControlEngine(TestEngine):
                 )
             except (PandemoniumRedError, HttpPolicyError, OSError,
                     http_client.HTTPException, ValueError, KeyError) as exc:
-                self._auth_errors[account.username] = f"{type(exc).__name__}: {exc}"
+                self._auth_errors[account.username] = sanitize_diagnostic(
+                    f"{type(exc).__name__}: {exc}",
+                    extra_keys=(self.config.pass_field, self.config.token_field))
                 continue
             if session.auth(account.username).is_anonymous:
                 self._auth_errors[account.username] = "login did not establish a session"
@@ -467,7 +578,6 @@ class AccessControlEngine(TestEngine):
             "vertical": self._vertical,
             "parameter": self._parameter,
             "workflow_skip": self._workflow_skip,
-            "workflow_valid": self._workflow_valid,
         }.get(check)
         try:
             if handler is None or probe is None:
@@ -479,7 +589,8 @@ class AccessControlEngine(TestEngine):
         except (PandemoniumRedError, HttpPolicyError, OSError,
                 http_client.HTTPException, ValueError, KeyError) as exc:
             result = self._inconclusive(
-                hypothesis, f"request failed safely: {type(exc).__name__}: {exc}")
+                hypothesis, sanitize_diagnostic(
+                    f"request failed safely: {type(exc).__name__}: {exc}"))
         used = getattr(budget, "used", 0) - started
         result.requests_used = max(0, used)
         result.t_end = _now()
@@ -498,11 +609,12 @@ class AccessControlEngine(TestEngine):
             cwe_id=cwe, engine=self.name, t_start=_now(),
         )
 
-    def _inconclusive(self, h: Hypothesis, reason: str) -> TestResult:
-        result = self._result(
-            h, TestStatus.INCONCLUSIVE,
-            observations={"check": h.data.get("check", ""), "reason": reason},
-        )
+    def _inconclusive(self, h: Hypothesis, reason: str, *,
+                      observations: dict | None = None) -> TestResult:
+        reason = sanitize_diagnostic(reason)
+        observed = {"check": h.data.get("check", ""), "reason": reason}
+        observed.update(observations or {})
+        result = self._result(h, TestStatus.INCONCLUSIVE, observations=observed)
         result.add_evidence("response", "test could not complete", reason,
                             independently_validated=False)
         return result
@@ -511,7 +623,8 @@ class AccessControlEngine(TestEngine):
     def _http_metadata(result: TestResult, resp: Response, note: str) -> None:
         result.add_evidence(
             "response", note,
-            f"status={resp.status} bytes={len(resp.body or '')} url={resp.url}",
+            sanitize_diagnostic(
+                f"status={resp.status} bytes={len(resp.body or '')} url={resp.url}"),
             independently_validated=False,
         )
 
@@ -531,6 +644,9 @@ class AccessControlEngine(TestEngine):
         if probe.attacker == probe.owner:
             return self._rejected(h, "attacker and owner are the same principal",
                                   probe, "same principal is a negative control")
+        if probe.object_id == probe.own_object_id:
+            return self._rejected(h, "target and own object identifiers are the same",
+                                  probe, "same object is a negative control")
         own_marker = probe.own_marker or probe.attacker
         attacker_auth = self._auth(session, probe.attacker)
         owner_auth = self._auth(session, probe.owner)
@@ -571,19 +687,34 @@ class AccessControlEngine(TestEngine):
             "anonymous_marker": anon_value, "cross_marker": cross_value,
         }
 
-        if not _ok(own) or own_value != own_marker:
+        if _error_response(own) or own_value != own_marker:
             return self._inconclusive(
-                h, "attacker's own-object baseline did not expose its owner marker")
-        if not _ok(owned) or owner_value != probe.owner:
+                h, "attacker's own-object baseline was not a structured success")
+        if _error_response(owned) or owner_value != probe.owner:
             return self._inconclusive(
-                h, "owner's authorized baseline did not expose the expected owner marker")
-        if _ok(anon) and anon_value == probe.owner:
+                h, "owner's authorized baseline was not a structured success")
+        if _ok(anon) and not _error_response(anon) and anon_value == probe.owner:
             return self._inconclusive(
                 h, "anonymous access returned the owner marker; no cross-user boundary")
-        if not _ok(cross):
-            return self._rejected(h, "cross-user request was denied", probe,
-                                  "authorization enforced", observations=observations)
+        if not _ok(cross) or _error_response(cross):
+            return self._rejected(h, "cross-user request was denied or errored", probe,
+                                  "authorization enforced or response was not usable",
+                                  observations=observations)
         if cross_value == probe.owner:
+            differential = {
+                "version": "authz-v1", "check": "horizontal_object",
+                "attacker": probe.attacker, "owner": probe.owner,
+                "resource": probe.object_id, "own_resource": probe.own_object_id,
+                "field": probe.owner_field, "baseline_expected": own_marker,
+                "baseline": {"principal": probe.attacker, "status": own.status,
+                             "value": own_value},
+                "owner_baseline": {"principal": probe.owner, "status": owned.status,
+                                   "value": owner_value},
+                "anonymous": {"status": anon.status, "value": anon_value},
+                "candidate": {"principal": probe.attacker, "status": cross.status,
+                              "value": cross_value},
+                "request": {"method": probe.method, "url": target_url},
+            }
             result = self._result(
                 h, TestStatus.VERIFIED,
                 title=f"Cross-user object access: {probe.name}",
@@ -594,12 +725,13 @@ class AccessControlEngine(TestEngine):
                 f"own_status={own.status} owner_status={owned.status} "
                 f"cross_status={cross.status} owner_field={probe.owner_field} "
                 f"cross_marker={cross_value}",
-                oracle="diff", independently_validated=True)
+                oracle=AUTHORIZATION_ORACLE, independently_validated=True,
+                differential=differential)
             self._http_metadata(result, cross, "cross-user request")
             return result
         if not cross_value:
             return self._inconclusive(
-                h, "cross-user response did not identify the resource owner")
+                h, "cross-user response did not expose the structured owner field")
         return self._rejected(h, "cross-user response did not return the owner marker",
                               probe, "response content did not prove ownership",
                               observations=observations)
@@ -624,13 +756,24 @@ class AccessControlEngine(TestEngine):
             "admin_status": admin.status, "low_status": low.status,
             "admin_marker": admin_value, "low_marker": low_value,
         }
-        if not _ok(admin) or admin_value != probe.required_marker:
+        if _error_response(admin) or admin_value != probe.required_marker:
             return self._inconclusive(
-                h, "admin baseline did not expose the protected marker")
-        if not _ok(low):
-            return self._rejected(h, "low-privilege request was denied", probe,
-                                  "authorization enforced", observations=observations)
+                h, "admin baseline was not a structured success with the protected marker")
+        if not _ok(low) or _error_response(low):
+            return self._rejected(h, "low-privilege request was denied or errored", probe,
+                                  "authorization enforced or response was not usable",
+                                  observations=observations)
         if low_value == probe.required_marker:
+            differential = {
+                "version": "authz-v1", "check": "vertical",
+                "low_user": probe.low_user, "admin_user": probe.admin_user,
+                "field": probe.marker_field, "required_marker": probe.required_marker,
+                "baseline": {"principal": probe.admin_user, "status": admin.status,
+                             "value": admin_value},
+                "candidate": {"principal": probe.low_user, "status": low.status,
+                              "value": low_value},
+                "request": {"method": probe.method, "url": probe.endpoint},
+            }
             result = self._result(
                 h, TestStatus.VERIFIED,
                 title=f"Vertical privilege escalation: {probe.name}",
@@ -640,12 +783,13 @@ class AccessControlEngine(TestEngine):
                 f"{probe.low_user} reached the protected marker {probe.required_marker!r}",
                 f"admin_status={admin.status} low_status={low.status} "
                 f"marker_field={probe.marker_field} low_marker={low_value}",
-                oracle="diff", independently_validated=True)
+                oracle=AUTHORIZATION_ORACLE, independently_validated=True,
+                differential=differential)
             self._http_metadata(result, low, "low-privilege request")
             return result
         if not low_value:
             return self._inconclusive(
-                h, "low-privilege response did not expose the protected marker")
+                h, "low-privilege response did not expose the structured protected field")
         return self._rejected(h, "low-privilege request did not reach the protected marker",
                               probe, "protected state not reached", observations=observations)
 
@@ -653,18 +797,25 @@ class AccessControlEngine(TestEngine):
 
     def _parameter(self, h: Hypothesis, probe: ParameterProbe,
                    http: HttpClient, session: SessionManager) -> TestResult:
+        if probe.read_url == probe.endpoint and probe.read_method == probe.method:
+            return self._inconclusive(
+                h, "parameter read-back must be independent of the mutation request")
         auth = self._auth(session, probe.user)
         before_resp = self._send(http, probe.read_method, probe.read_url, {}, auth)
         before = _field_value(before_resp.body, probe.state_field)
+        sensitive = is_sensitive_name(probe.state_field)
+        before_view = _state_view(probe.state_field, before)
         observations = {
             "check": "parameter", "probe": probe.name, "user": probe.user,
             "params": sorted(probe.params), "state_field": probe.state_field,
-            "original_value": probe.original_value, "forbidden_value": probe.forbidden_value,
-            "before_status": before_resp.status, "server_state_before": before,
+            "original_value": _state_view(probe.state_field, probe.original_value),
+            "forbidden_value": _state_view(probe.state_field, probe.forbidden_value),
+            "before_status": before_resp.status, "server_state_before": before_view,
             "rule": probe.rule,
         }
-        if not _ok(before_resp) or not before:
-            return self._inconclusive(h, "server-side baseline state was not observable")
+        if _error_response(before_resp) or not before:
+            return self._inconclusive(
+                h, "server-side baseline was not a structured success")
         if before != probe.original_value:
             return self._inconclusive(
                 h, "server-side baseline did not match the configured original value")
@@ -676,25 +827,46 @@ class AccessControlEngine(TestEngine):
         after = _field_value(after_resp.body, probe.state_field)
         observations.update({
             "mutation_status": mutation.status, "after_status": after_resp.status,
-            "server_state_after": after,
+            "server_state_after": _state_view(probe.state_field, after),
             "forbidden_value_reflected": probe.forbidden_value in (mutation.body or ""),
         })
-        if not _ok(mutation):
+        if not _ok(mutation) or _error_response(mutation):
             if 400 <= mutation.status < 500:
                 return self._rejected(h, "server rejected the tampered request",
                                       probe, "request denied", observations=observations)
             return self._inconclusive(h, "server returned a non-success mutation response")
+        if _error_response(after_resp):
+            return self._inconclusive(h, "server-side read-back was an error or denial")
         if after == probe.forbidden_value and after != before:
+            differential = {
+                "version": "authz-v1", "check": "parameter",
+                "principal": probe.user, "field": probe.state_field,
+                "params": sorted(probe.params), "sensitive": sensitive,
+                "original": _state_view(probe.state_field, probe.original_value),
+                "forbidden": _state_view(probe.state_field, probe.forbidden_value),
+                "before": _state_view(probe.state_field, before),
+                "after": _state_view(probe.state_field, after),
+                "original_digest": _digest_value(probe.original_value),
+                "forbidden_digest": _digest_value(probe.forbidden_value),
+                "before_digest": _digest_value(before),
+                "after_digest": _digest_value(after),
+                "before_status": before_resp.status, "mutation_status": mutation.status,
+                "after_status": after_resp.status,
+                "request": {"method": probe.method, "url": probe.endpoint},
+                "read_request": {"method": probe.read_method, "url": probe.read_url},
+            }
             result = self._result(
                 h, TestStatus.VERIFIED,
                 title=probe.rule or f"Unauthorized state change: {probe.name}",
                 observations=observations, cwe=probe.cwe, auth=probe.user)
             result.add_evidence(
                 "diff",
-                f"server-side {probe.state_field} changed from {before!r} to {after!r}",
+                f"server-side {probe.state_field} changed from "
+                f"{before_view!r} to {_state_view(probe.state_field, after)!r}",
                 f"params={','.join(sorted(probe.params))} mutation_status={mutation.status} "
-                f"before={before} after={after}",
-                oracle="diff", independently_validated=True)
+                f"before={before_view} after={_state_view(probe.state_field, after)}",
+                oracle=AUTHORIZATION_ORACLE, independently_validated=True,
+                differential=differential)
             self._http_metadata(result, after_resp, "server-side read-back")
             return result
         if after == before:
@@ -714,65 +886,108 @@ class AccessControlEngine(TestEngine):
         state = self._send(http, "GET", probe.state_url, {}, auth)
         return state, _field_value(state.body, probe.state_field)
 
+    def _workflow_control(self, probe: WorkflowProbe, http: HttpClient,
+                          session: SessionManager) -> tuple[bool, str, dict]:
+        """Run the mandatory valid-sequence control on a distinct principal."""
+        control_user = probe.control_user.strip()
+        if not probe.valid_steps:
+            return False, "no valid workflow sequence is configured", {}
+        if not control_user or control_user == probe.user:
+            return False, "control_user must be a distinct principal", {}
+        try:
+            auth = self._auth(session, control_user)
+            before_resp, before = self._workflow_state(http, probe, auth)
+            control = {"control_user": control_user, "before": before,
+                       "before_status": before_resp.status}
+            if _error_response(before_resp) or before != probe.pending_value:
+                return False, "control did not start in the configured pending state", control
+            for step in probe.valid_steps:
+                step_auth = self._auth(session, step.user or control_user)
+                resp = self._send(http, step.method, step.url, step.data, step_auth)
+                if not _ok(resp) or _error_response(resp):
+                    return False, f"control prerequisite {step.method} {step.url} failed", control
+            final = self._send(http, probe.final_method, probe.final_url,
+                               probe.final_data, auth)
+            after_resp, after = self._workflow_state(http, probe, auth)
+            control.update({"final_status": final.status, "after": after,
+                            "after_status": after_resp.status})
+            if (not _ok(final) or _error_response(final) or _error_response(after_resp)
+                    or after != probe.completed_value or after == before):
+                return False, "control did not complete the valid transition", control
+            control["valid_sequence_completed"] = True
+            return True, "", control
+        except (PandemoniumRedError, HttpPolicyError, OSError,
+                http_client.HTTPException, ValueError, KeyError) as exc:
+            return False, sanitize_diagnostic(f"control request failed: {type(exc).__name__}: {exc}"), {}
+
     def _workflow_skip(self, h: Hypothesis, probe: WorkflowProbe,
                        http: HttpClient, session: SessionManager) -> TestResult:
+        control_ok, control_reason, control = self._workflow_control(probe, http, session)
+        if not control_ok:
+            return self._inconclusive(h, f"workflow control failed: {control_reason}")
         auth = self._auth(session, probe.user)
-        final = self._send(http, probe.final_method, probe.final_url,
-                           probe.final_data, auth)
-        state_resp, state = self._workflow_state(http, probe, auth)
+        before_resp, before = self._workflow_state(http, probe, auth)
         observations = {
             "check": "workflow_skip", "probe": probe.name, "user": probe.user,
-            "final_status": final.status, "state_status": state_resp.status,
-            "state": state, "pending_value": probe.pending_value,
-            "completed_value": probe.completed_value,
+            "before_status": before_resp.status, "before": before,
+            "pending_value": probe.pending_value, "completed_value": probe.completed_value,
+            "control": control,
         }
-        if not _ok(final):
+        if _error_response(before_resp) or not before:
+            return self._inconclusive(
+                h, "workflow state was unavailable before the final request")
+        if before == probe.completed_value:
+            return self._rejected(
+                h, "workflow was already completed before the final request", probe,
+                "no attributable transition", observations=observations)
+        if before != probe.pending_value:
+            return self._inconclusive(
+                h, "workflow baseline did not match the configured pending state")
+        final = self._send(http, probe.final_method, probe.final_url,
+                           probe.final_data, auth)
+        after_resp, after = self._workflow_state(http, probe, auth)
+        observations.update({
+            "final_status": final.status, "after_status": after_resp.status, "after": after,
+        })
+        if not _ok(final) or _error_response(final):
+            if after != before:
+                return self._inconclusive(
+                    h, "state changed after a failed final request; attribution unavailable")
             if 400 <= final.status < 500:
                 return self._rejected(h, "final transition was denied without prerequisites",
                                       probe, "workflow enforced", observations=observations)
             return self._inconclusive(h, "final transition returned a non-success response")
-        if state == probe.completed_value:
-            result = self._result(
-                h, TestStatus.VERIFIED,
-                title=f"Workflow step skipping: {probe.name}",
-                observations=observations, cwe=probe.cwe, auth=probe.user)
-            result.add_evidence(
-                "diff",
-                f"final state {probe.completed_value!r} reached without prerequisites",
-                f"final_status={final.status} state={state} "
-                f"pending_value={probe.pending_value}",
-                oracle="diff", independently_validated=True)
-            self._http_metadata(result, state_resp, "workflow state read-back")
-            return result
-        if state == probe.pending_value:
+        if _error_response(after_resp):
+            return self._inconclusive(h, "workflow state read-back was an error or denial")
+        if after == probe.pending_value:
             return self._rejected(h, "workflow remained in the pending state",
                                   probe, "required transition not reached",
                                   observations=observations)
-        return self._inconclusive(h, "workflow state was ambiguous after the final request")
-
-    def _workflow_valid(self, h: Hypothesis, probe: WorkflowProbe,
-                        http: HttpClient, session: SessionManager) -> TestResult:
-        auth = self._auth(session, probe.user)
-        for step in probe.valid_steps:
-            step_auth = self._auth(session, step.user or probe.user)
-            resp = self._send(http, step.method, step.url, step.data, step_auth)
-            if not _ok(resp):
-                return self._inconclusive(
-                    h, f"valid prerequisite {step.method} {step.url} returned {resp.status}")
-        final = self._send(http, probe.final_method, probe.final_url,
-                           probe.final_data, auth)
-        state_resp, state = self._workflow_state(http, probe, auth)
-        observations = {
-            "check": "workflow_valid", "probe": probe.name, "user": probe.user,
-            "final_status": final.status, "state_status": state_resp.status,
-            "state": state, "completed_value": probe.completed_value,
+        if after != probe.completed_value:
+            return self._inconclusive(h, "workflow state was ambiguous after the final request")
+        differential = {
+            "version": "authz-v1", "check": "workflow_skip",
+            "principal": probe.user, "field": probe.state_field,
+            "pending": probe.pending_value, "completed": probe.completed_value,
+            "before": before, "after": after,
+            "before_status": before_resp.status, "final_status": final.status,
+            "after_status": after_resp.status,
+            "control": control,
+            "request": {"method": probe.final_method, "url": probe.final_url},
         }
-        if _ok(final) and state == probe.completed_value:
-            return self._rejected(
-                h, "valid prerequisite sequence completed normally", probe,
-                "valid workflow is a negative control", observations=observations)
-        return self._inconclusive(
-            h, "valid prerequisite sequence did not produce the expected completed state")
+        result = self._result(
+            h, TestStatus.VERIFIED,
+            title=f"Workflow step skipping: {probe.name}",
+            observations=observations, cwe=probe.cwe, auth=probe.user)
+        result.add_evidence(
+            "diff",
+            f"final state {probe.completed_value!r} reached without prerequisites",
+            f"final_status={final.status} before={before} after={after} "
+            f"pending_value={probe.pending_value}",
+            oracle=AUTHORIZATION_ORACLE, independently_validated=True,
+            differential=differential)
+        self._http_metadata(result, after_resp, "workflow state read-back")
+        return result
 
     def _rejected(self, h: Hypothesis, reason: str, probe: object,
                   detail: str, *, observations: dict | None = None) -> TestResult:

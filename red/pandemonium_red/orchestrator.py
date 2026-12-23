@@ -231,6 +231,9 @@ class Campaign:
         )
         ctx = ApplicationContext(asset_id=asset.asset_id, base_url=asset.ip_or_url)
         ctx.crawl(http)  # one bounded hop; engines reason over what it found
+        if ctx.discovery_state != "ok":
+            return [self._engine_note(
+                asset, f"discovery failed ({ctx.discovery_state}): {ctx.discovery_error}")]
         if not ctx.headers and not ctx.endpoints:
             # Discovery never reached the application: do not spend three more
             # timeouts on checks that cannot observe anything.

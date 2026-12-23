@@ -63,6 +63,7 @@ class VerificationRecord:
     independently_validated: bool = False
     strength: str = "oracle"        # "oracle" | "scanner"
     binding: str = ""               # digest tying the record to asset + proof text
+    differential: dict | None = None  # typed authorization evidence, when applicable
 
     def to_dict(self) -> dict:
         return asdict(self)

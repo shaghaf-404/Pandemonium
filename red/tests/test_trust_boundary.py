@@ -327,14 +327,55 @@ SUPPORTED = [
     ("clickjacking", VulnCategory.CLICKJACKING, "header"),
     ("security_headers", VulnCategory.SECURITY_HEADERS, "header"),
     ("cookie_configuration", VulnCategory.COOKIE_CONFIGURATION, "header"),
-    ("idor", VulnCategory.IDOR, "diff"), ("bola", VulnCategory.BOLA, "diff"),
-    ("broken_object_auth", VulnCategory.BROKEN_OBJECT_AUTH, "diff"),
-    ("privilege_escalation", VulnCategory.PRIVILEGE_ESCALATION, "diff"),
-    ("parameter_tampering", VulnCategory.PARAMETER_TAMPERING, "diff"),
-    ("workflow", VulnCategory.WORKFLOW, "diff"),
     ("session_fixation", VulnCategory.SESSION_FIXATION, "diff"),
     ("session_lifecycle", VulnCategory.SESSION_LIFECYCLE, "diff"),
 ]
+
+AUTH_SUPPORTED = [
+    ("idor", VulnCategory.IDOR), ("bola", VulnCategory.BOLA),
+    ("broken_object_auth", VulnCategory.BROKEN_OBJECT_AUTH),
+    ("privilege_escalation", VulnCategory.PRIVILEGE_ESCALATION),
+    ("parameter_tampering", VulnCategory.PARAMETER_TAMPERING),
+    ("workflow", VulnCategory.WORKFLOW),
+]
+
+
+def _authz_data(claim: str) -> dict:
+    common = {"version": "authz-v1", "field": "state",
+              "request": {"method": "GET", "url": f"{URL}/search"}}
+    if claim in {"idor", "bola", "broken_object_auth"}:
+        return {**common, "check": "horizontal_object", "attacker": "bob", "owner": "alice",
+                "resource": "1001", "own_resource": "1002", "field": "owner",
+                "baseline_expected": "bob",
+                "baseline": {"principal": "bob", "status": 200, "value": "bob"},
+                "owner_baseline": {"principal": "alice", "status": 200, "value": "alice"},
+                "anonymous": {"status": 401, "value": ""},
+                "candidate": {"principal": "bob", "status": 200, "value": "alice"}}
+    if claim == "privilege_escalation":
+        return {**common, "check": "vertical", "field": "scope",
+                "low_user": "alice", "admin_user": "admin", "required_marker": "admin",
+                "baseline": {"principal": "admin", "status": 200, "value": "admin"},
+                "candidate": {"principal": "alice", "status": 200, "value": "admin"}}
+    if claim == "parameter_tampering":
+        return {**common, "check": "parameter", "field": "role", "principal": "alice",
+                "original": "user", "forbidden": "admin", "before": "user", "after": "admin",
+                "before_status": 200, "mutation_status": 200, "after_status": 200,
+                "params": ["role"], "sensitive": False,
+                "request": {"method": "POST", "url": f"{URL}/account/role"},
+                "read_request": {"method": "GET", "url": f"{URL}/profile"}}
+    return {**common, "check": "workflow_skip", "field": "state", "principal": "alice",
+            "pending": "pending", "completed": "completed", "before": "pending",
+            "after": "completed", "before_status": 200, "final_status": 200,
+            "after_status": 200,
+            "control": {"valid_sequence_completed": True, "control_user": "bob"},
+            "request": {"method": "POST", "url": f"{URL}/workflow/final"}}
+
+
+def _authz_ev(claim: str, **over) -> Evidence:
+    data = _authz_data(claim)
+    data.update(over.pop("differential", {}))
+    return _ev(kind="diff", oracle="authz_diff", claim=claim, target=f"{URL}/search",
+               differential=data, **over)
 
 
 @pytest.mark.parametrize("claim,category,kind", SUPPORTED)
@@ -349,9 +390,30 @@ def test_valid_claim_specific_evidence_verifies_and_publishes(tmp_path, claim, c
     assert data["provenance"] == "verified" and data["verification"]["claim"] == claim
 
 
+@pytest.mark.parametrize("claim,category", AUTH_SUPPORTED)
+def test_typed_authorization_differential_verifies_and_publishes(tmp_path, claim, category):
+    r = _result(category=category, evidence=[_authz_ev(claim)])
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "verified" and record_problems(f) == []
+    assert f.verification.oracle == "authz_diff"
+    assert f.verification.differential == _authz_data(claim)
+    out = _gw(tmp_path).publish_finding(f)
+    data = json.loads(open(out["written"]).read())
+    assert data["provenance"] == "verified" and data["verification"]["claim"] == claim
+
+
+@pytest.mark.parametrize("claim,category", AUTH_SUPPORTED)
+def test_bare_diff_label_cannot_verify_an_authorization_claim(tmp_path, claim, category):
+    r = _result(category=category, evidence=[_ev(kind="diff", oracle="diff", claim=claim)])
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "unverified"
+    assert_blocked(tmp_path, f)
+
+
 def test_every_claim_in_the_policy_table_is_covered_by_a_supported_case():
     engine_claims = {c for c in CLAIM_ORACLES if c not in ("open_service", "known_vulnerability")}
-    assert engine_claims == {claim for claim, _, _ in SUPPORTED}
+    supported = {claim for claim, _, _ in SUPPORTED} | {claim for claim, _ in AUTH_SUPPORTED}
+    assert engine_claims == supported
 
 
 # --- 8. UNVERIFIED / INCONCLUSIVE / REJECTED stay distinct --------------------

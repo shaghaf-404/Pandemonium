@@ -59,7 +59,7 @@ def _run(base: str, config: AccessControlConfig, *, budget=None, timeout: float 
 def _assert_diff(result, claim: str):
     assert result.status == TestStatus.VERIFIED
     supporting = [e for e in result.evidence if e.kind == "diff"
-                  and e.oracle == "diff" and e.claim == claim]
+                  and e.oracle == "authz_diff" and e.claim == claim]
     assert supporting
     assert supporting[0].source == "access-control"
     assert supporting[0].independently_validated is True
@@ -87,7 +87,7 @@ def test_horizontal_bola_detects_cross_user_object(serve_access_app, access_apps
     assert finding.is_verified
     assert finding.confirmation == "exploit"
     assert finding.verification.claim == "bola"
-    assert finding.verification.oracle == "diff"
+    assert finding.verification.oracle == "authz_diff"
     assert finding.verification.source == "access-control"
     assert finding.exercise_run_id == "run-0001"
     assert finding.target_asset == "AC-LAB"
@@ -253,24 +253,38 @@ def test_reflected_input_without_state_change_is_not_a_finding(serve_access_app,
 def test_workflow_step_skipping_is_verified(serve_access_app, access_apps):
     _, base = serve_access_app("vulnerable")
     config = _config(base, access_apps, workflows=[
-        WorkflowProbe("approval", base + "/workflow/final", "alice",
-                      base + "/workflow/state"),
+        WorkflowProbe(
+            "approval", base + "/workflow/final", "alice", base + "/workflow/state",
+            valid_steps=(
+                RequestStep("POST", base + "/workflow/request", user="bob"),
+                RequestStep("POST", base + "/workflow/approve", {"target": "bob"},
+                            user="admin"),
+            ),
+            control_user="bob",
+        ),
     ])
     results, _, _, _ = _run(base, config)
     _assert_diff(results[0], "workflow")
-    assert results[0].observations["state"] == "completed"
+    assert results[0].observations["after"] == "completed"
     assert results[0].cwe_id == "CWE-841"
 
 
 def test_workflow_skipping_is_rejected_by_the_secure_control(serve_access_app, access_apps):
     _, base = serve_access_app("secure")
     config = _config(base, access_apps, workflows=[
-        WorkflowProbe("approval", base + "/workflow/final", "alice",
-                      base + "/workflow/state"),
+        WorkflowProbe(
+            "approval", base + "/workflow/final", "alice", base + "/workflow/state",
+            valid_steps=(
+                RequestStep("POST", base + "/workflow/request", user="bob"),
+                RequestStep("POST", base + "/workflow/approve", {"target": "bob"},
+                            user="admin"),
+            ),
+            control_user="bob",
+        ),
     ])
     results, _, _, _ = _run(base, config)
     assert results[0].status == TestStatus.REJECTED
-    assert results[0].observations["state"] == "pending"
+    assert results[0].observations["after"] == "pending"
 
 
 def test_valid_workflow_sequence_is_a_negative_control(serve_access_app, access_apps):
@@ -279,17 +293,17 @@ def test_valid_workflow_sequence_is_a_negative_control(serve_access_app, access_
         WorkflowProbe(
             "approval", base + "/workflow/final", "alice", base + "/workflow/state",
             valid_steps=(
-                RequestStep("POST", base + "/workflow/request", user="alice"),
-                RequestStep("POST", base + "/workflow/approve", {"target": "alice"},
+                RequestStep("POST", base + "/workflow/request", user="bob"),
+                RequestStep("POST", base + "/workflow/approve", {"target": "bob"},
                             user="admin"),
             ),
+            control_user="bob",
         ),
     ])
     results, _, _, _ = _run(base, config)
-    assert len(results) == 2
+    assert len(results) == 1
     assert results[0].status == TestStatus.REJECTED   # skipping is blocked
-    assert results[1].status == TestStatus.REJECTED   # valid sequence completes normally
-    assert results[1].observations["state"] == "completed"
+    assert results[0].observations["after"] == "pending"
 
 
 # --- safety and failure modes ---------------------------------------------

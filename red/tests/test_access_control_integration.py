@@ -80,7 +80,7 @@ def test_campaign_runs_access_control_and_publishes_verified_findings(
     assert payload["verification_state"] == "verified"
     assert payload["confirmation"] == "exploit"
     assert payload["verification"]["source"] == "access-control"
-    assert payload["verification"]["oracle"] == "diff"
+    assert payload["verification"]["oracle"] == "authz_diff"
     assert payload["verification"]["claim"] == "bola"
     assert "alice-lab-pass" not in json.dumps(payload)
 

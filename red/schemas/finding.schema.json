@@ -34,7 +34,8 @@
         "observed": { "type": "string", "minLength": 1 },
         "independently_validated": { "type": "boolean" },
         "strength": { "type": "string", "enum": ["oracle", "scanner"] },
-        "binding": { "type": "string" }
+        "binding": { "type": "string" },
+        "differential": { "type": ["object", "null"], "description": "Typed authorization differential (principals, exact field, baselines, candidate, control); Red re-validates it." }
       }
     },
     "created_at": { "type": "string" },
