@@ -36,7 +36,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from ..exceptions import PandemoniumRedError
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
@@ -163,7 +163,7 @@ _SENSITIVE_KEY_RE = re.compile(
 _QUERY_PAIR_RE = re.compile(r"([^\s?&=#]+)=([^\s&#]*)")
 
 
-def _sanitize_diagnostic(text: str) -> str:
+def _sanitize_diagnostic(text: str, extra_keys: "tuple | list | set" = ()) -> str:
     """Make an exception/diagnostic string safe to store.
 
     Credential-bearing URLs can reach here when the HTTP client embeds a full
@@ -171,12 +171,22 @@ def _sanitize_diagnostic(text: str) -> str:
     fragments and redacts the value of any sensitive ``name=value`` pair — passwords,
     tokens, secrets, session identifiers and the like — while leaving the host, path,
     error category and non-sensitive parameters intact for diagnosis.
+
+    ``extra_keys`` names additional parameter keys to redact whatever they are called
+    (e.g. an operator-configured ``pass_field`` such as ``pin`` or ``my_login_secret``
+    that the global pattern would not recognise). Keys are compared case-insensitively
+    and after URL-decoding, so an encoded field name (``my%20login%20secret``) still
+    matches.
     """
     text = re.sub(r"(https?://\S*?)#\S*", r"\1", text or "")   # strip URL fragments
+    extra = {str(k).strip().lower() for k in extra_keys if k and str(k).strip()}
 
     def _repl(match: "re.Match") -> str:
         key = match.group(1)
-        return f"{key}=<redacted>" if _SENSITIVE_KEY_RE.search(key) else match.group(0)
+        decoded = unquote_plus(key).lower()
+        sensitive = (_SENSITIVE_KEY_RE.search(key) or _SENSITIVE_KEY_RE.search(decoded)
+                     or key.lower() in extra or decoded in extra)
+        return f"{key}=<redacted>" if sensitive else match.group(0)
 
     return _QUERY_PAIR_RE.sub(_repl, text)
 
@@ -476,17 +486,24 @@ class WebSessionEngine(TestEngine):
             "session_fixation": self._session_fixation,
             "session_lifecycle": self._session_lifecycle,
         }.get(check)
+        # Redact the active probe's configured credential field names too, so a custom
+        # pass_field (e.g. "pin") in a failing GET-login URL is never exposed.
+        probe = hypothesis.data.get("probe")
+        secret_keys = (
+            (getattr(probe, "pass_field", ""), getattr(probe, "session_cookie", ""))
+            if probe is not None else ()
+        )
         try:
             if handler is None:
                 result = self._inconclusive(hypothesis, f"unknown check {check!r}")
             else:
                 result = handler(hypothesis, http, session)
         except BudgetExceeded as exc:
-            result = self._inconclusive(
-                hypothesis, _sanitize_diagnostic(f"request budget exhausted: {exc}"))
+            result = self._inconclusive(hypothesis, _sanitize_diagnostic(
+                f"request budget exhausted: {exc}", secret_keys))
         except (PandemoniumRedError, HttpPolicyError, OSError, http_client.HTTPException) as exc:
             result = self._inconclusive(hypothesis, _sanitize_diagnostic(
-                f"request failed safely: {type(exc).__name__}: {exc}"))
+                f"request failed safely: {type(exc).__name__}: {exc}", secret_keys))
         used = getattr(budget, "used", 0) - started
         result.requests_used = max(0, used)
         result.t_end = _now()
@@ -966,8 +983,15 @@ def _authenticated(anon: list, candidate: list) -> bool | None:
     base = [a for a in anon if a is not None]
     if not cand or not base:
         return None
-    if any(c.status >= 400 for c in cand):
+    # Candidate failures: only a *consistent* failure (every sample >= 400) is proof of
+    # no access. A mixture of success and failure (e.g. 200 then 500) is unstable and
+    # cannot prove either way -> INCONCLUSIVE. (All-failure, even mixed 4xx/5xx such as
+    # 401 then 500, is treated as consistent non-access: no sample demonstrated access.)
+    failures = [c.status >= 400 for c in cand]
+    if all(failures):
         return False
+    if any(failures):
+        return None
     anon_status = {a.status for a in base}
     cand_status = {c.status for c in cand}
     # A stable status transition is a strong signal, but a 3xx candidate is NOT: a
