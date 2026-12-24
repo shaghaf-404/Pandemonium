@@ -327,6 +327,17 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         elif isinstance(request, dict) and read_request.get("url") == request.get("url") \
                 and read_request.get("method") == request.get("method"):
             problems.append("authorization differential read-back is not independent of the mutation")
+        isolation = data.get("isolation")
+        if isolation == "restored":
+            for name in ("restore_status", "restored_status"):
+                if not _is_2xx(data.get(name)):
+                    problems.append(f"authorization differential {name} is not successful")
+            digest = data.get("restored_digest")
+            if not isinstance(digest, str) or not digest or digest != data.get("original_digest"):
+                problems.append("authorization differential does not prove the original "
+                                "value was restored")
+        elif isolation != "disposable":
+            problems.append("authorization differential has no mutation isolation")
         params = data.get("params")
         if not isinstance(params, list) or not params:
             problems.append("authorization differential has no submitted parameters")
@@ -374,18 +385,23 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
             if control.get("resource") and not resource_in_request(
                     control.get("resource"), control.get("request", {}).get("url", "")):
                 problems.append("workflow control resource is not bound to its request target")
-        attribution = data.get("attribution", "version")
-        if attribution not in {"version", "confirmation_reads"}:
+        # Only a conditional request ties the transition to the tested request:
+        # reading the state again cannot tell it apart from another actor's change.
+        if data.get("attribution") != "version":
             problems.append("workflow differential has an unsupported attribution mode")
-        if attribution == "version":
-            before_version = data.get("version_before")
-            after_version = data.get("version_after")
-            if not isinstance(before_version, str) or not before_version.strip():
-                problems.append("workflow differential has no version before the transition")
-            if not isinstance(after_version, str) or not after_version.strip():
-                problems.append("workflow differential has no version after the transition")
-            if before_version == after_version:
-                problems.append("workflow differential version did not change")
+        versions = {name: data.get(name) for name in (
+            "version_before", "version_after", "precondition_version", "response_version")}
+        for name, version in versions.items():
+            if not isinstance(version, str) or not version.strip():
+                problems.append(f"workflow differential has no {name}")
+        if versions["version_before"] == versions["version_after"]:
+            problems.append("workflow differential version did not change")
+        if versions["precondition_version"] != versions["version_before"]:
+            problems.append("workflow final request was not conditional on the pending version")
+        if versions["response_version"] != versions["version_after"]:
+            problems.append("workflow final response does not carry the resulting version")
+        if not isinstance(control, dict) or control.get("stale_precondition_status") != 412:
+            problems.append("workflow control does not prove the precondition is enforced")
     return [p for p in problems if p]
 
 

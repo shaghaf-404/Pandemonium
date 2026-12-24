@@ -12,9 +12,9 @@ verification policy and Gateway used by the Web & Session engine.
 | Horizontal IDOR | `ObjectProbe` with `category=idor` | A's own object, B's object as B, and B's object as A; A's response must expose B's stable owner marker. |
 | BOLA | `ObjectProbe` with `category=bola` | Same controlled differential, using a user-controlled object identifier. |
 | Vertical IDOR / privilege escalation | `VerticalProbe` | Admin baseline must expose the protected marker; the low-privilege request must expose the same marker. |
-| Hidden parameter tampering | `ParameterProbe` | Server-side read-back must change to the configured forbidden value. Reflected input alone is rejected. |
+| Hidden parameter tampering | `ParameterProbe` | Server-side read-back must change to the configured forbidden value, and the original value must then be restored and read back. Reflected input alone is rejected. |
 | Business-rule violations | `ParameterProbe` with `rule` | A protected owner/price/state field must actually change server-side. |
-| Workflow-step skipping | `WorkflowProbe` | The target principal must start pending, the final request must reach completed, and a distinct control principal must first complete the configured valid sequence. |
+| Workflow-step skipping | `WorkflowProbe` | The target principal must start pending, the final request must reach completed, a distinct control principal must first complete the configured valid sequence, and the transition must be bound to the tested request (`If-Match`). |
 
 `200 OK`, a missing/extra header, a reflected value, or a status-code change is
 never proof by itself. The engine requires the configured ownership or state
@@ -87,7 +87,10 @@ minimal vulnerable-fixture config:
       "read_url": "http://127.0.0.1:8090/profile",
       "state_field": "role",
       "original_value": "user",
-      "forbidden_value": "admin"
+      "forbidden_value": "admin",
+      "restore_url": "http://127.0.0.1:8090/account/role",
+      "restore_data": {"role": "user"},
+      "disposable": true
     },
     {
       "name": "price",
@@ -97,7 +100,10 @@ minimal vulnerable-fixture config:
       "read_url": "http://127.0.0.1:8090/order",
       "state_field": "price",
       "original_value": "100",
-      "forbidden_value": "1"
+      "forbidden_value": "1",
+      "restore_url": "http://127.0.0.1:8090/order/price",
+      "restore_data": {"price": "100"},
+      "disposable": true
     }
   ],
   "workflows": [
@@ -150,6 +156,23 @@ controls before any request is made.
   distinct `original_value`/`forbidden_value`. The original value must be
   observed before the mutation; reflected-only changes and error/denial
   read-backs are rejected.
+- `ParameterProbe` changes server state, so it must be undoable. Configure
+  `restore_url` and `restore_data`; without them, and without an explicit
+  `"disposable": true`, config loading fails and the engine sends nothing.
+  - The restoration is rehearsed on the unchanged state first. If it fails, the
+    tampered request is never sent. Enough budget for the restoration is
+    checked before the mutation.
+  - Any change is restored and read back, including after an error, a dropped
+    connection or an unexpected value. A finding needs a proven restoration.
+  - If restoration fails, the result is inconclusive with
+    `state_left_changed: true`: **reset the target by hand**.
+  - `disposable: true` declares throwaway state: it skips the rehearsal and
+    allows a probe without a restoration. Use it on a lab whose secure variant
+    also refuses the restoration request, otherwise that control is
+    inconclusive instead of rejected.
+  - Once any probe leaves state changed, later parameter probes in the run are
+    inconclusive and send nothing, because another route, host or field name
+    may be an alias for the same value.
 - `WorkflowProbe` needs a distinct `control_user` and a `valid_steps` sequence.
   The engine first proves the valid sequence reaches the completed state on the
   control principal, then checks that the target principal's state was pending
@@ -159,10 +182,19 @@ controls before any request is made.
 - Workflow state is read at least twice (`state_confirm_reads`) and must be
   stable. `attribution: "version"` requires the state response to carry an
   `ETag` (or `state_version_field`) that changes across the transition; a
-  missing or unchanged version is inconclusive. `confirmation_reads` is the
-  explicit fallback for a lab app with no versioning, and still requires the
-  repeated reads and a verified control. `resource` and `control_resource` bind
-  the target and control to the same logical workflow resource.
+  missing or unchanged version is inconclusive. `resource` and
+  `control_resource` bind the target and control to the same logical workflow
+  resource.
+- A version change alone does not show *who* changed the state. A workflow
+  finding therefore also requires all of the following, or it is inconclusive:
+  - the final endpoint enforces `If-Match`: during the control, a version that
+    cannot exist must be refused with `412`;
+  - the target's final request is sent with `If-Match` set to the pending
+    version that was read, so an earlier change by another actor is refused;
+  - the final response carries the resulting version (same header or field),
+    and it equals the version read back afterwards.
+- `attribution: "confirmation_reads"` still reports a denied transition as
+  rejected, but it cannot attribute a transition and never verifies.
 - Probe methods are restricted to `GET` and `POST`; config loading rejects
   anything else so a malformed config cannot trigger a destructive method.
 
@@ -241,6 +273,7 @@ Run the tests:
 ```bash
 python -m pytest -q tests/test_access_control_engine.py tests/test_access_control_integration.py
 python -m pytest -q tests/test_access_control_remediation.py tests/test_trust_boundary.py
+python -m pytest -q tests/test_access_control_isolation.py
 python -m pytest -q
 ```
 
@@ -256,13 +289,20 @@ python -m pytest -q
 | Business rules | `ParameterProbe.rule`, `_parameter` | `test_business_rule_violation_is_verified` | Implemented |
 | Deterministic verification | typed `authz_diff` + `AUTHORIZATION_CLAIMS` + Gateway | `test_*_is_verified`, `test_typed_authorization_differential_verifies_and_publishes`, Gateway tamper/rejected tests | Implemented |
 | Adversarial false positives | exact JSON state, denial-page rejection, mandatory workflow control | `tests/test_access_control_remediation.py` | Implemented |
+| Causal workflow attribution | `_send_final`, `_unattributable`, `trust.py` | `test_external_actor_transition_is_never_a_finding`, `test_campaign_does_not_publish_an_external_transition` | Implemented |
+| Mutation isolation | `_restoration_unavailable`, `_restore`, `trust.py` | `tests/test_access_control_isolation.py` | Implemented |
 | Allowlist enforcement | shared `HttpClient` | `test_out_of_scope_target_sends_no_request`; existing HTTP security suite | Implemented |
 | Credential redaction | shared `redaction` + result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results`, `test_sensitive_state_is_redacted_in_evidence_and_published_poc` | Implemented |
 
 ## Deferred capabilities
 
 - Advanced authentication bypass, JWT/API-specific authorization and SSRF.
-- Race conditions, concurrent state transitions and time-of-check/time-of-use.
+- Testing the target for race conditions and time-of-check/time-of-use bugs.
+- Workflow findings on targets without `If-Match` support (inconclusive). The
+  attribution also relies on the state version covering the prerequisites and
+  on the server applying the precondition atomically.
+- Attributing a parameter change when another actor writes the same forbidden
+  value between the tampered request and its read-back.
 - Business logic requiring real transactions, payments or persistent production
   data. Probes are read-only or operate on disposable fixture state.
 - Automatic discovery of ownership from arbitrary responses; ownership must be

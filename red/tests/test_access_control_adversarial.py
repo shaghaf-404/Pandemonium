@@ -103,7 +103,7 @@ def test_stale_workflow_version_is_not_attributable(
     _assert_not_publishable(tmp_path, result)
 
 
-def test_confirmation_reads_attribution_is_an_explicit_fallback(
+def test_confirmation_reads_cannot_attribute_a_transition(
         serve_access_app, access_apps, tmp_path):
     _, base = serve_access_app("vulnerable")
     results, _, _ = _run(base, access_apps, workflows=[
@@ -119,10 +119,10 @@ def test_confirmation_reads_attribution_is_an_explicit_fallback(
         ),
     ])
     result = results[0]
-    assert result.status == TestStatus.VERIFIED
-    finding = to_finding(result, exercise_run_id="run-0001", asset_id="AC-LAB")
-    assert finding.is_verified and record_problems(finding) == []
-    _gw(tmp_path).publish_finding(finding)
+    assert result.status == TestStatus.INCONCLUSIVE
+    assert "which actor" in result.observations["reason"]
+    assert not any(e.kind == "diff" for e in result.evidence)
+    _assert_not_publishable(tmp_path, result)
 
 
 def test_authorization_evidence_without_attestation_cannot_verify(
@@ -163,7 +163,8 @@ def test_operator_sensitive_value_is_redacted_from_publication(
         sensitive_fields=("price",),
         parameters=[
             ParameterProbe("price", base + "/order/price", "alice", {"price": "1"},
-                           base + "/order", "price", "100", "1"),
+                           base + "/order", "price", "100", "1",
+                           restore_url=base + "/order/price", restore_data={"price": "100"}),
         ],
     )
     result = results[0]

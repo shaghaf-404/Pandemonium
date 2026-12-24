@@ -187,48 +187,55 @@ def test_admin_access_is_a_negative_control(serve_access_app, access_apps):
 
 
 def test_role_parameter_tampering_is_verified(serve_access_app, access_apps):
-    _, base = serve_access_app("vulnerable")
+    app, base = serve_access_app("vulnerable")
     config = _config(base, access_apps, parameters=[
         ParameterProbe("role", base + "/account/role", "alice", {"role": "admin"},
-                       base + "/profile", "role", "user", "admin"),
+                       base + "/profile", "role", "user", "admin",
+                       restore_url=base + "/account/role", restore_data={"role": "user"}),
     ])
     results, _, _, _ = _run(base, config)
     _assert_diff(results[0], "parameter_tampering")
     assert results[0].observations["server_state_after"] == "admin"
+    assert app.state["roles"]["alice"] == "user"            # restored
     assert results[0].cwe_id == "CWE-472"
 
 
 def test_price_parameter_tampering_is_verified(serve_access_app, access_apps):
-    _, base = serve_access_app("vulnerable")
+    app, base = serve_access_app("vulnerable")
     config = _config(base, access_apps, parameters=[
         ParameterProbe("price", base + "/order/price", "alice", {"price": "1"},
-                       base + "/order", "price", "100", "1"),
+                       base + "/order", "price", "100", "1",
+                       restore_url=base + "/order/price", restore_data={"price": "100"}),
     ])
     results, _, _, _ = _run(base, config)
     _assert_diff(results[0], "parameter_tampering")
     assert results[0].observations["server_state_after"] == "1"
+    assert app.state["orders"]["alice"]["price"] == 100     # restored
 
 
 def test_business_rule_violation_is_verified(serve_access_app, access_apps):
-    _, base = serve_access_app("vulnerable")
+    app, base = serve_access_app("vulnerable")
     config = _config(base, access_apps, parameters=[
         ParameterProbe("ownership", base + "/order/owner", "alice",
                        {"owner_id": "bob"}, base + "/order", "owner", "alice", "bob",
-                       rule="Ownership transfer requires an administrator"),
+                       rule="Ownership transfer requires an administrator",
+                       restore_url=base + "/order/owner",
+                       restore_data={"owner_id": "alice"}),
     ])
     results, _, _, _ = _run(base, config)
     _assert_diff(results[0], "parameter_tampering")
     assert results[0].title == "Ownership transfer requires an administrator"
     assert results[0].observations["server_state_after"] == "bob"
+    assert app.state["orders"]["alice"]["owner"] == "alice"  # restored
 
 
 def test_tampering_is_rejected_by_the_secure_control(serve_access_app, access_apps):
     _, base = serve_access_app("secure")
     config = _config(base, access_apps, parameters=[
         ParameterProbe("role", base + "/account/role", "alice", {"role": "admin"},
-                       base + "/profile", "role", "user", "admin"),
+                       base + "/profile", "role", "user", "admin", disposable=True),
         ParameterProbe("price", base + "/order/price", "alice", {"price": "1"},
-                       base + "/order", "price", "100", "1"),
+                       base + "/order", "price", "100", "1", disposable=True),
     ])
     results, _, _, _ = _run(base, config)
     assert all(r.status == TestStatus.REJECTED for r in results)
@@ -239,7 +246,8 @@ def test_reflected_input_without_state_change_is_not_a_finding(serve_access_app,
     _, base = serve_access_app("vulnerable")
     config = _config(base, access_apps, parameters=[
         ParameterProbe("echo", base + "/echo/price", "alice", {"price": "1"},
-                       base + "/order", "price", "100", "1"),
+                       base + "/order", "price", "100", "1",
+                       restore_url=base + "/order/price", restore_data={"price": "100"}),
     ])
     results, _, _, _ = _run(base, config)
     assert results[0].status == TestStatus.REJECTED
@@ -457,7 +465,9 @@ def test_config_from_dict_builds_probes():
                         "user": "alice", "params": {"role": "admin"},
                         "read_url": "http://127.0.0.1:9999/me",
                         "state_field": "role", "original_value": "user",
-                        "forbidden_value": "admin"}],
+                        "forbidden_value": "admin",
+                        "restore_url": "http://127.0.0.1:9999/x",
+                        "restore_data": {"role": "user"}}],
         "workflows": [{"name": "w", "final_url": "http://127.0.0.1:9999/f",
                        "user": "alice", "state_url": "http://127.0.0.1:9999/s",
                        "control_user": "bob",

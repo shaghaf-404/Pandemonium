@@ -408,6 +408,9 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
         line = (f"  {test_result.category.value:20} {finding.verification_state:12} "
                 f"{finding.confirmation:13} {test_result.title}")
         print((_ok if finding.is_verified else _dim)(line))
+        if test_result.observations.get("state_left_changed"):
+            print(_bad("  target state was left changed by this probe; "
+                       "reset the target before the next run"))
         if test_result.status == TestStatus.REJECTED:
             rejected += 1
         if finding.is_verified:

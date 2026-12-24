@@ -86,7 +86,8 @@ def test_error_page_read_back_is_not_parameter_tampering(serve_access_app, acces
     _, base = serve_access_app("vulnerable")
     results, _, _ = _run(base, access_apps, parameters=[
         ParameterProbe("price", base + "/order/price", "alice", {"price": "1"},
-                       base + "/profile/error-after", "price", "100", "1"),
+                       base + "/profile/error-after", "price", "100", "1",
+                       disposable=True),
     ])
     result = results[0]
     assert result.status == TestStatus.INCONCLUSIVE
@@ -130,15 +131,18 @@ def test_failed_login_cookie_does_not_establish_an_identity(serve_access_app, ac
 
 def test_sensitive_state_is_redacted_in_evidence_and_published_poc(
         serve_access_app, access_apps, tmp_path):
-    _, base = serve_access_app("vulnerable")
+    app, base = serve_access_app("vulnerable")
     results, _, _ = _run(base, access_apps, parameters=[
         ParameterProbe("password", base + "/account/password", "alice",
                        {"password": "forbidden-lab-pass"},
                        base + "/profile/password", "password",
-                       "initial-lab-pass", "forbidden-lab-pass"),
+                       "initial-lab-pass", "forbidden-lab-pass",
+                       restore_url=base + "/account/password",
+                       restore_data={"password": "initial-lab-pass"}),
     ])
     result = results[0]
     assert result.status == TestStatus.VERIFIED
+    assert app.state["passwords"]["alice"] == "initial-lab-pass"
     evidence = [e for e in result.evidence if e.kind == "diff"][0]
     assert evidence.differential["sensitive"] is True
     assert "forbidden-lab-pass" not in json.dumps(result.to_dict())

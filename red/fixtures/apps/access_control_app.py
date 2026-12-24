@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -126,7 +127,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._profile_error_after()
         elif path == "/profile/password":
             self._password_state()
-        elif path == "/order":
+        elif path in ("/order", "/v2/order"):
             self._order()
         elif path == "/workflow/state":
             self._workflow_state()
@@ -272,8 +273,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._change_role()
         elif path == "/account/password":
             self._change_password()
-        elif path == "/order/price":
+        elif path in ("/order/price", "/v2/order/price"):
+            # Two routes, one server-side price: an endpoint alias.
             self._change_price()
+        elif path == "/order/price/error":
+            self._change_price_then_fail(drop=False)
+        elif path == "/order/price/drop":
+            self._change_price_then_fail(drop=True)
         elif path == "/order/owner":
             self._change_owner()
         elif path == "/echo/price":
@@ -348,6 +354,17 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.state["orders"][user]["price"] = price
         self._send_json(200, {"updated": True, "price": price})
 
+    def _change_price_then_fail(self, *, drop: bool) -> None:
+        # The write is applied, but the client never sees a success response.
+        user = self._require_user()
+        if not user:
+            return
+        self.server.state["orders"][user]["price"] = int(_form(self).get("price", "0"))
+        if drop:
+            self.close_connection = True
+            return
+        self._send_json(500, {"error": "internal error"})
+
     def _change_owner(self) -> None:
         user = self._require_user()
         if not user:
@@ -394,12 +411,31 @@ class _Handler(BaseHTTPRequestHandler):
         user = self._require_user()
         if not user:
             return
-        state = self.server.state["workflows"][user]
-        if self.server.mode == "secure" and state != "approved":
-            self._send_json(409, {"error": "approval required", "state": state})
-            return
-        self.server.state["workflows"][user] = "completed"
-        self._send_json(200, {"state": "completed"})
+        state = self.server.state
+        # Lab-only race: another actor touches alice's workflow while her final
+        # request is in flight. See ``state["race"]`` in AccessControlApp.
+        race = state["race"] if user == "alice" else ""
+        with self.server.workflow_lock:
+            if race == "complete-before":
+                state["workflows"][user] = "completed"
+            elif race == "approve-before":
+                state["workflows"][user] = "approved"
+            current = state["workflows"][user]
+            etag = f'"{user}:{current}"'
+            expected = self.headers.get("If-Match")
+            if state["honour_if_match"] and expected is not None and expected != etag:
+                self._send_json(412, {"error": "precondition failed"}, etag=etag)
+                return
+            if race == "noop-then-complete":
+                # This request changes nothing; the other actor completes it.
+                state["workflows"][user] = "completed"
+                self._send_json(200, {"accepted": True}, etag=etag)
+                return
+            if self.server.mode == "secure" and current != "approved":
+                self._send_json(409, {"error": "approval required", "state": current})
+                return
+            state["workflows"][user] = "completed"
+            self._send_json(200, {"state": "completed"}, etag=f'"{user}:completed"')
 
     def do_HEAD(self):
         self.do_GET()
@@ -427,8 +463,13 @@ class AccessControlApp(ThreadingHTTPServer):
             "workflows": {name: "pending" for name in ACCOUNTS},
             "passwords": {name: "initial-lab-pass" for name in ACCOUNTS},
             "error_reads": 0,
+            # Whether /workflow/final evaluates If-Match (RFC 9110, 13.1.1).
+            "honour_if_match": True,
+            # "", "complete-before", "approve-before" or "noop-then-complete".
+            "race": "",
             "requests": [],
         }
+        self.workflow_lock = threading.Lock()
         super().__init__((host, port), _Handler)
 
 

@@ -9,10 +9,12 @@ needs a controlled differential:
 * vertical access: an admin baseline must expose the protected marker, then the
   low-privilege request must expose the same marker;
 * parameter/business-rule tampering: a server-side read-back must change to the
-  forbidden value; reflected input alone is never enough;
+  forbidden value; reflected input alone is never enough. The original value is
+  restored and read back, unless the operator declares the state disposable;
 * workflow skipping: the target must start in the configured pending state and
   reach the protected final state; a distinct control principal must first
-  complete the configured valid prerequisite sequence.
+  complete the configured valid prerequisite sequence. The final request is
+  conditional (``If-Match``), so only a transition it caused can verify.
 
 All requests use the shared :class:`HttpClient` (allowlist, DNS pinning, budget,
 timeouts, response limits). Credentials live only in the session manager and
@@ -24,6 +26,7 @@ import hashlib
 import http.client as http_client
 import json
 import re
+import secrets
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, quote, unquote_plus, urlencode, urlsplit, urlunsplit
@@ -35,7 +38,7 @@ from ..redaction import (is_sensitive_name, normalize_sensitive_names, redact,
 from ..trust import AUTHORIZATION_ORACLE
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
-from .http import HttpClient, HttpPolicyError, Response
+from .http import HttpClient, HttpPolicyError, Response, _parse_request_url
 from .session import AuthContext, SessionManager, SyntheticAccount
 
 __all__ = [
@@ -51,6 +54,10 @@ __all__ = [
 
 _MAX_HYPOTHESES = 60
 _SAFE_METHODS = frozenset({"GET", "POST"})
+_RESTORE_ATTEMPTS = 2
+#: Failures of one request that must end in a safe result, never in a crash.
+_REQUEST_ERRORS = (PandemoniumRedError, HttpPolicyError, OSError,
+                   http_client.HTTPException, ValueError, KeyError)
 
 
 class AccessControlError(PandemoniumRedError):
@@ -126,12 +133,13 @@ class ParameterProbe:
     rule: str = ""
     headers: dict = field(default_factory=dict)
     cookies: dict = field(default_factory=dict)
-    #: Optional, explicitly configured restoration operation.  No restoration
-    #: request is invented when this is absent.
+    #: Explicitly configured restoration operation.  No restoration request is
+    #: invented when this is absent: the probe then sends nothing at all, unless
+    #: the operator declares the target state ``disposable``.
     restore_url: str = ""
     restore_method: str = "POST"
     restore_data: dict = field(default_factory=dict)
-    disposable: bool = True
+    disposable: bool = False
     category: VulnCategory = VulnCategory.PARAMETER_TAMPERING
     cwe: str = "CWE-472"
 
@@ -156,7 +164,9 @@ class WorkflowProbe:
     state_version_header: str = "ETag"
     state_version_field: str = ""
     state_confirm_reads: int = 2
-    attribution: str = "version"     # version | confirmation_reads
+    #: ``version`` can verify; ``confirmation_reads`` observes a transition but
+    #: cannot attribute it, so it is never better than INCONCLUSIVE.
+    attribution: str = "version"
     headers: dict = field(default_factory=dict)
     cookies: dict = field(default_factory=dict)
     category: VulnCategory = VulnCategory.WORKFLOW
@@ -223,6 +233,10 @@ class AccessControlConfig:
                 raise ValueError(f"parameter probe references unknown principal {probe.user!r}")
             if probe.restore_url and not probe.disposable and not probe.restore_data:
                 raise ValueError("parameter restoration requires restore_data")
+            if strict and not probe.disposable and not probe.restore_url:
+                raise ValueError(
+                    "parameter probe requires restore_url and restore_data, "
+                    "or an explicit \"disposable\": true")
         for probe in self.workflows:
             for name in (probe.user, probe.control_user):
                 if name and name not in names:
@@ -335,6 +349,9 @@ class AccessControlConfig:
             forbidden = _required(item, "forbidden_value", "parameter probe")
             if original == forbidden:
                 raise ValueError("parameter probe original_value and forbidden_value must differ")
+            disposable = item.get("disposable", False)
+            if not isinstance(disposable, bool):
+                raise ValueError("parameter probe disposable must be true or false")
             parameters.append(ParameterProbe(
                 name=str(item.get("name", "parameter")),
                 endpoint=_validate_url(_required(item, "endpoint", "parameter probe"),
@@ -356,7 +373,7 @@ class AccessControlConfig:
                              if item.get("restore_url") else ""),
                 restore_method=_method(item.get("restore_method"), "POST"),
                 restore_data={str(k): str(v) for k, v in (item.get("restore_data") or {}).items()},
-                disposable=bool(item.get("disposable", True)),
+                disposable=disposable,
                 category=_category(item.get("category", "parameter_tampering")),
                 cwe=str(item.get("cwe", "CWE-472")),
             ))
@@ -657,7 +674,8 @@ class AccessControlEngine(TestEngine):
         self._run_id = ""
         self._sensitive_names: tuple[str, ...] = normalize_sensitive_names(
             self.config.sensitive_fields)
-        self._mutated_keys: set = set()
+        #: Name of the probe that left server state changed in this run, if any.
+        self._state_changed_by: str | None = None
         self._seen_findings: dict[tuple, str] = {}
 
     @property
@@ -703,7 +721,7 @@ class AccessControlEngine(TestEngine):
         self._run_id = str(getattr(ctx, "exercise_run_id", "") or "")
         self._sensitive_names = normalize_sensitive_names(
             tuple(getattr(self.config, "sensitive_fields", ()) or ()))
-        self._mutated_keys = set()
+        self._state_changed_by = None
         self._seen_findings = {}
         self._prepare_identities(session, http)
         results: list[TestResult] = []
@@ -1123,11 +1141,12 @@ class AccessControlEngine(TestEngine):
         if probe.read_url == probe.endpoint and probe.read_method == probe.method:
             return self._inconclusive(
                 h, "parameter read-back must be independent of the mutation request")
-        state_key = (probe.endpoint, probe.read_url, probe.state_field, probe.user)
-        if state_key in self._mutated_keys:
+        if self._state_changed_by is not None:
+            # Routes, hosts and field names can all alias one server-side value,
+            # so no later baseline in this run is known to be independent.
             return self._inconclusive(
-                h, "this mutable state was already changed by an earlier probe; "
-                   "an independent original baseline is no longer available")
+                h, f"probe {self._state_changed_by!r} left server state changed; an "
+                   "independent original baseline is no longer available in this run")
         if not probe.disposable and not probe.restore_url:
             return self._inconclusive(
                 h, "parameter probe is not disposable and has no configured restoration")
@@ -1158,45 +1177,55 @@ class AccessControlEngine(TestEngine):
         if before == probe.forbidden_value:
             return self._inconclusive(
                 h, "server-side state already had the forbidden value before the request")
-        mutation = self._send(http, probe.method, probe.endpoint, probe.params, auth,
-                              request_headers, request_cookies)
-        after_resp = self._send(http, probe.read_method, probe.read_url, {}, auth,
-                                request_headers, request_cookies)
-        after = _response_field(after_resp, probe.state_field)
+        if probe.restore_url:
+            reason = self._restoration_unavailable(probe, http, auth, sensitive, observations)
+            if reason:
+                return self._inconclusive(h, reason, observations=observations)
+
+        mutation = after_resp = None
+        failure = after = ""
+        try:
+            mutation = self._send(http, probe.method, probe.endpoint, probe.params, auth,
+                                  request_headers, request_cookies)
+            after_resp = self._send(http, probe.read_method, probe.read_url, {}, auth,
+                                    request_headers, request_cookies)
+            after = _response_field(after_resp, probe.state_field)
+        except _REQUEST_ERRORS as exc:
+            # The server may have applied the write before the request failed.
+            failure = f"{type(exc).__name__}: {exc}"
+        unchanged = (after_resp is not None and not _error_response(after_resp)
+                     and after == before)
         observations.update({
-            "mutation_status": mutation.status, "after_status": after_resp.status,
+            "mutation_status": mutation.status if mutation else 0,
+            "after_status": after_resp.status if after_resp else 0,
             "server_state_after": self._safe_value(after, sensitive),
-            "forbidden_value_reflected": probe.forbidden_value in (mutation.body or ""),
+            "forbidden_value_reflected": probe.forbidden_value in (
+                (mutation.body if mutation else "") or ""),
         })
+        restored = False
+        if not unchanged:
+            restored = bool(probe.restore_url) and self._restore(
+                probe, http, auth, sensitive, observations)
+            if not restored:
+                self._state_changed_by = probe.name
+                observations["state_left_changed"] = True
+        if probe.restore_url and not unchanged and not restored:
+            return self._inconclusive(
+                h, "state was changed but restoration could not be verified",
+                observations=observations)
+        if failure:
+            return self._inconclusive(
+                h, f"request failed safely: {failure}", observations=observations)
         if not _ok(mutation) or _error_response(mutation):
-            if 400 <= mutation.status < 500:
+            if 400 <= mutation.status < 500 and unchanged:
                 return self._rejected(h, "server rejected the tampered request",
                                       probe, "request denied", observations=observations)
-            return self._inconclusive(h, "server returned a non-success mutation response")
+            return self._inconclusive(h, "server returned a non-success mutation response",
+                                      observations=observations)
         if _error_response(after_resp):
-            return self._inconclusive(h, "server-side read-back was an error or denial")
-        if after != before:
-            self._mutated_keys.add(state_key)
+            return self._inconclusive(h, "server-side read-back was an error or denial",
+                                      observations=observations)
         if after == probe.forbidden_value and after != before:
-            restore_failed = False
-            if probe.restore_url:
-                restore = self._send(http, probe.restore_method, probe.restore_url,
-                                     probe.restore_data, auth,
-                                     request_headers, request_cookies)
-                restored_resp = self._send(http, probe.read_method, probe.read_url, {}, auth,
-                                           request_headers, request_cookies)
-                restored = _response_field(restored_resp, probe.state_field)
-                observations["restore_status"] = restore.status
-                observations["restored_value"] = self._safe_value(restored, sensitive)
-                if (not _ok(restore) or _error_response(restore)
-                        or _error_response(restored_resp)
-                        or restored != probe.original_value):
-                    restore_failed = True
-                    observations["cleanup_error"] = "restoration could not be verified"
-            if restore_failed:
-                return self._inconclusive(
-                    h, "state was changed but restoration could not be verified",
-                    observations=observations)
             differential = {
                 "version": "authz-v1", "check": "parameter",
                 "principal": probe.user, "field": probe.state_field,
@@ -1211,10 +1240,18 @@ class AccessControlEngine(TestEngine):
                 "after_digest": _digest_value(after),
                 "before_status": before_resp.status, "mutation_status": mutation.status,
                 "after_status": after_resp.status,
+                "isolation": "restored" if restored else "disposable",
                 "resource": probe.endpoint,
                 "request": {"method": probe.method, "url": probe.endpoint},
                 "read_request": {"method": probe.read_method, "url": probe.read_url},
             }
+            if restored:
+                differential.update({
+                    "restore_status": observations["restore_status"],
+                    "restored_status": observations["restored_status"],
+                    # _restore() only succeeds on an exact match with this value.
+                    "restored_digest": _digest_value(probe.original_value),
+                })
             result = self._result(
                 h, TestStatus.VERIFIED,
                 title=probe.rule or f"Unauthorized state change: {probe.name}",
@@ -1239,9 +1276,73 @@ class AccessControlEngine(TestEngine):
                 "client-side reflection is not a server-side rule violation",
                 observations=observations)
         if not after:
-            return self._inconclusive(h, "server-side state could not be read after mutation")
+            return self._inconclusive(h, "server-side state could not be read after mutation",
+                                      observations=observations)
         return self._inconclusive(
-            h, "server-side state changed, but not to the configured forbidden value")
+            h, "server-side state changed, but not to the configured forbidden value",
+            observations=observations)
+
+    def _restoration_unavailable(self, probe: ParameterProbe, http: HttpClient,
+                                 auth: AuthContext, sensitive: bool,
+                                 observations: dict) -> str:
+        """Why the mutation must not be sent, or '' when it can be undone.
+
+        Runs while the state still holds its original value. A disposable probe
+        skips the rehearsal: its operator accepted that state may stay changed.
+        """
+        rehearsal = 0 if probe.disposable else 3
+        needed = rehearsal + 2 + 2 * _RESTORE_ATTEMPTS
+        budget = getattr(http, "budget", None)
+        if budget is not None:
+            hosts = {_parse_request_url(url).host
+                     for url in (probe.endpoint, probe.read_url, probe.restore_url)}
+            if min([budget.remaining(), *map(budget.remaining_for, hosts)]) < needed:
+                return ("request budget is too low to change the state and restore it "
+                        f"({needed} requests needed)")
+        if rehearsal and not self._restore(probe, http, auth, sensitive, observations,
+                                           attempts=1):
+            try:
+                intact = _response_field(
+                    self._send(http, probe.read_method, probe.read_url, {}, auth,
+                               probe.headers, probe.cookies),
+                    probe.state_field) == probe.original_value
+            except _REQUEST_ERRORS:
+                intact = False
+            if not intact:
+                # The configured restoration itself writes a different value.
+                self._state_changed_by = probe.name
+                observations["state_left_changed"] = True
+                return ("the configured restoration did not preserve the original value; "
+                        "the tampered request was not sent")
+            return ("restoration rehearsal failed on the unchanged state; "
+                    "the tampered request was not sent")
+        for key in ("restore_status", "restored_status", "restored_value"):
+            observations.pop(key, None)
+        return ""
+
+    def _restore(self, probe: ParameterProbe, http: HttpClient, auth: AuthContext,
+                 sensitive: bool, observations: dict, *,
+                 attempts: int = _RESTORE_ATTEMPTS) -> bool:
+        """Send the configured restoration and prove it with a server read-back."""
+        for _ in range(attempts):
+            try:
+                restore = self._send(http, probe.restore_method, probe.restore_url,
+                                     probe.restore_data, auth, probe.headers, probe.cookies)
+                read = self._send(http, probe.read_method, probe.read_url, {}, auth,
+                                  probe.headers, probe.cookies)
+            except _REQUEST_ERRORS:
+                continue
+            value = _response_field(read, probe.state_field)
+            observations.update({
+                "restore_status": restore.status, "restored_status": read.status,
+                "restored_value": self._safe_value(value, sensitive),
+            })
+            if (_ok(restore) and not _error_response(restore)
+                    and not _error_response(read) and value == probe.original_value):
+                observations.pop("cleanup_error", None)
+                return True
+        observations["cleanup_error"] = "restoration could not be verified"
+        return False
 
     # -- E. workflow skipping ---------------------------------------------
 
@@ -1250,12 +1351,29 @@ class AccessControlEngine(TestEngine):
         state = self._send(http, "GET", probe.state_url, {}, auth,
                            probe.headers, probe.cookies)
         value = _response_field(state, probe.state_field)
-        version = ""
+        return state, value, self._workflow_version(state, probe)
+
+    @staticmethod
+    def _workflow_version(resp: Response, probe: WorkflowProbe) -> str:
+        """The server-issued state version, as an entity-tag usable in ``If-Match``."""
         if probe.state_version_header:
-            version = str(state.header(probe.state_version_header) or "").strip()
-        if not version and probe.state_version_field:
-            version = _response_field(state, probe.state_version_field)
-        return state, value, version
+            version = str(resp.header(probe.state_version_header) or "").strip()
+            if version:
+                return version
+        if probe.state_version_field:
+            version = _response_field(resp, probe.state_version_field)
+            if version:
+                return f'"{version}"'
+        return ""
+
+    def _send_final(self, probe: WorkflowProbe, http: HttpClient, auth: AuthContext,
+                    version: str) -> Response:
+        """Send the final transition, conditional on ``version`` when one is known."""
+        headers = {k: v for k, v in probe.headers.items() if k.lower() != "if-match"}
+        if version:
+            headers["If-Match"] = version
+        return self._send(http, probe.final_method, probe.final_url, probe.final_data,
+                          auth, headers, probe.cookies)
 
     def _confirmed_workflow_state(self, http: HttpClient, probe: WorkflowProbe,
                                   auth: AuthContext) -> tuple[str, Response | None, str, str]:
@@ -1285,7 +1403,13 @@ class AccessControlEngine(TestEngine):
 
     def _workflow_control(self, probe: WorkflowProbe, http: HttpClient,
                           session: SessionManager) -> tuple[bool, str, dict]:
-        """Run the mandatory valid-sequence control on a distinct principal."""
+        """Run the mandatory valid-sequence control on a distinct principal.
+
+        The control also establishes whether the final endpoint evaluates
+        ``If-Match``: the same request with a version that cannot exist must be
+        refused with 412 and change nothing. Without that, a later success does
+        not show which actor caused the transition.
+        """
         control_user = probe.control_user.strip()
         if not probe.valid_steps:
             return False, "no valid workflow sequence is configured", {}
@@ -1311,11 +1435,28 @@ class AccessControlEngine(TestEngine):
                                   step.headers, step.cookies)
                 if not _ok(resp) or _error_response(resp):
                     return False, f"control prerequisite {step.method} {step.url} failed", control
-            final = self._send(http, probe.final_method, probe.final_url,
-                               probe.final_data, auth, probe.headers, probe.cookies)
+            final = None
+            final_before = before_version
+            if probe.attribution == "version":
+                stale = self._send_final(probe, http, auth,
+                                         f'"pandemonium-stale-{secrets.token_hex(8)}"')
+                control["stale_precondition_status"] = stale.status
+                reason, _, ready, final_before = self._confirmed_workflow_state(
+                    http, probe, auth)
+                if reason:
+                    return False, reason, control
+                if ready == probe.completed_value:
+                    # If-Match was ignored: the valid sequence has just completed.
+                    final = stale
+                    control["stale_precondition_status"] = 0
+            if final is None:
+                final = self._send_final(
+                    probe, http, auth,
+                    final_before if probe.attribution == "version" else "")
             reason, after_resp, after, after_version = self._confirmed_workflow_state(
                 http, probe, auth)
             control.update({"final_status": final.status, "after": after,
+                            "response_version": self._workflow_version(final, probe),
                             "after_status": after_resp.status if after_resp else 0,
                             "after_version": after_version})
             version_unchanged = (probe.attribution == "version" and before_version
@@ -1367,16 +1508,22 @@ class AccessControlEngine(TestEngine):
                 h, "workflow baseline did not match the configured pending state")
         supplied = self._request_inputs(probe.final_data, probe.final_url,
                                         probe.headers, probe.cookies)
-        final = self._send(http, probe.final_method, probe.final_url,
-                           probe.final_data, auth, probe.headers, probe.cookies)
+        precondition = before_version if probe.attribution == "version" else ""
+        final = self._send_final(probe, http, auth, precondition)
+        response_version = self._workflow_version(final, probe)
         reason, after_resp, after, after_version = self._confirmed_workflow_state(
             http, probe, auth)
         observations.update({
             "final_status": final.status,
+            "precondition_version": precondition, "response_version": response_version,
             "after_status": after_resp.status if after_resp else 0,
             "after": self._safe_value(after, sensitive),
             "after_version": after_version,
         })
+        if final.status == 412:
+            return self._inconclusive(
+                h, "workflow state changed before the final request was applied; "
+                   "another actor is modifying it", observations=observations)
         if not _ok(final) or _error_response(final):
             if after != before:
                 return self._inconclusive(
@@ -1398,11 +1545,10 @@ class AccessControlEngine(TestEngine):
                                   observations=observations)
         if after != probe.completed_value:
             return self._inconclusive(h, "workflow state was ambiguous after the final request")
-        if (probe.attribution == "version" and before_version and after_version
-                and before_version == after_version):
-            return self._inconclusive(
-                h, "workflow version did not change; transition is not attributable",
-                observations=observations)
+        reason = self._unattributable(probe, control, before_version, after_version,
+                                      response_version)
+        if reason:
+            return self._inconclusive(h, reason, observations=observations)
         differential = {
             "version": "authz-v1", "check": "workflow_skip",
             "principal": probe.user, "field": probe.state_field,
@@ -1413,6 +1559,7 @@ class AccessControlEngine(TestEngine):
             "after_status": after_resp.status if after_resp else 0,
             "version_before": before_version, "version_after": after_version,
             "attribution": probe.attribution,
+            "precondition_version": precondition, "response_version": response_version,
             "resource": resource,
             "control": safe_control,
             "request": {"method": probe.final_method, "url": probe.final_url},
@@ -1436,6 +1583,29 @@ class AccessControlEngine(TestEngine):
                    f"version_before={before_version} version_after={after_version}")
         self._http_metadata(result, after_resp, "workflow state read-back")
         return result
+
+    @staticmethod
+    def _unattributable(probe: WorkflowProbe, control: dict, before_version: str,
+                        after_version: str, response_version: str) -> str:
+        """Why the observed transition is not proven to be ours, or ''.
+
+        The server must (1) evaluate ``If-Match``, so an accepted request was
+        applied to the exact pending version that was read, and (2) return the
+        resulting version, which must be the one read back afterwards. A change
+        by anyone else before, during or after the request breaks one of them.
+        """
+        if probe.attribution != "version":
+            return ("repeated reads cannot show which actor caused the transition; "
+                    "use version attribution")
+        if control.get("stale_precondition_status") != 412:
+            return ("final endpoint does not enforce If-Match; the transition "
+                    "cannot be attributed to the tested request")
+        if not before_version or before_version == after_version:
+            return "workflow version did not change; transition is not attributable"
+        if not response_version or response_version != after_version:
+            return ("final response does not carry the resulting state version; "
+                    "the transition cannot be attributed to the tested request")
+        return ""
 
     def _rejected(self, h: Hypothesis, reason: str, probe: object,
                   detail: str, *, observations: dict | None = None) -> TestResult:
