@@ -186,17 +186,17 @@ class Corpus:
         self.frameworks = {}
         self.controls = {}
         for path in sorted(Path(directory).glob("*.json")):
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8"))
             if "controls" not in data:
                 continue
             fid = data["framework_id"]
             self.frameworks[fid] = {key: data[key] for key in ("framework_id", "name", "aliases", "note")}
             self.frameworks[fid].update({key: data.get(key) for key in (
-                "version", "source_reference", "licence", "coverage", "review_status", "assessment_scales") if key in data})
+                "version", "source_reference", "licence", "coverage", "review_status", "verification_note", "assessment_scales") if key in data})
             self.frameworks[fid]["control_count"] = len(data["controls"])
             for control in data["controls"]:
                 self.controls[control["control_id"]] = {**control, "framework_id": fid}
-        crosswalk = json.loads((Path(directory) / "crosswalk.json").read_text())
+        crosswalk = json.loads((Path(directory) / "crosswalk.json").read_text(encoding="utf-8"))
         self.scope_overlaps = crosswalk.get("scope_overlaps", {})
         self.links = []
         for source, target, relationship, rationale in crosswalk["links"]:
@@ -460,7 +460,7 @@ def llm_mappings(clause, candidates, corpus, timeout=None):
             "provenance": "ai_inferred",
             "review_status": "pending_human_review",
         })
-    return accepted, rejected
+    return accepted, rejected, bool(reply.run["cached"])
 
 
 def detect_conflicts(corpus, sources):
@@ -570,7 +570,7 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
     # One time limit for the whole document: a slow local model must not hold the upload open.
     ai_limit = llm.document_seconds()
     ai_deadline = time.monotonic() + ai_limit
-    ai_clauses = ai_skipped = 0
+    ai_clauses = ai_cached = ai_skipped = 0
     for clause in clauses:
         obligations = extract_obligations(clause["text"])
         clause_ref = {"source": source, "clause_id": clause["clause_id"], "page": clause.get("page"),
@@ -588,7 +588,8 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
             ai_skipped += 1
         elif use_llm and candidates and (normative or obligations):
             try:
-                mappings, rejected = llm_mappings(clause, candidates, corpus, min(remaining, llm.timeout_seconds()))
+                mappings, rejected, cached = llm_mappings(clause, candidates, corpus, min(remaining, llm.timeout_seconds()))
+                ai_cached += cached
                 ai_clauses += 1
             except llm.LLMError as exc:
                 llm_errors.append({"clause_id": clause["clause_id"], "error": str(exc)})
@@ -638,7 +639,7 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
         "source": source,
         "frameworks": frameworks,
         "engine": {**llm.describe(), "used_llm": ai_clauses > 0 and not llm_errors, "llm_errors": llm_errors,
-                   "ai_clauses": ai_clauses, "ai_skipped_by_time_limit": ai_skipped, "ai_time_limit_sec": ai_limit,
+                   "ai_clauses": ai_clauses, "ai_cached_clauses": ai_cached, "ai_skipped_by_time_limit": ai_skipped, "ai_time_limit_sec": ai_limit,
                    "retrieval": "tf-idf + concept vocabulary over pre-loaded catalogs"},
         "summary": {"clauses": len(requirements), **summary,
                     "conflicts": sum(1 for c in conflicts if c["kind"] == "conflict"),

@@ -9,6 +9,7 @@ a person to review; they do not give legal advice and use no language model.
 import hashlib
 import json
 import re
+from datetime import datetime
 
 from common import text_field
 from ingest import IngestError, ingest
@@ -63,7 +64,7 @@ FIGURE_WORDS = (
 )
 FIGURE_WORD = re.compile(r"\b(?:" + "|".join(f"(?P<{kind}>{words})" for kind, words in FIGURE_WORDS) + r")\b", re.I)
 
-# type: (title, severity, explanation, recommended improvement)
+# Issue kind: (title, severity, explanation, recommended improvement)
 ISSUES = {
     "vague_uptime_commitment": (
         "Vague uptime commitment", "high",
@@ -278,6 +279,52 @@ def analyse(clauses, profile):
     findings.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["finding_id"]))
     covered = {name: [c["citation"] for c in about(name)] for name in TOPICS}
     return clauses, promises, findings, covered
+
+
+# Blue's incident severity and the severity levels suppliers use. An assumption, shown with every result.
+SEVERITY_LEVELS = {"critical": ("severity 1", "critical"), "high": ("severity 2", "major"), "medium": ("severity 3",),
+                   "low": ("severity 4", "severity 5", "minor")}
+
+
+def compare_incidents(audits, incidents):
+    """Compare each incident with the restore time promised in the newest audit of every SLA (SRS M12-04).
+
+    Only figures written in the contract are used. The observed time runs from detection to recovery.
+    """
+    newest = {}
+    for audit in audits:  # newest first
+        newest.setdefault(audit["source"], audit)
+    if not newest:
+        return None
+    rows = []
+    for audit in newest.values():
+        promises = [c for c in audit["commitments"] if c["kind"] == "recovery_time"]
+        for incident in incidents:
+            row = {"incident_id": incident["incident_id"], "audit_id": audit["audit_id"], "source": audit["source"],
+                   "commitment_minutes": None, "observed_minutes": None, "met": None}
+            levels = SEVERITY_LEVELS.get(incident.get("severity"), ())
+            matching = [c for c in promises if c["severity_level"] in levels] or [
+                c for c in promises if c["severity_level"] is None]
+            times = [incident["timeline"].get(key) for key in ("t_detect", "t_recover")]
+            if all(times):
+                start, end = (datetime.fromisoformat(t.replace("Z", "+00:00")) for t in times)
+                row["observed_minutes"] = round((end - start).total_seconds() / 60, 2)
+            if matching:
+                promise = max(matching, key=lambda c: c["minutes"])  # the weakest figure is what the supplier can rely on
+                row.update(commitment_minutes=promise["minutes"], quote=promise["quote"], citation=promise["citation"],
+                           severity_level=promise["severity_level"])
+            if not promises:
+                row["note"] = "The contract states no restore time."
+            elif not matching:
+                row["note"] = "The contract states no restore time for this incident severity."
+            elif row["observed_minutes"] is None:
+                row["note"] = "Detection or recovery time is missing."
+            else:
+                row["met"] = row["observed_minutes"] <= row["commitment_minutes"]
+                row["note"] = "Observed time runs from detection to recovery."
+            rows.append(row)
+    return {"status": "compared", "comparisons": rows,
+            "note": "Commitments come from the audited contract. Severity 1 is read as critical, 2 as high, 3 as medium."}
 
 
 def audit_document(record, profile):

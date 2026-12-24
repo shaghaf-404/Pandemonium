@@ -266,13 +266,32 @@ function form(fields, submitLabel, onSubmit) {
   const out = el("div", null, { style: "margin-top:8px" });
   const btn = el("button", submitLabel, { class: "primary", type: "submit" });
   f.appendChild(btn); f.appendChild(out);
-  f.addEventListener("submit", async (e) => { e.preventDefault(); btn.disabled = true; out.replaceChildren(stateBox("Working…")); try { out.replaceChildren(await onSubmit(inputs)); } catch (err) { out.replaceChildren(errorBox(err)); } finally { btn.disabled = false; } });
+  f.addEventListener("submit", async (e) => { e.preventDefault(); btn.disabled = true; const wait = stateBox("Working…"); const began = Date.now(); const tick = setInterval(() => { wait.textContent = `Working… ${Math.round((Date.now() - began) / 1000)} s`; }, 1000); out.replaceChildren(wait); try { out.replaceChildren(await onSubmit(inputs)); } catch (err) { out.replaceChildren(errorBox(err)); } finally { clearInterval(tick); btn.disabled = false; } });
   return f;
 }
 async function pdfBase64(input) {
   const bytes = new Uint8Array(await input.files[0].arrayBuffer()); let text = "";
   for (let k = 0; k < bytes.length; k += 0x8000) text += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
   return btoa(text);
+}
+// Says whether an AI answer is new or reused, and which model wrote it.
+function aiRun(run) {
+  if (!run) return null;
+  const tokens = `${run.input_tokens} tokens read, ${run.output_tokens} written`;
+  return el("p", run.cached ? `Reused answer: ${run.model} wrote it at ${ts(run.generated_at)} for the same input.` : `New answer from ${run.model} in ${(run.latency_ms / 1000).toFixed(1)} s (${tokens}).`, { class: "sub" });
+}
+// Blue's explanation of a detection. The text comes from the source system and changes no score.
+function explanationBox(x) {
+  if (!x.available) return stateBox(x.text);
+  const response = x.recommended_response;
+  const rows = [["Detector", [x.kind, x.rule_title || x.detector, x.model].filter(Boolean).join(" · ")],
+    ["Score / threshold", x.score === null ? null : `${x.score}${x.threshold === null ? "" : " / " + x.threshold}`], ["Confidence", x.confidence],
+    ["Contributing features", x.contributing_features.map((f) => `${f.feature}${f.value === undefined ? "" : " = " + JSON.stringify(f.value)}${f.shap === undefined ? "" : ` (SHAP ${f.shap})`}`).join("; ")],
+    ["Matched fields", x.matched ? JSON.stringify(x.matched) : null], ["Evidence", x.evidence_refs.join(", ")],
+    ["Recommended response", response ? `${response.name}${response.reason ? ": " + response.reason : ""}` : null],
+    ["Containment rationale", x.containment_rationale], ["Other fields", Object.keys(x.other_fields).length ? JSON.stringify(x.other_fields) : null]];
+  return kids(el("div"), el("p", x.text, { class: "quote" }), x.provenance ? badge(x.provenance) : el("span", "Provenance not stated by the source", { class: "sub" }),
+    table(["Part", "Value"], rows.filter(([, v]) => v !== null && v !== undefined && v !== "")));
 }
 function reviewer() { return (state.me && state.me.user) || "dashboard-user"; }
 function jsonBlock(obj) { const d = el("details"); kids(d, el("summary", "Raw JSON"), el("pre", JSON.stringify(obj, null, 2), { class: "mono", style: "white-space:pre-wrap;max-height:320px;overflow:auto" })); return d; }
@@ -353,6 +372,7 @@ const PAGES = {
       const box = el("div"); box.appendChild(el("div", typeof d.method === "string" ? d.method : JSON.stringify(d.method), { class: "sub" }));
       if (d.posture) box.appendChild(el("p", `Posture: baseline ${d.posture.baseline} → inherent ${d.posture.inherent} → residual ${d.posture.residual} (reduction ${d.posture.risk_reduction.percent}%)`));
       box.appendChild(table(["Finding", "Inherent", "Residual", "Level", "Basis"], d.findings.map((f) => [f.finding_id, f.inherent.score, f.residual.score, f.residual.level, f.likelihood_basis]), "No verified findings for this asset and run."));
+      box.appendChild(el("h3", "Incident evidence")); box.appendChild(table(["Incident", "Outcome", "Why Blue detected it"], d.incidents.map((i) => [i.incident_id, i.residual_status, i.explanation.text]), "No incident for this asset and run."));
       out.push(card("Calculation breakdown", "Transparent parameters; adapted methods are labelled as adaptations", box, jsonBlock({ method: (methods.methods || {})[state.method] || methods, findings: d.findings })));
     } else out.push(stateBox("No exercise runs yet."));
     return [kids(el("div", null, { class: "grid" }), out)];
@@ -364,14 +384,14 @@ const PAGES = {
       const confirm = (s) => el("button", "Confirm", { on: { click: async (e) => { e.target.disabled = true; try { await api("/api/v1/threat-model/review", { asset_id: s.asset_id, stride: s.stride, decision: "confirmed", rationale: "Confirmed in dashboard", reviewer: reviewer(), source_provenance: s.provenance }); e.target.textContent = "Confirmed"; } catch (err) { e.target.textContent = err.message.slice(0, 40); } } } });
       return kids(el("div"), el("h3", "Single points of failure"), table(["Asset", "Impacts", "Business impact", "Basis", "AI explanation (needs review)"], (r.single_points_of_failure || []).map((s) => [s.asset_id, (s.impacts || []).join(", "), s.business_impact ? s.business_impact.summary : "", badge(s.provenance), s.ai_explanation ? `${s.ai_explanation.text} ${s.ai_explanation.mitigation || ""}` : "–"]), "No single point of failure found."),
         el("h3", "Critical dependencies"), table(["Asset", "Transitive dependents"], (r.critical_dependencies || []).map((c) => [c.asset_id, c.transitive_dependents])),
-        el("h3", `STRIDE suggestions (AI: ${r.ai_status || "off"})`), table(["Asset", "STRIDE", "Why", "Recommendation", "Provenance", "Review", ""], sugg.map((s) => [s.asset_id, s.stride, s.why, s.recommendation, badge(s.provenance), badge(s.review_status || "pending_human_review"), confirm(s)])), jsonBlock(r));
+        el("h3", `STRIDE suggestions (AI: ${r.ai_status.replaceAll("_", " ")})`), aiRun(r.inference), table(["Asset", "STRIDE", "Why", "Recommendation", "Provenance", "Review", ""], sugg.map((s) => [s.asset_id, s.stride, s.why, s.recommendation, badge(s.provenance), badge(s.review_status || "pending_human_review"), confirm(s)])), jsonBlock(r));
     });
     return [wideCard("Dependency, SPOF and STRIDE modeling (M10)", "Rule-based and graph results always run; AI suggestions are validated against the graph and need human confirmation", f)];
   } },
   frameworks: { title: "Compliance frameworks", group: "Compliance and Regulatory Intelligence", render: async () => {
     const fw = await api("/api/v1/frameworks"); const detail = el("div");
     const rows = fw.map((f) => [f.framework_id, f.name, f.version, f.coverage, badge(f.review_status === "needs_legal_verification" ? "warning" : "serious", f.review_status),
-      el("button", "Controls", { on: { click: async () => { try { const c = await api(`/api/v1/frameworks/controls?framework=${encodeURIComponent(f.framework_id)}`); detail.replaceChildren(el("h3", f.name), table(["Control", "Title", "Objective", "Evidence", "Source"], c.map((x) => [x.ref, x.title, (x.security_objective || []).join(", "), (x.required_evidence || []).join("; "), x.source_reference]))); } catch (e) { detail.replaceChildren(errorBox(e)); } } } })]);
+      el("button", "Controls", { on: { click: async () => { try { const c = await api(`/api/v1/frameworks/controls?framework=${encodeURIComponent(f.framework_id)}`); detail.replaceChildren(el("h3", f.name), el("p", f.verification_note, { class: "sub" }), table(["Control", "Title", "Scope", "Objective", "Evidence", "Source", "Reference check"], c.map((x) => [x.ref, x.title, x.applicable_scope, (x.security_objective || []).join(", "), (x.required_evidence || []).join("; "), x.source_reference, x.verification_status.replaceAll("_", " ")]))); } catch (e) { detail.replaceChildren(errorBox(e)); } } } })]);
     return [wideCard("Pre-loaded knowledge base (M08-01)", "Summaries are team-written educational paraphrases, not official texts. PDPL entries need legal verification.", table(["ID", "Framework", "Version", "Coverage", "Review", ""], rows, "No frameworks loaded."), detail)];
   } },
   upload: { title: "Regulatory document upload", group: "Compliance and Regulatory Intelligence", render: async () => {
@@ -389,7 +409,7 @@ const PAGES = {
     });
     const ask = form([["q", "Question", "text", "How long must audit logs be retained?"]], "Ask", async (i) => {
       const a = await api("/api/v1/compliance/ask", { question: i.q.value });
-      return kids(el("div"), badge(a.status === "answered" ? "ok" : "warning", `${a.status} · ${a.method}`), a.status_note ? el("p", a.status_note, { class: "muted" }) : null,
+      return kids(el("div"), badge(a.status === "answered" ? "ok" : "warning", `${a.status} · ${a.method}`), a.status_note ? el("p", a.status_note, { class: "muted" }) : null, aiRun(a.inference),
         table(["Claim", "Citations"], (a.claims || []).map((c) => [c.text, c.citations.join(", ")]), "No supported answer: insufficient evidence."),
         el("h3", "Evidence"), table(["Citation", "Score", "Untrusted"], (a.evidence || []).map((e) => [e.citation, e.score, e.untrusted ? "yes (document text)" : "no"])));
     });
@@ -426,7 +446,7 @@ const PAGES = {
       el("h3", "Policy"), kids(el("ul"), ...policy.statements.map((x) => el("li", x.text))), el("h3", "Standard"), table(["Requirement", "Implements"], standard.requirements.map((x) => [x.text, x.traces_to.join(", ")])),
       el("h3", "Procedures"), ...procedure.procedures.map((x) => kids(el("div"), kids(el("p"), x.title + " ", badge(x.provenance)), kids(el("ol"), ...x.steps.map((y) => el("li", y))))))); };
     const f = form([["topic", "Topic", "select", POLICY_TOPICS], ["ai", "Procedure wording", "select", ["template", "AI-assisted (needs a configured model)"]]], "Generate draft", async (i) => {
-      const p = await api("/api/v1/policies/generate", { topic: i.topic.value, expand_with_llm: i.ai.value.startsWith("AI") }); show(p); return stateBox(`${p.policy_id} saved as version ${p.document_control.version}, waiting for approval.`, "ok"); });
+      const p = await api("/api/v1/policies/generate", { topic: i.topic.value, expand_with_llm: i.ai.value.startsWith("AI") }); show(p); return stateBox(`${p.policy_id} saved as version ${p.document_control.version}, waiting for approval.${i.ai.value.startsWith("AI") && p.ai_status !== "ok" ? ` AI wording was not used (${p.ai_status.replaceAll("_", " ")}).` : ""}`, "ok"); });
     const approve = (p) => form([["rationale", "Rationale", "text", ""]], "Approve", async (i) => { const r = await api("/api/v1/policies/approve", { policy_id: p.policy_id, version: p.document_control.version, decision: "approve", rationale: i.rationale.value }); setTimeout(render, 1200); return stateBox(`${r.policy_id} approved`, "ok"); });
     return [kids(el("div", null, { class: "grid" }), card("Draft a policy", "Every statement lists the controls it implements. A person approves it before use.", f),
       card("Stored policies", null, table(["Policy", "Version", "Status", "", "Approval"], stored.map((p) => [p.policy_id, p.document_control.version, badge(p.document_control.approval.status === "approved" ? "approved" : "draft_for_review"), el("button", "Open", { on: { click: () => show(p) } }), p.document_control.approval.status === "pending" ? approve(p) : p.document_control.approval.approved_by]), "No policy drafts yet."))), out];
@@ -499,11 +519,19 @@ const PAGES = {
     return [kids(el("div", null, { class: "grid" }), card("Upload a supplier SLA (M12-02)", "Fixed rules check the wording and compare the promised recovery with the asset's RTO and RPO", f),
       card("Stored audits", null, table(["Document", "Asset", "Issues", "Analysed", ""], audits.map((a) => [a.source, a.asset_id, a.summary.findings, ts(a.created_at), el("button", "Open", { on: { click: () => { show(a); detail.scrollIntoView(); } } })]), "No SLA has been analysed yet."))), detail];
   } },
+  incidents: { title: "Incident details", group: "Incidents and After-Action Reviews", filters: true, render: async () => {
+    const list = await api(`/api/v1/incidents?asset_id=${encodeURIComponent(state.asset)}${state.run ? "&exercise_run_id=" + encodeURIComponent(state.run) : ""}`);
+    if (!list.length) return [stateBox("No incident for this asset and run yet.")];
+    const seconds = (v) => v === null || v === undefined ? "–" : `${v} s`;
+    return list.map((i) => wideCard(i.incident_id, i.summary || "", table(["Severity", "Layers", "ATT&CK", "Detected", "Contained", "MTTD", "MTTC", "MTTR", "Outcome", "Action", "Approved by"],
+      [[i.severity, (i.detection_layers || []).join(", "), (i.mitre_techniques || []).join(", "), ts(i.t_detect), ts(i.t_contain), seconds(i.mttd_sec), seconds(i.mttc_sec), seconds(i.mttr_sec), i.residual_status, i.containment_action, (i.approved_by || []).join(", ")]]),
+      el("h3", "Why Blue detected it"), explanationBox(i.explanation)));
+  } },
   timeline: { title: "Incident timeline", group: "Incidents and After-Action Reviews", filters: true, render: async () => {
     const t = await api(`/api/v1/traceability?asset_id=${encodeURIComponent(state.asset)}${state.run ? "&exercise_run_id=" + encodeURIComponent(state.run) : ""}`);
     if (!t.items || !t.items.length) return [stateBox("No risks for this asset and run yet.")];
     return t.items.map((i) => wideCard(`${i.risk_id}: ${i.inherent_score} → ${i.residual_score}`, "Asset → exercise → verified finding → incident → containment → risk update → treatment → approval → AAR (E07)",
-      table(["Time (UTC)", "Event"], (i.timeline || []).map((e) => [ts(e.at), e.event])),
+      table(["Time (UTC)", "Event"], (i.timeline || []).map((e) => [ts(e.at), e.explanation ? kids(el("div"), e.event, el("div", "Why: " + e.explanation, { class: "sub" })) : e.event])),
       el("h3", "Requirement → organizational control → policy → implementation evidence"), table(["Requirement", "Org controls", "Regulatory clauses"], (i.requirements || []).slice(0, 10).map((r) => [`${r.control_id} ${r.title}`, (r.org_controls || []).map((o) => `${o.org_control} (${o.coverage}${o.policy_ref ? ", policy " + o.policy_ref : ""}${o.evidence_ref ? ", evidence " + o.evidence_ref : ""})`).join(", ") || "gap", (r.regulatory_clauses || []).map((c) => `${c.source} ${c.citation}`).join("; ")])),
       el("h3", "Treatment decisions"), table(["Treatment", "Decision", "State", "Decided by", "Signature"], (i.treatment_decisions || []).map((d) => [d.treatment_id, d.decision, badge(d.workflow_state), d.approved_by || d.rejected_by, d.signature_valid === null || d.signature_valid === undefined ? "–" : d.signature_valid ? "valid" : "INVALID"]), "No treatment decisions.")));
   } },
@@ -525,9 +553,11 @@ const PAGES = {
     const r = await api(`/api/v1/after-action?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}`);
     const metric = (s, k) => !s[k] || s[k].value === null || s[k].value === undefined ? "–" : `${s[k].value}s ${s[k].met ? "≤" : ">"} ${s[k].target}s`;
     const narrative = form([], "Write an AI summary", async () => { const n = await api(`/api/v1/after-action?asset_id=${encodeURIComponent(state.asset)}&exercise_run_id=${encodeURIComponent(state.run)}&narrate=1`);
-      return n.narrative ? kids(el("div"), el("p", n.narrative.text), badge("ai_inferred", "AI-generated, check against the records")) : stateBox("No model answered. The summary above comes from the records."); });
+      return n.narrative ? kids(el("div"), el("p", n.narrative.text), badge("ai_inferred", "AI-generated, check against the records"), aiRun(n.narrative.inference)) : stateBox(`No AI summary (${n.narrative_status.replaceAll("_", " ")}). The summary above comes from the records.`); });
     return [kids(el("div", null, { class: "grid" }), wideCard("Summary", r.status, el("p", r.summary), narrative),
-      card("SLA comparison (MTTD / MTTC / MTTR)", null, table(["Incident", "MTTD", "MTTC", "MTTR"], (r.sla_comparison || []).map((s) => [s.incident_id, metric(s, "mttd_sec"), metric(s, "mttc_sec"), metric(s, "mttr_sec")]), "No incidents.")),
+      card("Response times", "Against the exercise targets, which are not a contract", table(["Incident", "MTTD", "MTTC", "MTTR"], (r.sla_comparison || []).map((s) => [s.incident_id, metric(s, "mttd_sec"), metric(s, "mttc_sec"), metric(s, "mttr_sec")]), "No incidents.")),
+      card("Supplier SLA", r.supplier_sla_comparison.note, table(["Incident", "Contract", "Promised restore time", "Observed", "Result"], r.supplier_sla_comparison.comparisons.map((c) => [c.incident_id, c.source, c.commitment_minutes === null ? "not stated" : `${c.commitment_minutes} min (${c.citation})`, c.observed_minutes === null ? "–" : `${c.observed_minutes} min`, c.met === null ? c.note : badge(c.met ? "good" : "critical", c.met ? "within the commitment" : "commitment missed")]), "No comparison yet.")),
+      wideCard("Why Blue detected it", null, r.detection_explanations.length ? kids(el("div"), ...r.detection_explanations.map((x) => kids(el("div"), el("h3", x.incident_id), explanationBox(x)))) : stateBox("No incidents.")),
       card("Containment and residual risk", null, table(["Incident", "Outcome", "Action"], (r.containment_outcome || []).map((c) => [c.incident_id, c.residual_status, c.containment_action]), "No containment recorded."), el("p", r.residual_risk ? `Residual ${r.residual_risk.residual} (reduction ${r.residual_risk.risk_reduction.percent}%)` : "")),
       card("Lessons learned", null, (r.lessons_learned || []).length ? kids(el("ul"), ...r.lessons_learned.map((l) => el("li", l))) : stateBox("None recorded.")),
       card("Corrective actions", null, table(["Action", "Owner", "Status"], (r.corrective_actions || []).map((a) => [a.action, a.owner, a.status]), "None.")),
@@ -544,7 +574,7 @@ const PAGES = {
     const f = await api("/api/v1/finops");
     const ops = Object.entries(f.by_operation || {});
     const s = f.spending;
-    return [tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.failed_calls, "failed"], [f.input_tokens, "input tokens"], [f.output_tokens, "output tokens"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"]]),
+    return [tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.failed_calls, "failed"], [f.cached_calls, "answers reused"], [f.input_tokens, "input tokens"], [f.output_tokens, "output tokens"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"]]),
       f.budget.warning ? stateBox(f.budget.warning, "error") : null,
       kids(el("div", null, { class: "grid" }), card("Cost and limits", "No provider-reported billing is available; figures below are estimates or unknown", table(["Item", "Value"], [["External API (estimated from configured prices)", s.external_api_estimated_cost], ["External calls without a price", s.external_unpriced_calls], ["Local inference calls / hours", `${s.local_inference_calls} / ${s.local_inference_hours}`], ["Infrastructure estimate", s.infrastructure_estimate ?? "unknown"], ["Basis", s.infrastructure_basis], ["Monthly spending limit", s.monthly_cost_limit ? `${s.estimated_spend_this_month} of ${s.monthly_cost_limit} (${s.limit_percent_used}%)` : "not set"]])),
         card("By model", null, table(["Model", "Calls", "Tokens"], Object.entries(f.by_model || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No model usage.")),

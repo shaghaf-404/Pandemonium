@@ -5,6 +5,7 @@ residual risk -> register -> after-action review -> history, plus delivery failu
 """
 
 import json
+import socket
 import sys
 import threading
 import unittest
@@ -13,6 +14,7 @@ import urllib.request
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 GRC = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -109,6 +111,7 @@ class BlueIntegrationTest(GrcFixture):
             "missing run": {k: v for k, v in good.items() if k != "exercise_run_id"},
             "unknown asset": {**good, "asset_id": "NOPE-01"},
             "bad timestamp": {**good, "t_detect": "yesterday"},
+            "timestamp without a time zone": {**good, "t_detect": "2026-12-05T10:00:30"},
             "bad run id": {**good, "exercise_run_id": "42"},
         }
         for name, body in cases.items():
@@ -123,6 +126,26 @@ class BlueIntegrationTest(GrcFixture):
             urllib.request.urlopen(request)
         self.assertEqual(caught.exception.code, 422)
         self.assertEqual(self.call("/api/v1/risk-history")[1], [])
+
+    def test_late_incident_updates_risk_and_review(self):
+        """Containment evidence that arrives after the review was read still counts, with its original times."""
+        self.call("/api/v1/findings", example("finding.json"))
+        path = "/api/v1/after-action?asset_id=WEB-01&exercise_run_id=run-0042"
+        self.assertEqual(self.call(path)[1]["incidents"], [])
+        self.assertEqual(self.call("/api/v1/incidents", self.incident())[0], 201)
+        review = self.call(path)[1]
+        self.assertEqual((review["incidents"][0]["mttd_sec"], review["incidents"][0]["mttc_sec"]), (30, 90))
+        self.assertLess(self.residual()[0][1], self.residual()[0][0])
+        self.assertEqual(review["detection_explanations"][0]["text"], "Explanation not provided by the source system.")
+
+    def test_stalled_client_times_out_and_others_are_served(self):
+        with mock.patch.object(server.Handler, "timeout", 0.5):
+            with socket.create_connection(("127.0.0.1", self.httpd.server_port), timeout=5) as stalled:
+                stalled.sendall(b"POST /api/v1/incidents HTTP/1.1\r\nHost: x\r\nContent-Length: 500\r\n\r\n{")
+                self.assertEqual(self.call("/api/v1/health")[0], 200)
+                self.assertIn(b" 408 ", stalled.recv(200))
+        self.assertEqual(self.call("/api/v1/incidents?asset_id=WEB-01")[1], [])
+        self.assertEqual(self.call("/api/v1/incidents", self.incident())[0], 201)
 
     def test_service_restart_keeps_evidence_and_accepts_redelivery(self):
         self.call("/api/v1/findings", example("finding.json"))

@@ -28,7 +28,30 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 1.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
+  },
+  {
+   "control_id": "PCIDSS:2.2.1",
+   "ref": "2.2.1",
+   "title": "System configuration standards",
+   "summary": "Define, apply and maintain secure configuration standards for every type of system component.",
+   "concepts": [
+    "vulnerability_management"
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "hardening baseline and deviation report"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 2.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:3.2.1",
@@ -51,7 +74,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 3.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:3.5.1",
@@ -72,7 +96,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 3.5.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:4.2.1",
@@ -95,7 +120,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 4.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:5.2.1",
@@ -116,7 +142,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 5.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:6.3.3",
@@ -146,7 +173,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 6.3.3",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:6.4.2",
@@ -170,7 +198,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 6.4.2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:7.2.1",
@@ -193,7 +222,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 7.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:8.4.2",
@@ -214,7 +244,30 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 8.4.2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
+  },
+  {
+   "control_id": "PCIDSS:9.2.1",
+   "ref": "9.2.1",
+   "title": "Facility entry controls",
+   "summary": "Control physical entry to facilities that hold systems of the cardholder data environment.",
+   "concepts": [
+    "access_control"
+   ],
+   "framework_id": "PCIDSS",
+   "version": "4.0.1",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Cardholder data environment (CDE)",
+   "required_evidence": [
+    "physical access records and review"
+   ],
+   "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 9.2.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:10.2.1",
@@ -235,7 +288,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.2.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:10.4.1",
@@ -259,7 +313,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.4.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:10.5.1",
@@ -292,7 +347,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 10.5.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:11.3.1",
@@ -315,7 +371,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 11.3.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:11.4.2",
@@ -336,7 +393,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 11.4.2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:12.3.1",
@@ -357,7 +415,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.3.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:12.8.1",
@@ -378,7 +437,8 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.8.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PCIDSS:12.10.1",
@@ -399,12 +459,14 @@
    ],
    "source_reference": "https://www.pcisecuritystandards.org/document_library/ - 12.10.1",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   }
  ],
  "version": "4.0.1",
  "source_reference": "https://www.pcisecuritystandards.org/document_library/",
  "licence": "PCI SSC standard: references and team-written summaries only",
- "coverage": "17 selected sub-requirements across Requirements 1-12",
- "review_status": "educational_summary"
+ "coverage": "19 selected sub-requirements, at least one from each of Requirements 1-12",
+ "review_status": "educational_summary",
+ "verification_note": "Requirement numbers and topics were checked on 2026-12-24 against a public secondary list. The official wording is in the PCI SSC document library."
 }

@@ -68,7 +68,7 @@ class DashboardContractTest(unittest.TestCase):
     """The dashboard offers its pages in eight groups and calls only documented endpoints."""
 
     PAGES = ("overview", "assets", "register", "assessment", "threats", "frameworks", "upload", "mapping",
-             "gaps", "conflicts", "policies", "optimizer", "approvals", "bia", "recovery", "sla", "timeline", "breach",
+             "gaps", "conflicts", "policies", "optimizer", "approvals", "bia", "recovery", "sla", "incidents", "timeline", "breach",
              "aar", "ai", "finops", "audit")
 
     def setUp(self):

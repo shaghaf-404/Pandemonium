@@ -438,6 +438,108 @@ components:
         policy_exception:
           type: boolean
           description: True when the treatment asks for an exception to a policy; needs CISO or risk owner sign-off.
+    XaiExplanation:
+      title: Optional xai_explanation of a Blue incident
+      description: Why Blue's detection fired. Names follow Blue's detection.schema.json (kind, detector, model, score, top_features)
+        and its triage answer (summary, confidence, playbook). Layers, techniques, evidence events and approvers stay in the
+        incident itself and are not repeated here.
+      type: object
+      minProperties: 1
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Plain explanation of the detection.
+        kind:
+          type: string
+          enum:
+          - rule
+          - correlation
+          - ml
+          - deception
+        detector:
+          type: string
+          maxLength: 200
+        rule_title:
+          type: string
+          maxLength: 300
+        matched:
+          type: object
+          maxProperties: 30
+          description: Event fields the rule looked at, with their values.
+        model:
+          type: string
+          maxLength: 200
+        score:
+          type: number
+        threshold:
+          type: number
+        confidence:
+          description: Triage level, or a probability from 0 to 1.
+          oneOf:
+          - type: string
+            enum:
+            - low
+            - medium
+            - high
+          - type: number
+            minimum: 0
+            maximum: 1
+        top_features:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required:
+            - feature
+            properties:
+              feature:
+                type: string
+                minLength: 1
+                maxLength: 200
+              value:
+                description: Value the detector saw.
+              shap:
+                type: number
+        evidence:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: Detection or event ids the explanation rests on.
+        playbook:
+          type: object
+          required:
+          - name
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            reason:
+              type: string
+              maxLength: 1000
+          description: Response recommended by Blue. A suggestion only.
+        containment_rationale:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        provenance:
+          $ref: '#/components/schemas/Common_provenance'
+    IncidentWithExplanation:
+      allOf:
+      - $ref: '#/components/schemas/Incident'
+      - type: object
+        properties:
+          xai_explanation:
+            oneOf:
+            - $ref: '#/components/schemas/XaiExplanation'
+            - type: string
+              minLength: 1
+      description: The shared incident contract plus GRC's optional explanation. Older records without it stay valid.
     SarifLog:
       type: object
       required:
@@ -661,7 +763,7 @@ paths:
     post:
       tags:
       - M01 Integration
-      summary: 'API-04: Blue incident with timeline and containment status'
+      summary: 'API-04: Blue incident with timeline and containment status, with an optional xai_explanation'
       operationId: post_api_v1_incidents
       responses:
         '200':
@@ -701,7 +803,42 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Incident'
+              $ref: '#/components/schemas/IncidentWithExplanation'
+    get:
+      tags:
+      - M01 Integration
+      summary: Incident details with Blue's explanation
+      operationId: get_api_v1_incidents
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
   /api/v1/whoami:
     get:
       tags:

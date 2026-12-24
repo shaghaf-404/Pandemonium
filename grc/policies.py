@@ -172,12 +172,14 @@ def generate_policy(corpus, record):
         for key, control in controls if not control.get("obligations")
     ]
     procedures = [{**proc, "tier": "procedure", "traces_to": trace, "provenance": "template"} for proc in topic["procedures"]]
-    method = "deterministic_template"
+    method, ai_status, run = "deterministic_template", "not_requested", None
+    if record.get("expand_with_llm") and not llm.configured():
+        ai_status = "not_configured"
     if record.get("expand_with_llm") and llm.configured():
         try:
             reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}),
                                       operation="policy_procedures", refs={"policy_topic": topic_key})
-            expanded = reply.get("procedures")
+            expanded, run, ai_status = reply.get("procedures"), reply.run, "answer did not have the required structure"
             if isinstance(expanded, list) and len(expanded) == len(procedures) and all(
                 isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10
                 and all(isinstance(step, str) and 0 < len(step) <= 300 for step in p["steps"]) for p in expanded
@@ -186,10 +188,11 @@ def generate_policy(corpus, record):
                 procedures = [{**original, "steps": new["steps"], "provenance": "ai_inferred"}
                               if new["steps"] != original["steps"] else original
                               for original, new in zip(procedures, expanded)]
+                ai_status = "ok"
                 if any(p["provenance"] == "ai_inferred" for p in procedures):
                     method = "template_with_llm_procedures"
-        except llm.LLMError:
-            pass
+        except llm.LLMError as exc:
+            ai_status = f"unavailable: {exc}"
     conflicts = [
         c for c in detect_conflicts(corpus, framework_sources(corpus, frameworks))
         if c["first"].get("control_id") in trace or any(w.get("control_id") in trace for w in c["with"])
@@ -216,6 +219,8 @@ def generate_policy(corpus, record):
         ],
         "open_conflicts": conflicts,
         "method": method,
+        "ai_status": ai_status,
+        "inference": run,
         "status": "draft_for_review",
     }
 

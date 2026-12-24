@@ -27,9 +27,9 @@ from referencing import Registry, Resource
 from recovery import OBJECTIVES, RecoveryValidationError, downtime_violation, field_violations
 
 GRC = Path(__file__).resolve().parent
-COMMON = json.loads((GRC.parent / "contracts/schemas/common.schema.json").read_text())
+COMMON = json.loads((GRC.parent / "contracts/schemas/common.schema.json").read_text(encoding="utf-8"))
 SCHEMA = GRC / "schemas/asset_profile.strict.schema.json"
-STRICT = Draft7Validator(json.loads(SCHEMA.read_text()),
+STRICT = Draft7Validator(json.loads(SCHEMA.read_text(encoding="utf-8")),
                          registry=Registry().with_resource(COMMON["$id"], Resource.from_contents(COMMON)))
 REQUIRED = tuple(STRICT.schema["required"])
 TEXT_FIELDS = ("asset_id", "hostname", "ip_or_url", "owner", "criticality_tier")

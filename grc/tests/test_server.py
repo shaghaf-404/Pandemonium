@@ -78,7 +78,7 @@ class GrcApiTest(GrcFixture):
         profile = example("assets.json")[0]
         del profile["rpo_minutes"]
         with self.assertRaises(Exception):
-            server.ASSET.validate(profile)
+            server.asset_rules.STRICT.validate(profile)
 
     # Findings and chains ----------------------------------------------------
 

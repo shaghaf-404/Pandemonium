@@ -181,6 +181,18 @@ class CapstoneTest(GrcFixture):
         self.assertTrue(policy["open_conflicts"])
         self.assertEqual(self.call("/api/v1/policies/generate", {"topic": "astrology"})[0], 422)
 
+    def test_every_regulatory_record_is_complete(self):
+        """M08-01: framework, version, reference, summary, objective, scope, evidence, source and verification."""
+        corpus = server.Corpus()
+        for key, record in corpus.controls.items():
+            for field in ("framework_id", "version", "ref", "title", "summary", "security_objective", "applicable_scope",
+                          "required_evidence", "source_reference", "review_status"):
+                self.assertTrue(record.get(field), f"{key}: {field}")
+            self.assertIn(record["verification_status"], ("reference_checked", "secondary_source_checked", "not_rechecked"))
+        self.assertEqual({k.split(":")[1].split(".")[0] for k in corpus.controls if k.startswith("PCIDSS:")},
+                         {str(n) for n in range(1, 13)})
+        self.assertTrue(all(f["verification_note"] for f in corpus.frameworks.values()))
+
     def test_ai_register_flags_iso42001_issues(self):
         status, result = self.call("/api/v1/ai-systems/assess", example("ai_systems.json"))
         self.assertEqual(status, 200)
@@ -312,6 +324,9 @@ class LlmMappingTest(unittest.TestCase):
                           "asset is not a computed single point of failure"})
 
     def test_unchanged_procedure_steps_stay_template(self):
+        cache_off = mock.patch.dict(os.environ, {"GRC_LLM_CACHE": "0"})  # the same prompt gets two answers here
+        cache_off.start()
+        self.addCleanup(cache_off.stop)
         request = {"topic": "logging", "expand_with_llm": True}
         template = policies.generate_policy(self.corpus, {"topic": "logging"})["hierarchy"][2]["procedures"]
         FakeLLM.reply = {"procedures": [{"title": p["title"], "steps": p["steps"]} for p in template]}

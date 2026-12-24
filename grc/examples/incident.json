@@ -2,7 +2,9 @@
   "incident_id": "inc-0042",
   "exercise_run_id": "run-0042",
   "asset_id": "WEB-01",
-  "finding_ids": ["find-0042"],
+  "finding_ids": [
+    "find-0042"
+  ],
   "detected": true,
   "provenance": "verified",
   "t_attack_start": "2026-12-05T10:00:00Z",
@@ -11,5 +13,47 @@
   "t_recover": "2026-12-05T10:06:00Z",
   "containment_action": "isolate_host_core",
   "residual_status": "contained",
-  "evidence_event_ids": ["synthetic-blue-event-0042"]
+  "evidence_event_ids": [
+    "synthetic-blue-event-0042"
+  ],
+  "mitre_techniques": [
+    "T1190"
+  ],
+  "severity": "high",
+  "detection_layers": [
+    "rule"
+  ],
+  "approved_by": [
+    "synthetic-analyst"
+  ],
+  "t_approve": "2026-12-05T10:01:30Z",
+  "summary": "Synthetic: repeated object access on WEB-01",
+  "xai_explanation": {
+    "summary": "Synthetic: one session requested 40 different object IDs in 30 seconds, although a normal session requests 1 to 3.",
+    "kind": "correlation",
+    "detector": "synthetic:object-id-enumeration",
+    "rule_title": "Object ID enumeration",
+    "threshold": 10,
+    "score": 40,
+    "confidence": "high",
+    "top_features": [
+      {
+        "feature": "distinct_object_ids",
+        "value": 40
+      },
+      {
+        "feature": "timespan_sec",
+        "value": 30
+      }
+    ],
+    "evidence": [
+      "synthetic-blue-event-0042"
+    ],
+    "playbook": {
+      "name": "isolate_host_core",
+      "reason": "The host was serving other users' records."
+    },
+    "containment_rationale": "Isolation stopped the access without deleting evidence.",
+    "provenance": "verified"
+  }
 }

@@ -29,7 +29,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AC-2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:AC-6",
@@ -52,7 +53,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AC-6",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:AU-2",
@@ -73,7 +75,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:AU-6",
@@ -97,7 +100,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - AU-6",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:AU-11",
@@ -129,7 +133,8 @@
       "audit_logs"
      ]
     }
-   ]
+   ],
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:CA-8",
@@ -150,7 +155,30 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CA-8",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
+  },
+  {
+   "control_id": "NIST80053:CM-6",
+   "ref": "CM-6",
+   "title": "Configuration settings",
+   "summary": "Define, apply and monitor the most restrictive secure settings that still allow operation, and document exceptions.",
+   "concepts": [
+    "vulnerability_management"
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "hardening baseline and deviation report"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CM-6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:CP-2",
@@ -171,7 +199,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:CP-9",
@@ -194,7 +223,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-9",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:CP-10",
@@ -215,12 +245,13 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - CP-10",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:IA-2",
    "ref": "IA-2",
-   "title": "Identification and authentication",
+   "title": "Identification and authentication (organizational users)",
    "summary": "Uniquely identify and authenticate organizational users, with MFA where required.",
    "concepts": [
     "authentication"
@@ -236,7 +267,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IA-2",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:IR-4",
@@ -257,7 +289,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-4",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:IR-6",
@@ -289,7 +322,8 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:IR-8",
@@ -313,7 +347,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - IR-8",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:PM-9",
@@ -337,7 +372,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - PM-9",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:RA-3",
@@ -358,7 +394,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - RA-3",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:RA-5",
@@ -379,7 +416,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - RA-5",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:SA-11",
@@ -402,7 +440,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SA-11",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:SC-7",
@@ -423,7 +462,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SC-7",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:SC-8",
@@ -444,7 +484,30 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SC-8",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
+  },
+  {
+   "control_id": "NIST80053:SI-2",
+   "ref": "SI-2",
+   "title": "Flaw remediation",
+   "summary": "Identify, report and correct system flaws, test updates, and install security updates within a defined time.",
+   "concepts": [
+    "vulnerability_management"
+   ],
+   "framework_id": "NIST80053",
+   "version": "Rev. 5",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Federal information systems and organizations (used here as a control catalog)",
+   "required_evidence": [
+    "scan reports and remediation tickets"
+   ],
+   "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SI-2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:SI-4",
@@ -465,7 +528,8 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SI-4",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "NIST80053:SR-3",
@@ -486,12 +550,14 @@
    ],
    "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final - SR-3",
    "review_status": "educational_summary",
-   "summary_kind": "team-written educational summary, not the official text"
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   }
  ],
  "version": "Rev. 5",
  "source_reference": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
  "licence": "US government publication (public domain); summaries paraphrased",
- "coverage": "21 selected base controls from 20 control families; no enhancements",
- "review_status": "educational_summary"
+ "coverage": "23 selected base controls from 13 of the 20 control families; no enhancements",
+ "review_status": "educational_summary",
+ "verification_note": "References and titles were checked on 2026-12-24 against the machine-readable catalog NIST publishes (OSCAL, release 5.2.0)."
 }

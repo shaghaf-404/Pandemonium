@@ -1,6 +1,7 @@
 """Deterministic governance calculations for the capstone demo."""
 
 import recovery
+import xai
 from datetime import datetime
 from math import isfinite
 
@@ -323,6 +324,8 @@ def risk_report(profile, findings, incidents, method="product", options=None, co
                 "residual_status": item.get("residual_status"),
                 "containment_action": item.get("containment_action"),
                 "mitre_techniques": item.get("mitre_techniques", []),
+                "severity": item.get("severity"),
+                "explanation": xai.describe(item),  # shown as evidence; no score reads it
                 "timeline": {
                     key: item[key] for key in
                     ("t_attack_start", "t_detect", "t_approve", "t_contain", "t_recover")
@@ -349,13 +352,15 @@ CONCEPT_POLICY = {
 }
 
 
-def after_action(report, targets=None, narrator=None, profile=None):
+def after_action(report, targets=None, narrator=None, profile=None, supplier_sla=None):
     """Draft a structured after-action review from the evidence used for risk scoring.
 
     Every statement is derived from stored records. An optional narrator (LLM)
     may add a plain-language summary, which is labelled ai_inferred.
     """
-    targets = {**DEFAULT_KPI_TARGETS, **(targets or {})}
+    chosen = targets or {}
+    targets = {**DEFAULT_KPI_TARGETS, **chosen}
+    sources = {key: "requested" if key in chosen else "exercise_default" for key in targets}
     incidents = []
     went_well, improve = [], []
     for item in report["incidents"]:
@@ -370,13 +375,13 @@ def after_action(report, targets=None, narrator=None, profile=None):
         kpis = {}
         for key, target in targets.items():
             value = item.get(key)
-            kpis[key] = {"value": value, "target": target,
+            kpis[key] = {"value": value, "target": target, "target_source": sources[key],
                          "met": None if value is None else value <= target}
             label = key.replace("_sec", "").upper()
             if value is not None and value <= target:
-                went_well.append(f"{item['incident_id']}: {label} {value:g}s within the {target}s target.")
+                went_well.append(f"{item['incident_id']}: {label} {value:g}s within the {target:g}s {sources[key].replace('_', ' ')} target.")
             elif value is not None:
-                improve.append(f"{item['incident_id']}: {label} {value:g}s exceeded the {target}s target.")
+                improve.append(f"{item['incident_id']}: {label} {value:g}s exceeded the {target:g}s {sources[key].replace('_', ' ')} target.")
         if item["residual_status"] == "contained":
             went_well.append(f"{item['incident_id']}: contained with {item.get('containment_action') or 'an unrecorded action'}.")
         timeline = sorted(item["timeline"].items(), key=lambda pair: pair[1])
@@ -450,7 +455,10 @@ def after_action(report, targets=None, narrator=None, profile=None):
         "evidence": evidence,
         "root_cause": root_causes if root_causes else {"status": "unknown",
                                                        "note": "No verified finding explains the incident yet"},
-        "sla_comparison": sla,
+        "sla_comparison": sla,  # response times against exercise targets, not a contract
+        "supplier_sla_comparison": supplier_sla or {"status": "no_supplier_sla", "comparisons": [],
+                                                    "note": "No supplier SLA was audited for this asset."},
+        "detection_explanations": [{"incident_id": i["incident_id"], **i["explanation"]} for i in report["incidents"]],
         "containment_outcome": [{"incident_id": i["incident_id"], "residual_status": i.get("residual_status") or "unknown",
                                  "containment_action": i.get("containment_action")} for i in report["incidents"]],
         "residual_risk": report.get("posture"),
@@ -467,9 +475,10 @@ def after_action(report, targets=None, narrator=None, profile=None):
         "unmatched_finding_ids": report["unmatched_finding_ids"],
     }
     if narrator is not None:
-        summary = narrator(review)
-        if summary:
-            review["narrative"] = {"text": summary, "provenance": "ai_inferred"}
+        answer = narrator(review)
+        review["narrative_status"] = answer.pop("status")
+        if answer:
+            review["narrative"] = answer
     return review
 
 

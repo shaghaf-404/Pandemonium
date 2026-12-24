@@ -30,6 +30,7 @@ import assets as asset_rules
 import diagnostics
 import openapi
 import sla
+import xai
 from recovery import RecoveryValidationError, validate_plan
 from finops import UsageMeter
 from governance import IMPACTS, after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
@@ -99,13 +100,12 @@ def publish(profile):
 
 
 def validator(path, registry):
-    return Draft7Validator(json.loads(path.read_text()), registry=registry)
+    return Draft7Validator(json.loads(path.read_text(encoding="utf-8")), registry=registry)
 
 
-COMMON = json.loads((SCHEMAS / "common.schema.json").read_text())
+COMMON = json.loads((SCHEMAS / "common.schema.json").read_text(encoding="utf-8"))
 REGISTRY = Registry().with_resource(COMMON["$id"], Resource.from_contents(COMMON))
 RUN = Draft7Validator(COMMON["definitions"]["exercise_run_id"])
-ASSET = asset_rules.STRICT  # stricter than the shared contract; see assets.py
 FINDING = validator(ROOT / "red/schemas/finding.schema.json", REGISTRY)
 INCIDENT = validator(SCHEMAS / "incident.schema.json", REGISTRY)
 TREATMENT = validator(SCHEMAS / "treatment.schema.json", REGISTRY)
@@ -157,20 +157,31 @@ def normalize_incident(record):
 def narrate(review):
     """Optional plain-language AAR summary from the LLM. Never replaces the evidence."""
     if not llm.configured():
-        return None
+        return {"status": "not_configured"}
+    # Only what an executive summary needs: a shorter prompt is answered much sooner on a small local model.
+    facts = {**{key: review[key] for key in ("exercise_run_id", "asset_id", "summary", "containment_outcome",
+                                             "lessons_learned", "observed_downtime")},
+             "response_times": review["sla_comparison"],
+             "supplier_sla": review["supplier_sla_comparison"]["comparisons"],
+             "corrective_actions": [c["action"] for c in review["corrective_actions"][:5]],
+             "policies_to_review": [p["policy"] for p in review["policy_update_proposals"]]}
     try:
         reply = llm.complete_json(
             "Summarize this after-action review for executives in at most 120 words. Use only facts in the JSON. "
-            'Reply as JSON: {"summary": str}.', json.dumps(review), operation="after_action_summary",
+            'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary",
             refs={"exercise_run_id": review.get("exercise_run_id"),
                   "incident": ",".join(i["incident_id"] for i in review.get("incidents", []))})
-    except llm.LLMError:
-        return None
+    except llm.LLMError as exc:
+        return {"status": f"unavailable: {exc}"}
     summary = reply.get("summary")
-    return summary.strip()[:1500] if isinstance(summary, str) and summary.strip() else None
+    if not isinstance(summary, str) or not summary.strip():
+        return {"status": "the model returned no summary"}
+    return {"status": "ok", "text": summary.strip()[:1500], "provenance": "ai_inferred", "inference": reply.run}
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # seconds a client may stay silent, so a stalled peer cannot hold a connection open
+
     def __init__(self, *args, assets, database, reviewers=None, users=None, corpus=None, lock=None,
                  quarantine=None, **kwargs):
         self.assets = assets
@@ -339,6 +350,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/v1/policies": "get_policies",
         "/api/v1/ai-systems": "get_ai_systems",
         "/api/v1/risk-methods": "get_risk_methods",
+        "/api/v1/incidents": "get_incidents",
         "/api/v1/risk-register": "get_risk_register",
         "/api/v1/risk-history": "get_risk_history",
         "/api/v1/risk": "get_risk",
@@ -425,6 +437,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.audit_target = (path, record)
             getattr(self, self.WRITES[path])(record)
+        except TimeoutError:
+            self.close_connection = True
+            self.respond(408, {"error": "The request body did not arrive in time; send it again"})
         except IngestError as exc:
             self.respond(422, {"error": str(exc), "code": exc.code})
         except ValidationError as exc:
@@ -553,10 +568,26 @@ class Handler(BaseHTTPRequestHandler):
         options = {"acceptance_threshold": int(params["acceptance_threshold"])} if "acceptance_threshold" in params else {}
         return self.report(asset_id, run_id, params.get("method", "product"), options)
 
+    def get_incidents(self, params):
+        """Incident details with Blue's explanation, newest detection first."""
+        incidents = [json.loads(payload) for (payload,) in self.rows(
+            "SELECT payload FROM evidence WHERE kind = 'incidents' AND asset_id = COALESCE(?, asset_id) "
+            "AND run_id = COALESCE(?, run_id)", (params.get("asset_id"), params.get("exercise_run_id")))]
+        incidents.sort(key=lambda i: datetime.fromisoformat(i["t_detect"].replace("Z", "+00:00")), reverse=True)
+        return [{**{k: v for k, v in i.items() if k != "xai_explanation"}, **incident_metrics(i),
+                 "explanation": xai.describe(i)} for i in incidents]
+
     def get_after_action(self, params):
         targets = {key: float(params[key]) for key in ("mttd_sec", "mttc_sec", "mttr_sec") if key in params}
-        return after_action(self.get_risk(params), targets, narrate if params.get("narrate") == "1" else None,
-                            self.assets[params["asset_id"]])
+        if not all(nonnegative_number(value) for value in targets.values()):
+            raise ValueError("KPI targets must be finite and nonnegative")
+        return self.review(self.get_risk(params), targets, narrate if params.get("narrate") == "1" else None)
+
+    def review(self, report, targets=None, narrator=None):
+        """After-action review, compared with the supplier SLAs audited for the asset."""
+        audits = [a for a in self.get_sla_audits({}) if a["asset_id"] == report["asset_id"]]
+        return after_action(report, targets, narrator, self.assets[report["asset_id"]],
+                            sla.compare_incidents(audits, report["incidents"]))
 
     def get_traceability(self, params):
         return self.traceability(params.get("asset_id"), params.get("exercise_run_id"))
@@ -673,6 +704,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             record = normalize_incident(record)
             INCIDENT.validate(record)
+            xai.normalize(record)
             asset_id = record["asset_id"]
             record_id = record["incident_id"]
             for key in ("mttd_sec", "mttc_sec", "mttr_sec"):
@@ -1465,7 +1497,8 @@ class Handler(BaseHTTPRequestHandler):
                 for key, label in (("t_attack_start", "attack start"), ("t_detect", "Blue detected"),
                                    ("t_approve", "containment approved"), ("t_contain", "contained"), ("t_recover", "recovered")):
                     if incident.get(key):
-                        timeline.append({"at": incident[key], "event": f"{incident['incident_id']}: {label}"})
+                        timeline.append({"at": incident[key], "event": f"{incident['incident_id']}: {label}",
+                                         **({"explanation": xai.describe(incident)["text"]} if key == "t_detect" else {})})
             for a, r, trigger, inherent, residual, at in history:
                 if a == row["asset_id"] and r == row["exercise_run_id"]:
                     timeline.append({"at": at, "event": f"GRC risk update after {trigger}: {inherent} -> {residual}"})
@@ -1491,7 +1524,7 @@ class Handler(BaseHTTPRequestHandler):
                                   "rejected_by": current.get("rejected_by"),
                                   "signature_valid": current.get("signature_valid")})
             report = self.report(row["asset_id"], row["exercise_run_id"])
-            review = after_action(report, profile=self.assets[row["asset_id"]])
+            review = self.review(report)
             aar_node = node(f"aar:{row['asset_id']}:{row['exercise_run_id']}", "after_action",
                             f"AAR {row['exercise_run_id']} ({len(review['policy_update_proposals'])} policy updates)")
             edges.append((risk, aar_node, "reviewed_in"))
@@ -1502,7 +1535,8 @@ class Handler(BaseHTTPRequestHandler):
                 "red_finding": {"finding_id": finding["finding_id"], "title": finding.get("title"),
                                 "chain_steps": len(finding.get("chain", []))},
                 "blue_incidents": [{"incident_id": i["incident_id"], "residual_status": i.get("residual_status"),
-                                    "containment_action": i.get("containment_action")} for i in linked],
+                                    "containment_action": i.get("containment_action"),
+                                    "explanation": xai.describe(i)} for i in linked],
                 "treatments": row["treatments"], "treatment_decisions": decisions,
                 "after_action_summary": {"status": review["status"], "what_to_improve": review["what_to_improve"][:5],
                                          "policy_update_proposals": [x["policy"] for x in review["policy_update_proposals"]],
@@ -1583,7 +1617,7 @@ def main():
     parser.add_argument("--no-seed", action="store_true",
                         help="Do not load the synthetic organizational controls and AI register on first start")
     args = parser.parse_args()
-    reviewers = json.loads(args.reviewers.read_text()) if args.reviewers else {}
+    reviewers = json.loads(args.reviewers.read_text(encoding="utf-8-sig")) if args.reviewers else {}
     if not isinstance(reviewers, dict) or any(
         not name.strip() or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
         for name, digest in reviewers.items()
@@ -1598,7 +1632,7 @@ def main():
     quarantine = restore_state(args.db, assets, corpus)
     if not args.no_seed:
         seed(args.db)
-    users = json.loads(args.users.read_text()) if args.users else {}
+    users = json.loads(args.users.read_text(encoding="utf-8-sig")) if args.users else {}
     try:
         Directory(users, reviewers)
     except ValueError as exc:

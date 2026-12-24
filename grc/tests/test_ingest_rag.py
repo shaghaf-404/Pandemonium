@@ -199,7 +199,7 @@ class AiServiceTest(GrcFixture):
                              "backup": "ok", "backup:reply": cite_first, "unpriced": "ok", "unpriced:reply": cite_first}
         FakeLLM.seen = []
         self.env = mock.patch.dict(os.environ, {"GRC_LLM_BASE_URL": f"http://127.0.0.1:{self.llm.server_port}/v1",
-                                                "GRC_LLM_MODEL": "llama3.1:8b"})
+                                                "GRC_LLM_MODEL": "llama3.1:8b", "GRC_LLM_CACHE": "0"})
         self.env.start()
         llm.HEALTH.update(consecutive_failures=0, last_error=None, last_ok_at=None, last_error_at=None)
         self.call("/api/v1/compliance/map", {"source": "Directive A",
@@ -228,6 +228,23 @@ class AiServiceTest(GrcFixture):
     def test_model_saying_insufficient_is_respected(self):
         FakeLLM.behaviors["llama3.1:8b:reply"] = {"status": "insufficient_evidence", "claims": []}
         self.assertEqual(self.ask()["status"], "insufficient_evidence")
+
+    def test_unchanged_question_reuses_the_answer_and_says_so(self):
+        """E06: reuse needs the same model, prompt and evidence; anything else is a new inference."""
+        with mock.patch.dict(os.environ, {"GRC_LLM_CACHE": "1"}), mock.patch.dict(llm.CACHE, clear=True):
+            first, asked = self.ask(), len(FakeLLM.seen)
+            again = self.ask()
+            self.assertEqual(len(FakeLLM.seen), asked)
+            self.assertEqual((first["inference"]["cached"], again["inference"]["cached"]), (False, True))
+            self.assertEqual(again["claims"], first["claims"])
+            self.assertEqual(again["inference"]["generated_at"], first["inference"]["generated_at"])
+            self.call("/api/v1/compliance/map", {"source": "Directive A", "text": "Article 2. Audit logs shall be retained for a minimum of 3 years."})
+            self.assertFalse(self.ask()["inference"]["cached"])  # the document changed
+            with mock.patch.dict(os.environ, {"GRC_LLM_MODEL": "unpriced"}):
+                self.assertFalse(self.ask()["inference"]["cached"])  # the model changed
+        report = self.get("/api/v1/finops")[1]
+        self.assertEqual(report["cached_calls"], 1)
+        self.assertEqual([h["input_tokens"] for h in report["history"] if h["status"] == "cached"], [0])
 
     def test_finops_measured_and_estimated_usage(self):
         self.ask()

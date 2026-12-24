@@ -13,7 +13,7 @@ EXAMPLES = Path(__file__).resolve().parent / "examples"
 
 def load_assets(path):
     """The startup inventory. Any invalid or duplicated profile stops the server."""
-    records = json.loads(path.read_text())
+    records = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(records, list):
         raise asset_rules.AssetValidationError(path.name, [asset_rules.violation(
             "type", "assets", "The asset file must contain a JSON list")])
@@ -34,10 +34,10 @@ def seed(path):
     """Load the synthetic organizational controls and AI register when the database has none."""
     with closing(sqlite3.connect(path)) as db, db:
         if not db.execute("SELECT 1 FROM org_controls LIMIT 1").fetchone():
-            for control in json.loads((EXAMPLES / "org_controls.json").read_text())["org_controls"]:
+            for control in json.loads((EXAMPLES / "org_controls.json").read_text(encoding="utf-8"))["org_controls"]:
                 db.execute("INSERT INTO org_controls VALUES (?, ?)", (control["control_id"], json.dumps(control)))
         if not db.execute("SELECT 1 FROM ai_systems LIMIT 1").fetchone():
-            for system in json.loads((EXAMPLES / "ai_systems.json").read_text())["systems"]:
+            for system in json.loads((EXAMPLES / "ai_systems.json").read_text(encoding="utf-8"))["systems"]:
                 db.execute("INSERT INTO ai_systems VALUES (?, ?)", (system["system_id"], json.dumps(system)))
 
 

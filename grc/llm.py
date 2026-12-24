@@ -8,7 +8,8 @@ Configure with environment variables, or the same names in ``grc/.env``:
     GRC_LLM_FALLBACK_MODEL  optional second model tried once if the primary fails or times out
     GRC_LLM_API_KEY         optional bearer key (never stored or logged)
     GRC_LLM_ALLOW_REMOTE=1  required before any non-local endpoint is used
-    GRC_LLM_TIMEOUT_SEC     request timeout (default 30)
+    GRC_LLM_TIMEOUT_SEC     request timeout (default 120)
+    GRC_LLM_CACHE=0         turn the answer cache off
     GRC_LLM_DOCUMENT_SEC    total AI time for one uploaded document (default 90); later clauses use rules
     GRC_LLM_MONTHLY_TOKEN_BUDGET  tokens per calendar month (0 or unset = no cap)
     GRC_LLM_MONTHLY_COST_LIMIT    estimated cost per calendar month (0 or unset = no cap)
@@ -26,6 +27,7 @@ Token counts come from the provider's ``usage`` field when present
 labelled estimates computed from that pricing, never billing figures.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -127,7 +129,7 @@ def budget():
 def pricing():
     path = Path(os.environ.get("GRC_LLM_PRICING", PRICING_FILE))
     try:
-        return json.loads(path.read_text()).get("models", {})
+        return json.loads(path.read_text(encoding="utf-8")).get("models", {})
     except (OSError, ValueError):
         return {}
 
@@ -160,7 +162,7 @@ def _seconds(name, default):
 
 
 def timeout_seconds():
-    return _seconds("GRC_LLM_TIMEOUT_SEC", 30.0)
+    return _seconds("GRC_LLM_TIMEOUT_SEC", 120.0)
 
 
 def document_seconds():
@@ -210,6 +212,21 @@ def non_english(value, key=None):
         c.isalpha() and not unicodedata.name(c, "LATIN").startswith(("LATIN", "GREEK", "MICRO")) for c in value)
 
 
+class Reply(dict):
+    """A model's JSON answer. ``run`` says which model wrote it, when, how long it took and whether it was reused."""
+
+    run = None
+
+
+# Answers of this server run, keyed by everything the model saw. A changed document, prompt, model or
+# endpoint gives a different key, so an old answer is never reused for new input.
+CACHE, CACHE_SIZE = {}, 200
+
+
+def cache_key(base, models, system, user):
+    return hashlib.sha256(json.dumps([base, models, system, user]).encode()).hexdigest()
+
+
 def complete_json(system, user, timeout=None, meter=None, operation="unspecified", refs=None):
     system += ENGLISH_RULE
     base, model = settings()
@@ -234,6 +251,14 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
         raise LLMError(f"Monthly token budget of {cap} reached; using deterministic fallback")
     timeout = timeout or timeout_seconds()
     models = [model] + [m for m in [os.environ.get("GRC_LLM_FALLBACK_MODEL")] if m and m != model]
+    key = cache_key(base, models, system, user) if os.environ.get("GRC_LLM_CACHE") != "0" else None
+    if key in CACHE:
+        content, run = CACHE[key]
+        safe_record(meter, operation=operation, model=run["model"], refs=refs, input_tokens=0, output_tokens=0,
+                    token_source="none", latency_ms=0, status="cached", cost=None, cost_kind=None, local=is_local(base))
+        value = Reply(json.loads(content))
+        value.run = {**run, "cached": True}
+        return value
     last_error = None
     for current in models:
         started = time.monotonic()
@@ -268,5 +293,12 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
             raise LLMError("LLM did not return a JSON object")
         if non_english(value):
             raise LLMError("LLM reply was not in English")
+        value = Reply(value)
+        value.run = {"model": current, "generated_at": now(), "latency_ms": latency, "input_tokens": input_tokens,
+                     "output_tokens": output_tokens, "cached": False}
+        if key:
+            while len(CACHE) >= CACHE_SIZE:
+                CACHE.pop(next(iter(CACHE)), None)
+            CACHE[key] = (content, value.run)
         return value
     raise LLMError(f"LLM call failed: {last_error}")

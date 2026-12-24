@@ -23,7 +23,7 @@ RECOMMEND = {
     "elevation_of_privilege": "Restrict administrative interfaces to a management network and require MFA.",
 }
 THREAT_SYSTEM = (
-    "You are a defensive threat modeler. Using ONLY the asset graph provided, propose STRIDE threats. "
+    "You are a defensive threat modeler. Using ONLY the asset graph provided, propose the 4 most important STRIDE threats. "
     "For each threat give asset_id, stride (spoofing, tampering, repudiation, information_disclosure, "
     "denial_of_service, elevation_of_privilege), a one-sentence scenario, the evidence attribute names from "
     "that asset's record that support it, and a defensive recommendation. Never propose attack steps. "
@@ -37,11 +37,11 @@ THREAT_SYSTEM = (
 def ai_threats(services, dependents, spofs):
     """Optional LLM STRIDE suggestions and SPOF explanations, validated against the graph.
 
-    Accepted explanations are attached to ``spofs``. Returns (accepted threats, rejected output, status).
+    Accepted explanations are attached to ``spofs``. Returns (accepted threats, rejected output, status, run).
     """
     import llm
     if not llm.configured():
-        return [], [], "not_configured"
+        return [], [], "not_configured", None
     graph = {asset: {**{k: v for k, v in service.items() if k != "asset_id"},
                      "dependents": sorted(dependents[asset])} for asset, service in services.items()}
     try:
@@ -49,7 +49,7 @@ def ai_threats(services, dependents, spofs):
             {"asset_id": s["asset_id"], "business_impact": s["business_impact"]} for s in spofs]})
         reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling")
     except llm.LLMError as exc:
-        return [], [], f"unavailable: {exc}"
+        return [], [], f"unavailable: {exc}", None
     accepted, rejected = [], []
     for item in reply.get("threats", []) if isinstance(reply.get("threats"), list) else []:
         if not isinstance(item, dict):
@@ -93,7 +93,7 @@ def ai_threats(services, dependents, spofs):
                 "provenance": "ai_inferred", "model": llm.settings()[1], "review_status": "pending_human_review"}
             continue
         rejected.append({"output": item, "reason": reason})
-    return accepted, rejected, "ok"
+    return accepted, rejected, "ok", reply.run
 
 
 def dependency_review(record, reviews=None):
@@ -186,9 +186,9 @@ def dependency_review(record, reviews=None):
                                                                               "admin_interface", "ai_component")
                                                  if service.get(k) not in (None, False, [])},
                                     "provenance": "rule_based", "review_status": "pending_human_review"})
-    ai_suggestions, ai_rejected, ai_status = ([], [], "not_requested")
+    ai_suggestions, ai_rejected, ai_status, run = ([], [], "not_requested", None)
     if record.get("ai_assist"):
-        ai_suggestions, ai_rejected, ai_status = ai_threats(services, dependents, spofs)
+        ai_suggestions, ai_rejected, ai_status, run = ai_threats(services, dependents, spofs)
     reviews = reviews or {}
     for item in suggestions + ai_suggestions:
         decision = reviews.get((item["asset_id"], item["stride"]))
@@ -209,7 +209,7 @@ def dependency_review(record, reviews=None):
     return {"graph": graph, "critical_dependencies": critical, "failure_scenarios": failure_scenarios,
             "single_points_of_failure": spofs, "threats": threats,
             "suggested_threats": suggestions, "ai_suggested_threats": ai_suggestions,
-            "ai_rejected_output": ai_rejected, "ai_status": ai_status,
+            "ai_rejected_output": ai_rejected, "ai_status": ai_status, "inference": run,
             "provenance_legend": {"deterministic_graph_analysis": "computed from depends_on",
                                   "rule_based": "fixed rules over asset attributes",
                                   "ai_inferred": "LLM proposal validated against the graph; needs human review"},
@@ -236,12 +236,11 @@ NOTIFICATION_PRESETS = {
              "window_hours": 72, "starts": "when the controller or processor becomes aware of the breach",
              "applies_when": "any breach or violation of personal data held by the controller or processor",
              "urgent": "Notify the PDPC immediately, without waiting for the 72 hours, if national security is involved.",
-             "in_force": "The one-year grace period under the Executive Regulations ended on 31 October 2026.",
+             "in_force": "The one-year grace period has ended; sources give 31 October or 1 November 2026.",
              "source": "Law No. 151 of 2020; Executive Regulations, Ministerial Decision No. 816 of 2025",
-             "subjects": {"rule_ref": "PDPL Executive Regulations", "working_days_after_authority": 3,
-                          "note": "Secondary sources differ on whether the three days are working days counted from "
-                                  "the PDPC notification or from the breach; GRC counts three working days from the "
-                                  "PDPC notification. Confirm with counsel."}},
+             "subjects": {"rule_ref": "PDPL Art. 7; Executive Regulations Art. 5", "working_days_after_authority": 3,
+                          "note": "Three working days from the PDPC notification, as read in an unofficial English "
+                                  "translation and legal guidance. Confirm with counsel against the Arabic text."}},
 }
 EGYPT_WEEKEND = (4, 5)  # Friday, Saturday
 ESCALATION = {

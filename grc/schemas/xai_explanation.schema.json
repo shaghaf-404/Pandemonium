@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/grc/xai_explanation.schema.json",
+  "title": "Optional xai_explanation of a Blue incident",
+  "description": "Why Blue's detection fired. Names follow Blue's detection.schema.json (kind, detector, model, score, top_features) and its triage answer (summary, confidence, playbook). Layers, techniques, evidence events and approvers stay in the incident itself and are not repeated here.",
+  "type": "object",
+  "minProperties": 1,
+  "properties": {
+    "summary": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Plain explanation of the detection." },
+    "kind": { "type": "string", "enum": ["rule", "correlation", "ml", "deception"] },
+    "detector": { "type": "string", "maxLength": 200 },
+    "rule_title": { "type": "string", "maxLength": 300 },
+    "matched": { "type": "object", "maxProperties": 30, "description": "Event fields the rule looked at, with their values." },
+    "model": { "type": "string", "maxLength": 200 },
+    "score": { "type": "number" },
+    "threshold": { "type": "number" },
+    "confidence": {
+      "description": "Triage level, or a probability from 0 to 1.",
+      "oneOf": [
+        { "type": "string", "enum": ["low", "medium", "high"] },
+        { "type": "number", "minimum": 0, "maximum": 1 }
+      ]
+    },
+    "top_features": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["feature"],
+        "properties": {
+          "feature": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "value": { "description": "Value the detector saw." },
+          "shap": { "type": "number" }
+        }
+      }
+    },
+    "evidence": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "Detection or event ids the explanation rests on." },
+    "playbook": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "reason": { "type": "string", "maxLength": 1000 }
+      },
+      "description": "Response recommended by Blue. A suggestion only."
+    },
+    "containment_rationale": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "provenance": { "$ref": "https://pandemonium.lab/schemas/common.schema.json#/definitions/provenance" }
+  }
+}

@@ -21,6 +21,7 @@ SCHEMA_FILES = {
     "Treatment": ROOT / "contracts/schemas/treatment.schema.json",
 }
 COMMON = ROOT / "contracts/schemas/common.schema.json"
+XAI = ROOT / "grc/schemas/xai_explanation.schema.json"
 
 # (method, path, tag, summary, permission, request body schema or None, query parameters)
 OPERATIONS = [
@@ -28,7 +29,8 @@ OPERATIONS = [
     ("post", "/api/v1/assets/profile", "M01 Integration", "Publish a new asset profile version (BIA invariant enforced)", "manage_assets", "AssetProfile", []),
     ("post", "/api/v1/assets/import", "M01 Integration", "All-or-nothing import of asset profiles", "manage_assets", {"type": "object", "required": ["assets"], "properties": {"assets": {"type": "array", "items": {"$ref": "#/components/schemas/AssetProfile"}}}}, []),
     ("post", "/api/v1/findings", "M01 Integration", "API-03: verified finding (JSON) or Red SARIF 2.1.0 log; unverified findings get 422", None, {"oneOf": [{"$ref": "#/components/schemas/Finding"}, {"$ref": "#/components/schemas/SarifLog"}]}, []),
-    ("post", "/api/v1/incidents", "M01 Integration", "API-04: Blue incident with timeline and containment status", None, "Incident", []),
+    ("post", "/api/v1/incidents", "M01 Integration", "API-04: Blue incident with timeline and containment status, with an optional xai_explanation", None, "IncidentWithExplanation", []),
+    ("get", "/api/v1/incidents", "M01 Integration", "Incident details with Blue's explanation", None, None, ["asset_id", "exercise_run_id"]),
     ("get", "/api/v1/whoami", "Identity", "Current user, roles and permissions", None, None, []),
     ("get", "/api/v1/audit-log", "Identity", "Hash-chained audit log with integrity check", "read_audit (when users are configured)", None, []),
     ("get", "/api/v1/health", "Operations", "Storage, LLM, corpus and auth health", None, None, []),
@@ -112,10 +114,15 @@ def convert(schema, prefix):
 
 
 def build():
-    common = json.loads(COMMON.read_text())
+    common = json.loads(COMMON.read_text(encoding="utf-8"))
     schemas = {f"Common_{name}": convert(value, "Common") for name, value in common.get("definitions", {}).items()}
     for name, path in SCHEMA_FILES.items():
-        schemas[name] = convert(json.loads(path.read_text()), name)
+        schemas[name] = convert(json.loads(path.read_text(encoding="utf-8")), name)
+    schemas["XaiExplanation"] = convert(json.loads(XAI.read_text(encoding="utf-8")), "XaiExplanation")
+    schemas["IncidentWithExplanation"] = {"allOf": [{"$ref": "#/components/schemas/Incident"}, {
+        "type": "object", "properties": {"xai_explanation": {"oneOf": [
+            {"$ref": "#/components/schemas/XaiExplanation"}, {"type": "string", "minLength": 1}]}}}],
+        "description": "The shared incident contract plus GRC's optional explanation. Older records without it stay valid."}
     schemas["SarifLog"] = {"type": "object", "required": ["version", "runs"],
                            "properties": {"version": {"type": "string", "enum": ["2.1.0"]},
                                           "runs": {"type": "array", "items": {"type": "object"}}},

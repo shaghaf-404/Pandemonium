@@ -95,6 +95,7 @@ class UsageMeter:
         return {
             "calls": len(calls), "successful_calls": sum(1 for c in calls if c["status"].startswith("ok")),
             "failed_calls": sum(1 for c in calls if c["status"] in ("error", "timeout")),
+            "cached_calls": sum(1 for c in calls if c["status"] == "cached"),
             "blocked_calls": sum(1 for c in calls if c["status"] == "blocked_budget"),
             "input_tokens": sum(c["input_tokens"] for c in calls), "output_tokens": sum(c["output_tokens"] for c in calls),
             "total_tokens": sum(c["input_tokens"] + c["output_tokens"] for c in calls),
