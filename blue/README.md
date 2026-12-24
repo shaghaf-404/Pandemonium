@@ -119,7 +119,7 @@ and the allowlist guards. Accounts from the CLI:
 | `pandemonium_blue/normalize/` | Wazuh, Suricata and Zeek mappers; validation, dedup, late events, run-id join (header, flow, Red step log, round window) and asset enrichment | done |
 | `pandemonium_blue/metrics/labeler.py` | labels from Red's step log (lab runs), CIC-IDS2017 corrected flows or schedule, UNSW-NB15 ground truth | done; dataset labels need the downloads |
 | `pandemonium_blue/correlate/` | events grouped by run and asset; detections from every layer grouped into incidents | done |
-| `pandemonium_blue/detect/sigma.py`, `detect/rules/` | Sigma engine on Blue events (modifiers, conditions, v2 correlations) and 55 rules for network, web, LLM, Windows, Linux and honeytokens, each with positive and negative tests | done |
+| `pandemonium_blue/detect/sigma.py`, `detect/rules/` | Sigma engine on Blue events (modifiers, conditions, v2 correlations) and 67 detecting rules in 66 files for network, web, LLM, Windows, Linux and honeytokens, each with positive and negative tests | done |
 | `pandemonium_blue/detect/ml/` | flow features (119), RandomForest, XGBoost and IsolationForest, SHAP explanations, evaluation and figures | done |
 | `pandemonium_blue/detect/deception/` | honeytokens (decoy accounts, canary file, fake API key, decoy host name) and their lab deployment kit | done; deployment waits on the lab |
 | `experiments/`, `docs/model_cards/` | E1 rules vs. ML vs. combined, E4 cross-dataset, E5 explanations, Windows rules on public attack logs, ATT&CK coverage layer, model cards (`pandemonium-blue results`) | done |
@@ -137,7 +137,9 @@ and the allowlist guards. Accounts from the CLI:
 | `run-blue.ps1`, `stop-blue.ps1` (and `.bat`) | start and stop the whole Blue system in order, with health checks | done |
 | `docker/soarlab/`, `configs/wazuh/active-response/` | containment lab: firewall, DMZ, users, servers, SOC and quarantine networks, no internet; endpoint containment script | done |
 | `experiments/p5-soar/`, `experiments/e7-approval/`, `docs/soar.md` | drills of every playbook, attacks on SOAR itself, dataset dry-run, E7 human vs. automatic approval | done |
-| `report/`, `bus/` | empty packages, one per pipeline stage | later phases |
+| `pandemonium_blue/interop/`, `docs/openapi.yaml` | GRC client (assets in, incidents out, retry outbox), virtual-patch re-test, OpenAPI 3.0 of the console's JSON endpoints | done |
+| `examples/peers/` | mock Red and GRC payloads, and a walk through the pipeline from a fresh clone | done |
+| `docs/srs-traceability.md` | every SRS feature Blue owns: code, evidence, and what is missing | done |
 
 ## Run the telemetry stack
 
@@ -224,7 +226,10 @@ report. Full guide: [docs/soar.md](docs/soar.md).
 
 ## Everything in Docker (SRS rule: EVE-NG is only network and victims)
 
+Windows (PowerShell):
+
 ```powershell
+cd blue
 copy .env.example .env
 docker compose --profile certs run --rm wazuh-certs        # once
 docker compose --profile soc up -d --build                 # Wazuh, Suricata, Zeek, Ollama, console, watcher
@@ -232,6 +237,22 @@ docker compose --profile soc run --rm blue-console soar analyst add kareem --rol
 docker compose --profile soc run --rm blue-console triage setup   # once: LLM + ATT&CK index
 docker compose --profile soc restart blue-watch
 ```
+
+On Linux the commands are the same, with `cp` for `copy`, after
+`sudo sysctl -w vm.max_map_count=262144` (Wazuh's indexer needs it).
+
+The console restarts until the first account exists; that is expected, and it
+comes up a few seconds after `analyst add`. Stop everything with
+`docker compose --profile soc down` (data volumes are kept).
+
+To connect GRC (`docker compose -f grc/docker-compose.yml up -d --build` from the
+repository root), set `PANDEMONIUM_GRC_URL` in `blue/.env` and run the `up` line again:
+
+- Docker Desktop: `http://host.docker.internal:8765`.
+- Docker Engine on Linux: GRC listens on the host's loopback only, which
+  containers cannot reach. Join it to Blue's network with
+  `docker network connect --alias grc pandemonium-blue_default grc-grc-1`
+  and use `http://grc:8765`.
 
 Console: http://127.0.0.1:8766. Which EVE-NG images the Blue machine needs,
 and how the lab reaches these containers: [docs/eve-ng-blue-host.md](docs/eve-ng-blue-host.md).
@@ -305,18 +326,9 @@ clean case store and follow these steps in order.
    (`live_playbooks: []` in `soar.yaml`): analysts propose and approve, and
    SOAR shows the exact device call without sending it. When the team has
    watched a playbook do the right thing, add its name to `live_playbooks`.
-7. **Retune the ML on the range's traffic.** Label a Red run with its step
-   log, build its features, and retune:
-
-   ```powershell
-   pandemonium-blue label var\normalized\range-run-01\events.jsonl --steplog <red step log>
-   pandemonium-blue ml features var\normalized\range-run-01\labeled.jsonl --dataset range-run-01
-   pandemonium-blue ml retune var\ml\features\range-run-01.npz
-   ```
-
-   The trained models stay as they are; the new thresholds go to
-   `var\ml\models\site`, with the before and after recall, precision and
-   false alarms on held-out flows.
+7. **Leave the ML models as they are.** They are trained and evaluated only on
+   the public datasets (corrected CIC-IDS2017 and UNSW-NB15). Range traffic is
+   for live detection, not for training or tuning.
 
 ## Run the tests
 
@@ -327,6 +339,9 @@ python -m pytest -q
 ```
 
 `python -m pytest -q -m "not docker"` skips the tests that replay pcaps through the real sensor images.
+
+Every push and pull request is also scanned for committed secrets
+(`.github/workflows/secrets.yml`, rules in `.gitleaks.toml`).
 
 CI (`.github/workflows/blue.yml`) runs the unit, contract and config tests on every pull request that touches `blue/` or `contracts/`, and a `replay` job that pushes an attack pcap and a benign pcap through Suricata and Zeek: the attack must alert, the benign one must not.
 
