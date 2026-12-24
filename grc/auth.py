@@ -26,6 +26,7 @@ Two modes:
 
 import hashlib
 import hmac
+from datetime import datetime, timezone
 
 ROLES = ("ciso", "risk_owner", "compliance_officer", "auditor", "administrator", "viewer")
 LEGACY_ROLES = ("ciso", "risk_owner", "compliance_officer", "administrator")
@@ -37,6 +38,9 @@ PERMISSIONS = {
     "approve_treatment": {"ciso", "risk_owner"},
     "propose_treatment": {"ciso", "risk_owner", "compliance_officer", "administrator"},
     "review_compliance": {"ciso", "compliance_officer"},
+    # Uploaded documents become retrieval evidence and can supersede earlier versions.
+    "upload_documents": {"ciso", "compliance_officer", "administrator"},
+    "draft_policy": {"ciso", "compliance_officer"},
     "approve_policy": {"ciso"},
     "manage_assets": {"administrator"},
     "manage_ai_registry": {"administrator", "compliance_officer"},
@@ -61,8 +65,16 @@ class Directory:
             roles = entry.get("roles", [])
             if not roles or any(role not in ROLES for role in roles):
                 raise ValueError(f"User {name} has unknown roles; allowed: {', '.join(ROLES)}")
+            expires = entry.get("expires_at")
+            if expires is not None:
+                try:
+                    expires = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+                except ValueError:
+                    expires = None
+                if expires is None or expires.tzinfo is None:
+                    raise ValueError(f"User {name}: expires_at must be an ISO 8601 time with a time zone")
             self.users[name] = {"digest": entry["token_sha256"].lower(), "roles": list(roles),
-                                "assets": list(entry.get("assets", []))}
+                                "assets": list(entry.get("assets", [])), "expires_at": expires}
 
     @property
     def enforced(self):
@@ -78,6 +90,11 @@ class Directory:
         digest = hashlib.sha256(token.encode()).hexdigest()
         for name, user in self.users.items():
             if hmac.compare_digest(digest, user["digest"]):
+                expires = user.get("expires_at")
+                if isinstance(expires, str):
+                    expires = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+                if expires and datetime.now(timezone.utc) >= expires:
+                    raise PermissionError("Expired token")
                 return name, user
         raise PermissionError("Unknown or revoked token")
 

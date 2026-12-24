@@ -1042,6 +1042,9 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 10
+      security:
+      - bearerAuth: []
+      x-required-permission: upload_documents
   /api/v1/documents:
     get:
       tags:
@@ -1585,6 +1588,9 @@ paths:
           application/json:
             schema:
               type: object
+      security:
+      - bearerAuth: []
+      x-required-permission: draft_policy
   /api/v1/policies/approve:
     post:
       tags:

@@ -851,6 +851,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(201, {"treatment_id": treatment_id, "status": status, "workflow_state": treatment_state(record)})
 
     def map_compliance(self, record):
+        self.authorize("upload_documents")
         source = text_field(record.get("source"), "source")
         frameworks = record.get("frameworks")
         if frameworks is not None and not isinstance(frameworks, list):
@@ -1357,6 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
     # Policies (SRS M08-03) ----------------------------------------------------
 
     def store_policy(self, record):
+        self.authorize("draft_policy")
         policy = generate_policy(self.corpus, record)
         author = self.directory().identify(self.headers.get("Authorization"))
         with closing(sqlite3.connect(self.database)) as db, db:

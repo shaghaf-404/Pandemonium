@@ -131,6 +131,19 @@ class RbacTest(GrcFixture):
         self.assertEqual(self.call("/api/v1/recovery-plans", plan, token="owner-web")[0], 403)
         self.assertEqual(self.call("/api/v1/recovery-plans", plan, token="owner-db")[0], 201)
 
+    def test_uploads_and_policy_drafts_need_a_role(self):
+        document = {"source": "Synthetic", "text": "Article 1\nThe controller shall retain audit logs for 2 years."}
+        for path, body in (("/api/v1/compliance/map", document), ("/api/v1/policies/generate", {})):
+            for token in (None, "view", "audit"):
+                self.assertEqual(self.call(path, body, token=token)[0], 403, (path, token))
+        self.assertEqual(self.call("/api/v1/compliance/map", document, token="admin")[0], 201)
+
+    def test_expired_token_is_rejected(self):
+        self.users["admin-01"]["expires_at"] = "2020-01-01T00:00:00Z"
+        status, body = self.call("/api/v1/whoami", token="admin")
+        self.assertEqual(status, 403)
+        self.assertIn("Expired", body["error"])
+
     def test_evidence_ingestion_stays_open_for_red_and_blue(self):
         self.assertEqual(self.call("/api/v1/findings", example("finding.json"))[0], 201)
         self.assertEqual(self.call("/api/v1/incidents", example("incident.json"))[0], 201)
