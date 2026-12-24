@@ -1,0 +1,220 @@
+openapi: 3.0.3
+info:
+  title: Pandemonium Blue console API (CNC 411)
+  version: 1.0.0
+  description: |
+    The JSON endpoints the Blue console serves. Everything else on the console
+    is an HTML page, and approvals go through its forms (CSRF token, two
+    analysts for a critical asset), so there is no API that approves or applies
+    a containment.
+
+    Blue is a client of the cross-course API, which GRC serves and describes in
+    `grc/docs/openapi.yaml`:
+
+    * API-01 `GET /api/v1/assets/profile`: Blue reads asset criticality.
+    * API-04 `POST /api/v1/incidents`: Blue sends `IncidentToGrc` (below).
+
+    API-02 is the header pair `X-Exercise-Run-ID` and `X-Attack-Stage`, which
+    Blue reads from Red's traffic. Red's findings (API-03) go to GRC; Blue reads
+    one as a file for the virtual-patch re-test. Examples of every payload:
+    `blue/examples/peers/`.
+
+    All timestamps are UTC, ISO 8601.
+servers:
+  - url: http://127.0.0.1:8766
+    description: docker compose --profile soc
+  - url: http://127.0.0.1:8765
+    description: pandemonium-blue console serve
+security:
+  - session: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: The console answers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Liveness" }
+  /api/health:
+    get:
+      summary: State of every service Blue depends on
+      responses:
+        "200":
+          description: One row per check
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "401": { $ref: "#/components/responses/SignIn" }
+  /api/summary:
+    get:
+      summary: Case and containment counts, audit head and kill switch
+      responses:
+        "200":
+          description: SOAR summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/SignIn" }
+  /api/action/{action_id}:
+    get:
+      summary: One containment action with its state and outcomes
+      description: Needs a role that can see evidence (tier1, tier2, responder, lead).
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Action" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404":
+          description: No such action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/events:
+    get:
+      summary: Live audit events (Server-Sent Events)
+      description: Each `data:` line is one JSON `AuditEvent`. The stream stays open.
+      parameters:
+        - name: since
+          in: query
+          description: Last sequence number already seen; -1 starts with the most recent events.
+          schema: { type: integer, default: -1 }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/SignIn" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: soar_session
+      description: Set by the console's sign-in form (POST /login).
+  responses:
+    SignIn:
+      description: Not signed in, or the role cannot see this
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Liveness:
+      type: object
+      required: [ok, service]
+      properties:
+        ok: { type: boolean }
+        service: { type: string, enum: [blue-console] }
+    Health:
+      type: object
+      required: [checks, summary, halted]
+      properties:
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, group, state, detail]
+            properties:
+              name: { type: string }
+              group: { type: string }
+              state: { type: string, enum: [up, down, "off"] }
+              detail: { type: string }
+              url: { type: string, nullable: true }
+        summary:
+          type: object
+          description: Counts of up, down and off per group.
+          additionalProperties:
+            type: object
+            additionalProperties: { type: integer }
+        halted: { type: boolean, description: True while the kill switch is on. }
+    Summary:
+      type: object
+      required: [cases, actions, by_state, audit, halted]
+      properties:
+        cases: { type: integer }
+        actions: { type: integer }
+        by_state:
+          type: object
+          additionalProperties: { type: integer }
+        audit:
+          type: object
+          required: [seq, hash]
+          properties:
+            seq: { type: integer }
+            hash: { type: string, description: Head of the hash-chained audit log. }
+        halted: { type: boolean }
+    Action:
+      type: object
+      required: [action_id, case_id, playbook, env, mode, adapter, params, params_hash, state, required_approvals, proposed_by, created_at, expires_at, outcomes]
+      properties:
+        action_id: { type: string }
+        case_id: { type: string }
+        playbook:
+          type: string
+          enum: [block_ip_edge, isolate_host_core, quarantine_switchport, disable_ad_account, kill_process_isolate_endpoint, rate_limit_llm_endpoint]
+        env: { type: string }
+        mode: { type: string, enum: [dry-run, live] }
+        adapter: { type: string }
+        params: { type: object }
+        params_hash: { type: string, description: The analyst approves exactly this hash. }
+        state: { type: string }
+        required_approvals: { type: integer, minimum: 0 }
+        reason: { type: string, nullable: true }
+        proposed_by: { type: string }
+        created_at: { type: string }
+        expires_at: { type: string }
+        verified: { type: integer, nullable: true, enum: [0, 1, null] }
+        outcomes:
+          type: array
+          items: { type: object }
+    AuditEvent:
+      type: object
+      required: [seq, ts, actor, event]
+      properties:
+        seq: { type: integer }
+        ts: { type: string }
+        actor: { type: string }
+        event: { type: string }
+        case_id: { type: string, nullable: true }
+        action_id: { type: string, nullable: true }
+    IncidentToGrc:
+      description: |
+        What Blue posts to GRC (API-04): `contracts/schemas/incident.schema.json`
+        plus the three optional fields below.
+      allOf:
+        - $ref: ../../contracts/schemas/incident.schema.json
+        - type: object
+          properties:
+            xai_explanation:
+              $ref: ../../grc/schemas/xai_explanation.schema.json
+            explanation:
+              type: array
+              description: The same rationale, one entry per detector.
+              items: { type: object }
+            virtual_patch:
+              type: array
+              description: Red's PoC run again after containment (M07-04).
+              items:
+                type: object
+                required: [finding_id, result, method, at]
+                properties:
+                  finding_id: { type: string }
+                  result: { type: string, enum: [mitigated, not_mitigated, inconclusive, refused] }
+                  method: { type: string }
+                  detail: { type: string }
+                  at: { type: string }

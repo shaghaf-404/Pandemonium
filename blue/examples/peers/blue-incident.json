@@ -1,0 +1,94 @@
+{
+  "incident_id": "inc-0001",
+  "exercise_run_id": "run-0001",
+  "asset_id": "WEB-01",
+  "finding_ids": [
+    "find-1a2b3c4d"
+  ],
+  "mitre_techniques": [
+    "T1190"
+  ],
+  "severity": "high",
+  "detected": true,
+  "detection_layers": [
+    "rule"
+  ],
+  "summary": "Synthetic: SQL injection against WEB-01",
+  "evidence_event_ids": [
+    "evt-0000000000000001"
+  ],
+  "provenance": "human_approved",
+  "t_detect": "2026-01-01T00:00:03Z",
+  "containment_action": "block_ip_edge",
+  "approved_by": [
+    "synthetic-analyst"
+  ],
+  "residual_status": "contained",
+  "mttd_sec": 3.0,
+  "mttc_sec": 60.0,
+  "mttr_sec": null,
+  "control_effectiveness": [
+    {
+      "control_id": "blue.detect.rule",
+      "result": "detected"
+    },
+    {
+      "control_id": "blue.soar.block_ip_edge",
+      "result": "contained"
+    },
+    {
+      "control_id": "blue.virtual_patch.find-1a2b3c4d",
+      "result": "contained"
+    }
+  ],
+  "explanation": [
+    {
+      "layer": "rule",
+      "detector": "sigma:synthetic",
+      "kind": "rule",
+      "mitre_techniques": [
+        "T1190"
+      ],
+      "matched": {
+        "details.url": "/rest/products/search?q=apple' OR 1=1--"
+      },
+      "rule_title": "SQL injection in a request URI"
+    }
+  ],
+  "xai_explanation": {
+    "summary": "Rule \"SQL injection in a request URI\" fired on details.url=/rest/products/search?q=apple' OR 1=1--.",
+    "kind": "rule",
+    "detector": "sigma:synthetic",
+    "rule_title": "SQL injection in a request URI",
+    "matched": {
+      "details.url": "/rest/products/search?q=apple' OR 1=1--"
+    },
+    "evidence": [
+      "det-0000000000000001"
+    ],
+    "provenance": "verified",
+    "playbook": {
+      "name": "block_ip_edge",
+      "reason": "The source is outside the lab networks, so the edge firewall can block it."
+    },
+    "containment_rationale": "The source is outside the lab networks, so the edge firewall can block it."
+  },
+  "virtual_patch": [
+    {
+      "action_id": "act-synthetic",
+      "finding_id": "find-1a2b3c4d",
+      "result": "mitigated",
+      "method": "verified_poc",
+      "detail": "PoC could not connect: timed out",
+      "at": "2026-01-01T00:02:00Z",
+      "poc": {
+        "method": "GET",
+        "url": "http://172.16.10.10/rest/products/search?q=apple%27%20OR%201=1--",
+        "source": "verified_poc"
+      }
+    }
+  ],
+  "t_attack_start": "2026-01-01T00:00:00Z",
+  "t_approve": "2026-01-01T00:01:02Z",
+  "t_contain": "2026-01-01T00:01:03Z"
+}
