@@ -1,5 +1,6 @@
 """The OpenAPI document covers every route the server handles (SRS DEP-01, M01)."""
 
+import json
 import re
 import sys
 import unittest
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import openapi  # noqa: E402
+import policies  # noqa: E402
 import server  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
 
@@ -63,19 +65,32 @@ class OpenApiTest(unittest.TestCase):
 
 
 class DashboardContractTest(unittest.TestCase):
-    """The dashboard offers the 21 functions and calls only documented endpoints."""
+    """The dashboard offers its pages in eight groups and calls only documented endpoints."""
 
     PAGES = ("overview", "assets", "register", "assessment", "threats", "frameworks", "upload", "mapping",
-             "gaps", "conflicts", "optimizer", "approvals", "bia", "recovery", "sla", "timeline", "breach",
+             "gaps", "conflicts", "policies", "optimizer", "approvals", "bia", "recovery", "sla", "timeline", "breach",
              "aar", "ai", "finops", "audit")
 
     def setUp(self):
         self.page = (GRC / "dashboard.html").read_text(encoding="utf-8")
 
-    def test_all_21_sections_are_defined(self):
+    def test_all_pages_are_defined_in_eight_groups(self):
         block = self.page[self.page.index("const PAGES = {"):self.page.index("let clockData")]
         defined = re.findall(r"^  ([a-z]+): \{ title:", block, flags=re.M)
         self.assertEqual(tuple(defined), self.PAGES)
+        groups = dict.fromkeys(re.findall(r'^  [a-z]+: \{ title: "[^"]+", group: "([^"]+)"', block, flags=re.M))
+        self.assertEqual(list(groups), [
+            "Executive Overview", "Assets and Risk Management", "Compliance and Regulatory Intelligence",
+            "Risk Treatment and Approvals", "Business Impact and Resilience", "Incidents and After-Action Reviews",
+            "AI Governance and FinOps", "Administration and Audit Logs"])
+
+    def test_policy_topics_match_the_generator(self):
+        listed = json.loads(re.search(r"const POLICY_TOPICS = (\[.*?\]);", self.page)[1])
+        self.assertEqual(listed, sorted(policies.TOPICS))
+
+    def test_newest_optimizer_run_is_shown(self):
+        # /optimizer-runs answers newest first; the overview once showed the oldest run.
+        self.assertIn("const budget = runs[0];", self.page)
 
     def test_every_endpoint_the_dashboard_calls_is_in_the_spec(self):
         documented = set(openapi.build()["paths"])
