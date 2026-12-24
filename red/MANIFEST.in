@@ -1,0 +1,8 @@
+# sdist only: ship the source-tree resources the code and tests read from the repo root.
+include README.md
+graft config
+graft docs
+graft fixtures
+graft schemas
+graft tests
+global-exclude __pycache__ *.py[cod]

@@ -1,0 +1,14 @@
+out/
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.venv/
+hexstrike-ai/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local compose environment (copy from .env.example); may hold endpoints/secrets
+.env

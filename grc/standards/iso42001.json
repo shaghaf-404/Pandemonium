@@ -16,7 +16,22 @@
    "concepts": [
     "risk_assessment",
     "ai_governance"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "risk management"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "risk assessment report and risk register extract",
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - 6.1.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:6.1.3",
@@ -26,7 +41,22 @@
    "concepts": [
     "risk_treatment",
     "ai_governance"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "risk management"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "risk treatment plan with owner sign-off",
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - 6.1.3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:6.1.4",
@@ -36,7 +66,22 @@
    "concepts": [
     "ai_governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - 6.1.4",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.2",
@@ -46,7 +91,21 @@
    "concepts": [
     "governance",
     "ai_governance"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.3",
@@ -56,7 +115,21 @@
    "concepts": [
     "governance",
     "ai_governance"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.5",
@@ -65,7 +138,20 @@
    "summary": "Run and document impact assessments throughout the AI system life cycle.",
    "concepts": [
     "ai_governance"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.5",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.6",
@@ -76,7 +162,23 @@
     "ai_governance",
     "security_testing",
     "logging"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "integrity"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "penetration test report and retest evidence",
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.7",
@@ -86,7 +188,22 @@
    "concepts": [
     "ai_governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.7",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.8",
@@ -96,7 +213,22 @@
    "concepts": [
     "ai_governance",
     "breach_notification"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "transparency"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "notification procedure and filed notices"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.8",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.9",
@@ -106,7 +238,22 @@
    "concepts": [
     "ai_governance",
     "access_control"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability",
+    "confidentiality"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "access control matrix and last access review"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.9",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO42001:A.10",
@@ -116,7 +263,27 @@
    "concepts": [
     "ai_governance",
     "supplier"
-   ]
+   ],
+   "framework_id": "ISO42001",
+   "version": "2023",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "AI systems developed, provided or used by the organization",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "supplier register and contract security clauses"
+   ],
+   "source_reference": "https://www.iso.org/standard/42001 - A.10",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   }
- ]
+ ],
+ "version": "2023",
+ "source_reference": "https://www.iso.org/standard/42001",
+ "licence": "Copyrighted ISO standard: titles and references only, summaries written by the team",
+ "coverage": "Clauses 6.1.2-6.1.4 and Annex A control groups A.2-A.10 (group level, not individual controls)",
+ "review_status": "educational_summary",
+ "verification_note": "The standard is not public. Clause numbers and summaries must be compared with a licensed copy."
 }

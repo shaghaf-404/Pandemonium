@@ -97,13 +97,13 @@ def test_fallback_prefers_primary_when_it_answers():
     assert fb.propose(WEB, history=[]).technique == "T1190"
 
 
-def test_available_false_when_ollama_down(monkeypatch):
-    import urllib.error
+def test_available_false_when_ollama_down():
+    # Since TASK 010 the planner talks through the backend client, not urllib: point it
+    # at a port nothing listens on (no patching of urlopen needed or possible).
+    import socket
 
-    p = LLMPlanner()
-
-    def _boom(*a, **k):
-        raise urllib.error.URLError("refused")
-
-    monkeypatch.setattr("urllib.request.urlopen", _boom)
-    assert p.available() is False
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    assert LLMPlanner(base_url=f"http://127.0.0.1:{port}").available() is False

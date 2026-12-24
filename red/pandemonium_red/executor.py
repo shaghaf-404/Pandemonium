@@ -12,13 +12,19 @@ whenever HexStrike is not running.
 from __future__ import annotations
 
 import json
-import urllib.error
-import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from .allowlist import Allowlist, extract_host
+from .backend import (
+    BackendClient,
+    BackendError,
+    BackendHTTPError,
+    backend_failure,
+)
 from .exceptions import PandemoniumRedError
+from .target import InvalidTargetError, validate_target
+from .toolargs import validate_tool_args
 
 
 class ExecutorError(PandemoniumRedError):
@@ -48,9 +54,20 @@ class Executor(ABC):
         self.allowlist = allowlist
 
     def run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        # The choke point: refuse anything outside the allowlist, always.
-        self.allowlist.enforce(target)
-        return self._run(tool, target, **kwargs)
+        # The choke point. Order matters and nothing below may be skipped:
+        # 1) validate the WHOLE target string (scheme, authority, port, path),
+        # 2) enforce the allowlist on the validated form, and
+        # 3) only ever hand the validated canonical form to ``_run`` — the
+        #    original untrusted string is never used again.
+        checked = validate_target(target)
+        host = self.allowlist.enforce(checked.canonical)
+        if host.strip("[]").lower() != checked.host:  # parsers must agree on the host
+            raise InvalidTargetError(checked.canonical, "allowlist and validator disagree on the host")
+        # 4) tool arguments are default-deny: only the validated COPY is passed on,
+        #    the caller's kwargs are never used again (see ``toolargs``). Raises
+        #    InvalidToolArgumentError before anything is built or sent.
+        args = validate_tool_args(tool, kwargs)
+        return self._run(tool, checked.canonical, **args)
 
     @abstractmethod
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
@@ -107,6 +124,10 @@ def looks_blocked(raw: str) -> bool:
     return any(sig in low for sig in WAF_SIGNATURES)
 
 
+#: a tool's stdout is bounded; anything larger is refused, not truncated into evidence.
+_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
 class HexStrikeExecutor(Executor):
     """Run real kali tools by calling HexStrike's Flask API over HTTP.
 
@@ -137,7 +158,12 @@ class HexStrikeExecutor(Executor):
         evasion: bool = False,
     ) -> None:
         super().__init__(allowlist)
-        self.base_url = base_url.rstrip("/")
+        # Backend-service policy (not the attack-target policy): validated eagerly, so a
+        # bad URL fails at construction, never mid-run. ``timeout`` bounds the whole call.
+        self._client = BackendClient(
+            "HexStrike", base_url, connect_timeout=5.0, read_timeout=timeout,
+            total_timeout=timeout, max_response_bytes=_MAX_RESPONSE_BYTES)
+        self.base_url = self._client.base_url
         self.timeout = timeout
         self.evasion = evasion
 
@@ -160,6 +186,10 @@ class HexStrikeExecutor(Executor):
             supported = ", ".join(sorted(self._TOOL_ROUTES))
             raise ExecutorError(f"unknown tool {tool!r}; supported: {supported}")
 
+        # Defence in depth: ``run`` already validated, but ``_run`` is also reachable
+        # directly (subclasses, tests). Validation is idempotent, so re-checking is free
+        # and guarantees no request is ever built from unvalidated arguments.
+        kwargs = validate_tool_args(key, kwargs)
         body = self._build_body(key, target, **kwargs)
         data = self._send(endpoint, body)
         result = self._parse(tool, target, endpoint, body, data)
@@ -200,15 +230,26 @@ class HexStrikeExecutor(Executor):
     def _parse(
         self, tool: str, target: str, endpoint: str, body: dict, data: dict
     ) -> ToolResult:
-        """Turn HexStrike's response into a ToolResult, defensively."""
+        """Turn HexStrike's response into a ToolResult, defensively.
+
+        Fail closed: a reply that is not an object, or whose ``success`` is not a real
+        boolean / ``return_code`` not an int, is an error, and a reply carrying neither
+        field is *not ok* (it used to count as ok unless it contained ``error``).
+        """
         if not isinstance(data, dict):
-            data = {"response": data}
+            raise ExecutorError(f"HexStrike returned a malformed response for {tool}: not a JSON object")
         if "success" in data:
-            ok = bool(data["success"])
+            if not isinstance(data["success"], bool):
+                raise ExecutorError(f"HexStrike returned a malformed response for {tool}: "
+                                    "'success' is not a boolean")
+            ok = data["success"]
         elif "return_code" in data:
+            if not isinstance(data["return_code"], int) or isinstance(data["return_code"], bool):
+                raise ExecutorError(f"HexStrike returned a malformed response for {tool}: "
+                                    "'return_code' is not an integer")
             ok = data["return_code"] == 0
         else:
-            ok = "error" not in data
+            ok = False
         raw = data.get("stdout") or data.get("output") or data.get("error") or ""
         return ToolResult(
             tool=tool,
@@ -218,28 +259,25 @@ class HexStrikeExecutor(Executor):
             structured={"endpoint": endpoint, "request": body, "response": data},
         )
 
-    # -- transport (stdlib only, matches gateway.py) -----------------------
+    # -- transport: the shared backend-service client ----------------------
 
     def _send(self, path: str, body: dict | None) -> dict:
-        url = self.base_url + path
-        if body is None:
-            req = urllib.request.Request(url, method="GET")
-        else:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(body).encode("utf-8"),
-                method="POST",
-                headers={"Content-Type": "application/json"},
-            )
+        """One HexStrike call. Returns the decoded JSON *object* or raises ``ExecutorError``.
+
+        Transport failures, HTTP errors, timeouts, oversize and malformed replies all
+        surface as ``ExecutorError`` (with ``service``/``kind``/``status`` attributes),
+        so a backend problem can only ever mean "no result" - never a result.
+        """
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read().decode("utf-8")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")
-            raise ExecutorError(f"HexStrike {exc.code} on {url}: {detail}") from exc
-        except urllib.error.URLError as exc:
+            data = self._client.request_json("GET" if body is None else "POST", path, body)
+        except BackendHTTPError as exc:
+            raise backend_failure(ExecutorError, exc) from exc
+        except BackendError as exc:
+            raise backend_failure(
+                ExecutorError, exc,
+                hint="start it with: python3 hexstrike_server.py --port 8888") from exc
+        if not isinstance(data, dict):
             raise ExecutorError(
-                f"cannot reach HexStrike at {self.base_url} ({exc.reason}); "
-                "start it with: python3 hexstrike_server.py --port 8888"
-            ) from exc
-        return json.loads(raw) if raw else {}
+                f"HexStrike returned a malformed response on {path}: expected a JSON object, "
+                f"got {type(data).__name__}")
+        return data

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pandemonium Business Model Canvas</title>
+<style>
+@page{size:A4 landscape;margin:7mm}
+*{box-sizing:border-box}
+body{font:10.2px/1.38 "Segoe UI",Arial,sans-serif;color:#1c2733;margin:0}
+h1{font-size:19px;margin:0}header{display:flex;justify-content:space-between;align-items:end;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:4px}
+section{border:1px solid #9fb0c0;border-top:3px solid #24507a;border-radius:3px;padding:4px 6px}
+h2{font-size:12px;margin:0 0 2px;color:#24507a}h3{font-size:10.2px;margin:3px 0 0}
+ul{margin:1px 0;padding-left:14px}p{margin:1px 0}
+b.t{font-size:7.8px;border-radius:2px;padding:0 3px;font-weight:600;white-space:nowrap}
+.m{background:#d5eedc;color:#14532d}.e{background:#fdeac2;color:#6b4300}.p{background:#e3dcf7;color:#432a7d}.g{background:#dbe8f5;color:#1d4570}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d5dde5;text-align:left;padding:1px 2px;vertical-align:top}
+footer{margin-top:3px;font-size:8.6px;color:#44525f}
+</style></head><body>
+<header><div><h1>Pandemonium: Business Model Canvas</h1>One platform: Red (CNC 418) validates attacks, Blue (CNC 411) detects and contains, GRC (CNC 419) governs</div>
+<div><b class="t m">MEASURED</b> run by the team &nbsp;<b class="t e">ESTIMATE</b> not a quote &nbsp;<b class="t p">PROPOSED</b> not market-tested &nbsp;<b class="t g">TARGET</b> SRS goal, not a result</div></header>
+<div class="grid">
+<section><h2>1. Problem and status quo</h2><ul>
+<li>Static scanners miss logic flaws and flood teams with false positives.</li>
+<li>Multi-vendor SOCs suffer alert fatigue and cannot explain black-box alerts.</li>
+<li>GRC spreadsheets go stale the moment a vulnerability is exploited.</li></ul>
+<h3>Existing alternatives</h3><p>A scanner, a SIEM and a GRC suite bought separately and joined by hand.</p></section>
+<section><h2>4. Solution and technical advantage</h2><ul>
+<li><b>Red:</b> agent limited to an allow-list, with deterministic proof before a finding is published. The web and session engine is built; three other engines are proposed.</li>
+<li><b>Blue:</b> Wazuh, Suricata and Zeek telemetry, Sigma rules and models with explanations, local LLM triage, response only after analyst approval.</li>
+<li><b>GRC:</b> cited answers and mapping over seven frameworks, live inherent and residual risk, budget optimizer, recovery and supplier checks, signed CISO decisions.</li></ul>
+<h3>Advantage</h3><p>A closed loop: the same asset and run ID link a proven exploit to its containment, residual risk and safeguard budget.</p></section>
+<section><h2>2. Customer segments and buyers</h2>
+<h3>First market <b class="t p">PROPOSED</b></h3><p>Egyptian banks, fintech and other regulated mid-size companies that need data to stay on site.</p>
+<h3>Economic buyer</h3><p>CISO, VP of information security, enterprise risk committee.</p>
+<h3>Daily users</h3><p>Red operators, SOC analysts, incident responders, compliance officers, risk owners, auditors.</p></section>
+<section><h2>3. Unique value proposition</h2><p style="font-size:14px"><b>One security system that proves what can be exploited, contains it with explanations, and updates risk and compliance from the same evidence.</b></p>
+<h3>In one line</h3><p>From exploit to board decision, with a source for every step and a person behind every approval.</p></section>
+<section><h2>5. Key metrics</h2><table>
+<tr><th>Area</th><th>Metric</th><th>Status</th></tr>
+<tr><td>Red</td><td>0 unverified findings published; attack chains of 2 or more steps</td><td><b class="t g">TARGET</b></td></tr>
+<tr><td>Blue</td><td>MTTD, MTTC, MTTR; precision and recall. Figures come from the Blue report</td><td><b class="t g">TARGET</b></td></tr>
+<tr><td>GRC</td><td>Asset API p95 2.1 ms over 1,000 local requests (limit 500 ms)</td><td><b class="t m">MEASURED</b></td></tr>
+<tr><td>GRC</td><td>Residual risk 20 to 8 (60 % lower) in one synthetic exercise</td><td><b class="t m">MEASURED</b></td></tr>
+<tr><td>GRC AI</td><td>12 questions to a local model: 8 of 8 expected references, 4 of 4 refusals. Not a general accuracy figure</td><td><b class="t m">MEASURED</b></td></tr>
+<tr><td>Business</td><td>Monitored assets, renewal rate, time from finding to approved treatment</td><td><b class="t p">PROPOSED</b></td></tr></table></section>
+<section><h2>7. Revenue streams and pricing</h2>
+<p>Yearly subscription by number of monitored assets, plus enterprise SOAR connectors. <b class="t p">PROPOSED</b></p><table>
+<tr><th>Plan</th><th>Price per year</th></tr>
+<tr><td>Up to 100 assets</td><td>6,000 USD <b class="t p">PROPOSED</b></td></tr>
+<tr><td>Up to 500 assets</td><td>18,000 USD <b class="t p">PROPOSED</b></td></tr>
+<tr><td>On-site or air-gapped</td><td>By quotation <b class="t p">PROPOSED</b></td></tr>
+<tr><td>Add-on: extra document or campaign</td><td>5 USD each <b class="t p">PROPOSED</b></td></tr></table>
+<p>Prices are discussion values. No customer has been asked. Billing is not implemented.</p></section>
+<section><h2>6. Cost structure (AI FinOps and infrastructure)</h2><table>
+<tr><th>Hosted AI <b class="t e">ESTIMATE (SRS)</b></th><th>Unit</th><th>Month*</th></tr>
+<tr><td>Red campaign, 45k in / 12k out tokens</td><td>0.18 USD</td><td>4 = 0.72</td></tr>
+<tr><td>Blue triage, 4k tokens</td><td>0.01 USD</td><td>300 = 3.00</td></tr>
+<tr><td>GRC regulation, 80k tokens</td><td>0.30 USD</td><td>5 = 1.50</td></tr>
+<tr><td><b>Total AI</b></td><td></td><td><b>5.22 USD</b></td></tr></table>
+<p>*Assumed volume for one mid-size customer.</p>
+<p>Server, storage and backup: 150 to 300 USD a month <b class="t e">ESTIMATE</b>. Largest cost: engineers and support.</p>
+<p>GRC with a local model: no API fee; hardware and power cost not measured</p></section>
+<section style="grid-column:span 2"><h2>8. AI governance, trust and compliance</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>
+<h3>Data privacy and residency (PDPL, GDPR)</h3><ul><li>Synthetic data only in this project; no real personal data.</li><li>Local Ollama model for sites without internet; GRC refuses remote models unless an administrator allows them.</li>
+<li>PDPL details still need a lawyer's confirmation.</li></ul></div><div>
+<h3>Safety and liability</h3><ul><li>Red acts only on allow-listed lab targets. Blue contains only after a person approves.</li>
+<li>GRC accepts only verified findings. AI text is labelled, needs citations or review, and cannot change risk or approve anything.</li>
+<li>Risk acceptance needs a CISO who is not the requester, with a reason, signature and audit log entry.</li></ul></div></div></section>
+</div>
+<footer>Team: Shaghaf (Red), Kareem (Blue), Alsafy Hamed (GRC). Full names and student IDs to be added by the team. Red and Blue descriptions are taken from their own README files; their results are not repeated or claimed here.
+Unit costs follow the SRS canvas estimates (section 5). December 2026.</footer>
+</body></html>

@@ -39,6 +39,8 @@ class VulnCategory(str, Enum):
     DEBUG_ENDPOINT = "debug_endpoint"
     GRAPHQL = "graphql"
     BROKEN_OBJECT_AUTH = "broken_object_auth"
+    SECURITY_HEADERS = "security_headers"
+    COOKIE_CONFIGURATION = "cookie_configuration"
 
 
 class TestStatus(str, Enum):
@@ -71,11 +73,29 @@ class Hypothesis:
 
 @dataclass
 class Evidence:
-    """One normalized piece of proof, with a stable kind so it can be rendered."""
+    """One normalized piece of proof, with a stable kind so it can be rendered.
+
+    ``kind``/``summary``/``detail`` are the original fields. The rest is the contract
+    that lets evidence support a *specific* claim (see ``pandemonium_red.trust``):
+
+    * ``source``  — the engine that produced it (must match ``TestResult.engine``)
+    * ``claim``   — the vulnerability category it is meant to support
+    * ``target``  — the endpoint / asset it was observed against
+    * ``oracle``  — the method that observed it (defaults to ``kind``)
+    * ``independently_validated`` — True only when a deterministic oracle check
+      produced it; raw ``request`` / ``response`` traffic never qualifies
+
+    Fields left empty are treated as missing, never as satisfied.
+    """
 
     kind: str          # request | response | header | oob | db_oracle | dom | diff
     summary: str
     detail: str = ""
+    source: str = ""
+    claim: str = ""
+    target: str = ""
+    oracle: str = ""
+    independently_validated: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -111,8 +131,22 @@ class TestResult:
     def verified(self) -> bool:
         return self.status == TestStatus.VERIFIED
 
-    def add_evidence(self, kind: str, summary: str, detail: str = "") -> None:
-        self.evidence.append(Evidence(kind=kind, summary=summary, detail=detail))
+    def add_evidence(self, kind: str, summary: str, detail: str = "", *,
+                     oracle: str = "", independently_validated: bool | None = None) -> None:
+        """Record evidence stamped with this result's engine, category and endpoint.
+
+        ``independently_validated`` defaults to True only for oracle-class kinds
+        (db_oracle, oob, dom, diff, header); ``request`` / ``response`` traffic is never
+        independently validated unless the caller says so explicitly.
+        """
+        if independently_validated is None:
+            independently_validated = kind in {"db_oracle", "oob", "dom", "diff", "header"}
+        category = self.category.value if isinstance(self.category, VulnCategory) else str(self.category)
+        self.evidence.append(Evidence(
+            kind=kind, summary=summary, detail=detail, source=self.engine, claim=category,
+            target=self.endpoint or self.target, oracle=oracle or kind,
+            independently_validated=independently_validated,
+        ))
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -136,9 +170,22 @@ class TestEngine(ABC):
     name: str = "engine"
     categories: tuple[VulnCategory, ...] = ()
 
+    #: Operational note set by ``discover`` when it had to drop *generated*
+    #: hypotheses to stay within a capacity cap (operator-configured probes are
+    #: always kept). Empty string means nothing was dropped. This is part of the
+    #: engine API — not an engine-specific attribute — so callers of ``run`` can
+    #: surface reduced generated coverage without knowing the concrete engine.
+    #: It is a coverage notice, never a vulnerability finding.
+    last_discovery_note: str = ""
+
     @abstractmethod
     def discover(self, ctx) -> list[Hypothesis]:
-        """Propose hypotheses from the application context."""
+        """Propose hypotheses from the application context.
+
+        Implementations that cap the number of hypotheses should set
+        ``last_discovery_note`` when generated candidates are dropped, so a
+        caller can report the reduced coverage.
+        """
         raise NotImplementedError
 
     @abstractmethod
@@ -147,7 +194,12 @@ class TestEngine(ABC):
         raise NotImplementedError
 
     def run(self, ctx, session, http, budget) -> list[TestResult]:
-        """Convenience: discover then test everything this engine proposes."""
+        """Convenience: discover then test everything this engine proposes.
+
+        After this returns, ``last_discovery_note`` reflects the ``discover``
+        call just made (empty unless hypotheses were dropped); callers surface
+        it as an informational coverage notice alongside the results.
+        """
         results: list[TestResult] = []
         for hypothesis in self.discover(ctx):
             results.append(self.test(hypothesis, session, http, budget))
@@ -168,6 +220,16 @@ class EngineRegistry:
 
     def for_category(self, category: VulnCategory) -> list[TestEngine]:
         return [e for e in self._engines if category in e.categories]
+
+    def by_name(self, name: str) -> TestEngine | None:
+        """The engine registered under ``name``, if any."""
+        for engine in self._engines:
+            if engine.name == name:
+                return engine
+        return None
+
+    def names(self) -> list[str]:
+        return [engine.name for engine in self._engines]
 
     def categories(self) -> list[VulnCategory]:
         seen: list[VulnCategory] = []

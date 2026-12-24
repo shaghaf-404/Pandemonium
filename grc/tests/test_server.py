@@ -35,8 +35,9 @@ class GrcFixture(unittest.TestCase):
         assets = server.load_assets(EXAMPLES / "assets.json")
         self.reviewers = {}
         self.corpus = server.Corpus()  # fresh catalog, crosswalk and document index per test
+        self.users = {}
         handler = partial(server.Handler, assets=assets, database=self.database, reviewers=self.reviewers,
-                          corpus=self.corpus)
+                          users=self.users, corpus=self.corpus)
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_port}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -77,7 +78,7 @@ class GrcApiTest(GrcFixture):
         profile = example("assets.json")[0]
         del profile["rpo_minutes"]
         with self.assertRaises(Exception):
-            server.ASSET.validate(profile)
+            server.asset_rules.STRICT.validate(profile)
 
     # Findings and chains ----------------------------------------------------
 
@@ -215,20 +216,24 @@ class GrcApiTest(GrcFixture):
         self.assertTrue(current["recorded_at"])
 
     def test_compliance_extraction_traceability_and_conflict(self):
-        review = example("compliance_review.json")
-        status, extracted = self.call("/api/v1/compliance/extract", {
-            "source": "New synthetic upload", "text": "Review administrator audit logs.",
-            "controls": review["controls"],
-        })
+        text = (EXAMPLES / "new_regulation.txt").read_text()
+        status, report = self.call("/api/v1/compliance/map", {"source": "New synthetic upload", "text": text,
+                                                              "frameworks": ["ISO27001", "PCIDSS", "GDPR"]})
+        self.assertEqual(status, 201)
+        logs = next(r for r in report["requirements"] if "Administrator audit logs" in r["clause"]["text"])
+        self.assertEqual((logs["clause"]["article"], logs["clause"]["page"]), ("Article 2", 1))
+        self.assertIn("PCIDSS:10.5.1", [m["control_id"] for m in logs["mappings"]])
+        self.assertTrue(report["conflicts"])
+        stored = self.call("/api/v1/compliance/reports?report_id=" + report["report_id"])[1]
+        self.assertEqual({c["review_status"] for c in stored["conflicts"]}, {"pending_human_review"})
+        status, gaps = self.call("/api/v1/compliance/gaps", example("org_controls.json"))
         self.assertEqual(status, 200)
-        self.assertEqual(extracted["clauses"][0]["candidate_controls"][0]["control_id"], "LOG-01")
-        review["documents"].append(extracted)
-        status, result = self.call("/api/v1/compliance/assess", review)
-        self.assertEqual(status, 200)
-        self.assertEqual(result["requirements"][0]["mappings"][0]["policy_ref"], "LAB-LOGGING/3")
-        self.assertEqual(result["requirements"][-1]["coverage"], "gap")
-        self.assertEqual(result["conflicts"][0]["maximum_clause"]["page"], 4)
-        self.assertEqual(result["conflicts"][0]["status"], "needs_human_review")
+        self.assertIn("gap", json.dumps(gaps))
+
+    def test_removed_legacy_endpoints_answer_404(self):
+        for path in ("/api/v1/compliance/extract", "/api/v1/compliance/assess"):
+            self.assertEqual(self.call(path, {"source": "x"})[0], 404)
+        self.assertEqual(self.call("/api/v1/engine")[0], 404)
 
     def test_after_action_and_selectable_risk(self):
         self.call("/api/v1/findings", example("finding.json"))

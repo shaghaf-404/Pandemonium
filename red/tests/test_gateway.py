@@ -13,10 +13,29 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pandemonium_red.allowlist import Allowlist  # noqa: E402
-from pandemonium_red.findings import Finding  # noqa: E402
+from pandemonium_red.findings import ChainStep, Finding  # noqa: E402
 from pandemonium_red.gateway import Gateway, GatewayError  # noqa: E402
+from pandemonium_red.trust import make_record  # noqa: E402
 
 OUT = pathlib.Path("out_test")
+
+
+def _verified(**kw) -> Finding:
+    """A finding that is verified the way the verification layer would leave it."""
+    f = Finding(
+        target_asset="WEB-01",
+        title="Verified access-control issue",
+        exercise_run_id="run-0001",
+        exploit_status="verified",
+        verified_poc="oob-callback-0001",
+        chain=[ChainStep(order=1, target="http://172.16.10.10:3000", technique="T1190")],
+        **kw,
+    )
+    f.verification = make_record(
+        claim="ssrf", oracle="oob", source="api", asset="WEB-01",
+        target="http://172.16.10.10:3000", observed="callback token received",
+        poc=f.verified_poc, independently_validated=True)
+    return f
 
 
 def _gw() -> Gateway:
@@ -65,13 +84,7 @@ def test_publish_rejects_unverified():
 
 def test_publish_verified_writes_tagged_finding():
     shutil.rmtree(OUT, ignore_errors=True)
-    f = Finding(
-        target_asset="WEB-01",
-        title="Verified access-control issue",
-        exercise_run_id="run-0001",
-        exploit_status="verified",
-        verified_poc="oob-callback-0001",
-    )
+    f = _verified()
     res = _gw().publish_finding(f)
     data = json.loads(pathlib.Path(res["written"]).read_text())
     assert data["provenance"] == "verified"
@@ -88,13 +101,7 @@ def test_verified_finding_matches_frozen_schema():
         return
     schema_path = pathlib.Path(__file__).resolve().parent.parent / "schemas" / "finding.schema.json"
     schema = json.loads(schema_path.read_text())
-    f = Finding(
-        target_asset="WEB-01",
-        title="Verified access-control issue",
-        exercise_run_id="run-0001",
-        exploit_status="verified",
-        verified_poc="oob-callback-0001",
-    )
+    f = _verified()
     payload = f.to_dict()
     payload["provenance"] = "verified"
     jsonschema.Draft7Validator(schema).validate(payload)

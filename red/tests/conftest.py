@@ -1,0 +1,61 @@
+"""Shared fixtures for the Web & Session engine corpus (local, offline only)."""
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import threading
+
+import pytest
+
+from pandemonium_red.allowlist import Allowlist
+from pandemonium_red.engines import (
+    ApplicationContext,
+    HttpClient,
+    RequestBudget,
+    SessionManager,
+    WebSessionEngine,
+)
+
+_FIXTURE = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "apps" / "webapps.py"
+
+
+@pytest.fixture(scope="session")
+def webapps():
+    spec = importlib.util.spec_from_file_location("pandemonium_web_fixtures", _FIXTURE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def serve_webapp(webapps):
+    """Start a vulnerable/clean fixture app; returns (app, base_url)."""
+    running = []
+
+    def _start(kind: str = "vuln"):
+        cls = webapps.VulnerableApp if kind == "vuln" else webapps.CleanApp
+        app = cls()
+        threading.Thread(target=app.serve_forever, kwargs={"poll_interval": 0.02},
+                         daemon=True).start()
+        running.append(app)
+        return app, f"http://127.0.0.1:{app.server_address[1]}"
+
+    yield _start
+    for app in running:
+        app.shutdown()
+        app.server_close()
+
+
+@pytest.fixture
+def engine_runner():
+    """Discover + run the engine against a local base URL (loopback allowlist)."""
+    def _run(base: str, *, sinks=None, probes=None, budget=None, timeout: float = 3.0,
+             entries=("127.0.0.1/32",)):
+        allowlist = Allowlist.from_entries(list(entries))
+        budget = budget or RequestBudget(max_requests=200, per_target=120)
+        http = HttpClient(allowlist, budget, timeout=timeout, total_timeout=timeout + 2)
+        ctx = ApplicationContext(asset_id="WEB-LOCAL", base_url=base.rstrip("/") + "/").crawl(http)
+        engine = WebSessionEngine(stored_xss_sinks=sinks, session_probes=probes)
+        return engine.run(ctx, SessionManager(), http, budget), budget, ctx
+
+    return _run

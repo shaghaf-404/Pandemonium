@@ -1,0 +1,8 @@
+{
+  "note": "Per-1k-token prices used only to ESTIMATE cost. GRC never reports billing figures. Local models have no per-token charge (hardware and power are not modelled). For a hosted model, add an entry with the provider's current published prices before enabling it, and set GRC_LLM_ALLOW_REMOTE=1 only for synthetic data.",
+  "models": {
+    "llama3.1:8b": {"input_per_1k": 0, "output_per_1k": 0, "currency": "USD", "basis": "local inference (Ollama)"},
+    "qwen2.5:3b": {"input_per_1k": 0, "output_per_1k": 0, "currency": "USD", "basis": "local inference (Ollama)"},
+    "llama3": {"input_per_1k": 0, "output_per_1k": 0, "currency": "USD", "basis": "local inference (Ollama)"}
+  }
+}

@@ -79,7 +79,10 @@ class SrsTest(GrcFixture):
         status, body = self.call("/api/v1/treatments", approval, token="ciso-token")
         self.assertEqual((status, body["workflow_state"]), (201, "APPROVED"))
         current = self.get("/api/v1/treatments?exercise_run_id=run-0042")[1][0]["current"]
-        signed = {k: v for k, v in current.items() if k not in ("approval_signature", "recorded_at")}
+        self.assertTrue(current["signature_valid"])
+        self.assertEqual(current["requested_by"], "unauthenticated")
+        self.assertIn("approved_at", current)
+        signed = {k: v for k, v in current.items() if k not in ("approval_signature", "recorded_at", "signature_valid")}
         expected = hmac.new(self.reviewers["ciso-01"].encode(), json.dumps(signed, sort_keys=True).encode(),
                             hashlib.sha256).hexdigest()
         self.assertEqual(current["approval_signature"], expected)
@@ -130,14 +133,24 @@ class SrsTest(GrcFixture):
         self.assertEqual(pdpl["due_at"], "2026-12-08T10:00:30+00:00")
         self.assertEqual(pdpl["data_subject_due_at"], "2026-12-13T10:00:30+00:00")  # Thu + 3 working days
         self.assertIn("remaining_sec", pdpl)
+        self.assertEqual(pdpl["trigger"]["notification_required"], "undetermined - DPO assessment pending")
+        self.assertEqual(pdpl["draft_notification"]["status"], "draft_not_sent")
         close = {"clock_id": pdpl["clock_id"], "action": "notified", "notified_at": "2026-12-06T09:00:00Z",
-                 "rationale": "Notice filed with the PDPC.", "reviewer": "dpo"}
-        status, closed = self.call("/api/v1/breach-clocks", close)
+                 "rationale": "Notice filed with the PDPC."}
+        self.assertEqual(self.call("/api/v1/breach-clocks", close)[0], 403)  # nobody authorized
+        self.reviewers["dpo"] = hashlib.sha256(b"dpo-token").hexdigest()
+        # External communication must be approved first.
+        self.assertEqual(self.call("/api/v1/breach-clocks", close, token="dpo-token")[0], 409)
+        approve = {"clock_id": pdpl["clock_id"], "action": "approve_notification", "rationale": "Reportable breach."}
+        self.assertEqual(self.call("/api/v1/breach-clocks", approve, token="dpo-token")[1]["status"], "approved_for_sending")
+        status, closed = self.call("/api/v1/breach-clocks", close, token="dpo-token")
         self.assertEqual((status, closed["status"], closed["met_deadline"]), (200, "notified", True))
-        self.assertEqual(self.call("/api/v1/breach-clocks", close)[0], 409)
+        self.assertEqual(closed["data_subject_due_at"], "2026-12-09T09:00:00+00:00")  # Sun + 3 working days
+        self.assertEqual([h["event"] for h in closed["history"]], ["clock started", "approve_notification", "notified"])
+        self.assertEqual(self.call("/api/v1/breach-clocks", close, token="dpo-token")[0], 409)
         manual = {"incident_id": "inc-0042", "asset_id": "WEB-01", "regime": "PDPL",
                   "awareness_at": "2026-12-05T10:00:30Z"}
-        self.assertEqual(self.call("/api/v1/breach-clocks", manual)[0], 422)  # already exists
+        self.assertEqual(self.call("/api/v1/breach-clocks", manual, token="dpo-token")[0], 422)  # already exists
 
     # M08-04 ----------------------------------------------------------------
 
@@ -174,7 +187,7 @@ class SrsTest(GrcFixture):
         self.assertIn("inc-0042: Blue detected", [e["event"] for e in item["timeline"]])
         self.assertEqual({n["type"] for n in trace["nodes"]},
                          {"risk", "asset", "red_evidence", "blue_evidence", "requirement", "org_control", "policy",
-                          "regulatory_clause"})
+                          "regulatory_clause", "after_action"})
 
     # M01-06 and E04-01 -----------------------------------------------------
 

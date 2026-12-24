@@ -87,13 +87,15 @@ def test_targets_ordered_most_critical_first(tmp_path):
 class ChainExecutor(Executor):
     """Tool-aware fake: recon shows an open service, web_scan shows a vuln."""
 
-    def __init__(self, recon="22/tcp open ssh", web="[CVE-1] [http] [high] x") -> None:
+    def __init__(self, recon="22/tcp open ssh", web=None) -> None:
         super().__init__(LAB)
         self._recon = recon
         self._web = web
 
     def _run(self, tool: str, target: str, **kwargs) -> ToolResult:
-        raw = self._web if "web" in tool.lower() else self._recon
+        # A real nuclei match line names the URL it matched, on the scanned target.
+        web = self._web if self._web is not None else f"[CVE-1] [http] [high] {target}/x"
+        raw = web if "web" in tool.lower() else self._recon
         return ToolResult(tool=tool, target=target, ok=True, raw=raw)
 
 
@@ -122,13 +124,16 @@ def test_campaign_stops_at_recon_when_nothing_live(tmp_path):
 
 # --- multi-round chess campaign -----------------------------------------
 
-def test_chess_converges_after_compromising_everything(tmp_path):
+def test_chess_converges_after_resolving_everything(tmp_path):
     res = Campaign(_gateway(tmp_path), ChainExecutor()).run_chess(rounds=5)
     assert isinstance(res, CampaignResult)
-    # Round 1 compromises both in-scope assets; round 2 has nothing left,
+    # Round 1 resolves both in-scope assets; round 2 has nothing left,
     # so the campaign stops early instead of playing all 5 rounds.
     assert len(res.rounds) == 1
-    assert sorted(res.compromised) == ["AI-01", "WEB-01"]
+    # The chain's evidence is a nuclei template match: a vulnerability was *detected*, but
+    # nothing was exploited, so no asset counts as compromised (TASK 011).
+    assert res.compromised == []
+    assert sorted(res.detected) == ["AI-01", "WEB-01"]
     assert res.published == 2
 
 

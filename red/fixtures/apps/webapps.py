@@ -1,0 +1,337 @@
+"""Local, intentionally vulnerable and clean web fixtures for the Web & Session engine.
+
+Both apps are tiny stdlib-only HTTP servers bound to loopback. They are the test
+corpus for ``tests/test_web_session_engine.py`` and the manual walkthrough:
+
+    python fixtures/apps/webapps.py vuln  --port 8080
+    python fixtures/apps/webapps.py clean --port 8081
+
+Nothing here talks to the internet. All credentials are disposable lab strings.
+"""
+from __future__ import annotations
+
+import argparse
+import secrets
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+_ITEMS = {
+    "1": "Item 1: lab widget alpha",
+    "2": "Item 2: lab widget beta",
+    "3": "Item 3: lab widget gamma",
+}
+
+
+def _param(path: str, name: str, default: str = "") -> str:
+    values = parse_qs(urlsplit(path).query, keep_blank_values=True).get(name)
+    return values[0] if values else default
+
+
+def _cookies(header: str) -> dict:
+    jar: dict = {}
+    for piece in (header or "").split(";"):
+        name, sep, value = piece.strip().partition("=")
+        if sep:
+            jar[name.strip()] = value.strip()
+    return jar
+
+
+class _BaseHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "pandemo-lab"
+    sys_version = ""
+
+    def log_message(self, *args):  # keep test output quiet
+        return
+
+    # -- helpers -----------------------------------------------------------
+
+    def _send(self, status: int, body: str, *, headers: dict | None = None,
+              set_cookie: str = "") -> None:
+        self.server.state.setdefault("requests", []).append({
+            "method": self.command, "path": self.path,
+            "headers": {k.lower(): v for k, v in self.headers.items()},
+        })
+        data = body.encode("utf-8")
+        self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        if set_cookie:
+            self.send_header("Set-Cookie", set_cookie)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _form(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+        return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+
+    def _jar(self) -> dict:
+        return _cookies(self.headers.get("Cookie", ""))
+
+    def _index(self) -> str:
+        return (
+            "<html><body><h1>Pandemonium lab app</h1>"
+            '<a href="/search?q=hello">Search</a> '
+            '<a href="/echo?msg=hi">Echo</a> '
+            '<a href="/profile?id=1">Profile</a> '
+            '<a href="/brittle?id=1">Report</a> '
+            '<a href="/comments">Comments</a>'
+            '<form action="/comment" method="post">'
+            '<input name="comment"><input type="submit"></form>'
+            "</body></html>"
+        )
+
+    def do_OPTIONS(self):  # overridden by each app
+        self._send(405, "method not allowed")
+
+    def do_HEAD(self):
+        self.do_GET()
+
+
+class _VulnerableHandler(_BaseHandler):
+    """Every classic weakness, deliberately: raw reflection, string SQL, weak cookies."""
+
+    def _sid(self) -> str:
+        jar = self._jar()
+        sid = jar.get("session")
+        if not sid:
+            sid = secrets.token_hex(8)
+        self.server.state["sessions"].setdefault(sid, {"user": None})
+        return sid
+
+    def do_GET(self):
+        state = self.server.state
+        path = urlsplit(self.path).path
+        sid = self._sid()
+        cookie = f"session={sid}; Path=/"  # deliberately no HttpOnly/Secure/SameSite
+
+        if path == "/":
+            self._send(200, self._index(), set_cookie=cookie)
+        elif path == "/search":
+            q = _param(self.path, "q")
+            self._send(200, f"<html><body><h1>Search</h1><p>Results for: {q}</p></body></html>",
+                       set_cookie=cookie)
+        elif path == "/echo":
+            msg = _param(self.path, "msg")
+            self._send(200, f'<html><body><div class="msg">{msg}</div></body></html>',
+                       set_cookie=cookie)
+        elif path == "/profile":
+            rows = _vulnerable_rows(_param(self.path, "id"))
+            body = "<html><body><h1>Profile</h1><ul>" + "".join(
+                f"<li>{row}</li>" for row in rows) + "</ul></body></html>"
+            self._send(200, body, set_cookie=cookie)
+        elif path == "/brittle":
+            raw = _param(self.path, "id")
+            if "'" in raw:
+                self._send(500, f"<html><body><p>SQL syntax error near '{escape(raw)}'</p>"
+                                "</body></html>", set_cookie=cookie)
+            else:
+                self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
+                           set_cookie=cookie)
+        elif path == "/comments":
+            body = "<html><body><h1>Comments</h1><ul>" + "".join(
+                f"<li>{comment}</li>" for comment in state["comments"]) + "</ul></body></html>"
+            self._send(200, body, set_cookie=cookie)
+        elif path == "/login":
+            self._send(200, '<html><body><form action="/login" method="post">'
+                            '<input name="username"><input name="password" type="password">'
+                            "</form></body></html>", set_cookie=cookie)
+        elif path == "/account":
+            if sid in state["authenticated"]:
+                user = state["sessions"].get(sid, {}).get("user") or "user"
+                self._send(200, f"<html><body><h1>Welcome {escape(user)}</h1></body></html>",
+                           set_cookie=cookie)
+            else:
+                self._send(401, "<html><body><h1>Unauthorized</h1></body></html>",
+                           set_cookie=cookie)
+        else:
+            self._send(404, "<html><body>not found</body></html>", set_cookie=cookie)
+
+    def do_POST(self):
+        state = self.server.state
+        path = urlsplit(self.path).path
+        sid = self._sid()
+        cookie = f"session={sid}; Path=/"
+
+        if path == "/comment":
+            comment = self._form().get("comment", "")
+            state["comments"].append(comment)  # stored raw -> stored XSS
+            self._send(200, "<html><body><p>comment posted</p></body></html>",
+                       set_cookie=cookie)
+        elif path == "/login":
+            form = self._form()
+            state["authenticated"].add(sid)  # adopts an attacker-supplied id
+            state["sessions"][sid]["user"] = form.get("username") or "user"
+            self._send(200, "<html><body><p>login ok</p></body></html>", set_cookie=cookie)
+        elif path == "/logout":
+            # deliberately does not invalidate the server-side session
+            self._send(200, "<html><body><p>logged out</p></body></html>", set_cookie=cookie)
+        else:
+            self._send(404, "<html><body>not found</body></html>", set_cookie=cookie)
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Allow", "GET, POST, PUT, DELETE, OPTIONS, TRACE")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+class _CleanHandler(_BaseHandler):
+    """The control app: encoded output, literal lookups, safe rotation and headers."""
+
+    _HEADERS = {
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+    }
+
+    def _send(self, status, body, *, headers=None, set_cookie=""):
+        merged = dict(self._HEADERS)
+        merged.update(headers or {})
+        super()._send(status, body, headers=merged, set_cookie=set_cookie)
+
+    def _cookie(self, sid: str) -> str:
+        return f"session={sid}; HttpOnly; SameSite=Lax; Path=/"
+
+    def do_GET(self):
+        state = self.server.state
+        path = urlsplit(self.path).path
+        jar = self._jar()
+        sid = jar.get("session") or secrets.token_hex(8)
+        state["sessions"].setdefault(sid, {"user": None})
+
+        if path == "/":
+            self._send(200, self._index(), set_cookie=self._cookie(sid))
+        elif path == "/search":
+            q = escape(_param(self.path, "q"))
+            self._send(200, f"<html><body><h1>Search</h1><p>Results for: {q}</p></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/echo":
+            msg = escape(_param(self.path, "msg"))
+            self._send(200, f'<html><body><div class="msg">{msg}</div></body></html>',
+                       set_cookie=self._cookie(sid))
+        elif path == "/profile":
+            rows = _clean_rows(_param(self.path, "id"))
+            body = "<html><body><h1>Profile</h1><ul>" + "".join(
+                f"<li>{row}</li>" for row in rows) + "</ul></body></html>"
+            self._send(200, body, set_cookie=self._cookie(sid))
+        elif path == "/brittle":
+            self._send(200, "<html><body><p>No results</p></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/comments":
+            body = "<html><body><h1>Comments</h1><ul>" + "".join(
+                f"<li>{escape(c)}</li>" for c in state["comments"]) + "</ul></body></html>"
+            self._send(200, body, set_cookie=self._cookie(sid))
+        elif path == "/login":
+            self._send(200, '<html><body><form action="/login" method="post">'
+                            '<input name="username"><input name="password" type="password">'
+                            "</form></body></html>", set_cookie=self._cookie(sid))
+        elif path == "/account":
+            if sid in state["authenticated"]:
+                user = state["sessions"].get(sid, {}).get("user") or "user"
+                self._send(200, f"<html><body><h1>Welcome {escape(user)}</h1></body></html>",
+                           set_cookie=self._cookie(sid))
+            else:
+                self._send(401, "<html><body><h1>Unauthorized</h1></body></html>",
+                           set_cookie=self._cookie(sid))
+        else:
+            self._send(404, "<html><body>not found</body></html>", set_cookie=self._cookie(sid))
+
+    def do_POST(self):
+        state = self.server.state
+        path = urlsplit(self.path).path
+        jar = self._jar()
+
+        if path == "/comment":
+            comment = self._form().get("comment", "")
+            state["comments"].append(comment)  # stored, then escaped on render
+            self._send(200, "<html><body><p>comment posted</p></body></html>")
+        elif path == "/login":
+            form = self._form()
+            old = jar.get("session")
+            if old:
+                state["authenticated"].discard(old)  # rotate: old id is dropped
+            sid = secrets.token_hex(16)
+            state["sessions"][sid] = {"user": form.get("username") or "user"}
+            state["authenticated"].add(sid)
+            self._send(200, "<html><body><p>login ok</p></body></html>", set_cookie=self._cookie(sid))
+        elif path == "/logout":
+            sid = jar.get("session")
+            if sid:
+                state["authenticated"].discard(sid)
+            self._send(200, "<html><body><p>logged out</p></body></html>",
+                       set_cookie="session=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/")
+        else:
+            self._send(404, "<html><body>not found</body></html>")
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Allow", "GET, POST, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def _vulnerable_rows(raw: str) -> list[str]:
+    """A tiny SQL-string simulation that is genuinely injectable."""
+    id_part = raw
+    if "' AND '" in raw:
+        id_part, condition = raw.split("' AND '", 1)
+        if condition.startswith("1'='2"):
+            return []
+    elif " AND " in raw:
+        id_part, condition = raw.split(" AND ", 1)
+        if condition.strip() == "1=2":
+            return []
+    item = _ITEMS.get(id_part.strip())
+    return [item] if item else []
+
+
+def _clean_rows(raw: str) -> list[str]:
+    """A literal lookup: injection payloads simply never match a row."""
+    item = _ITEMS.get(raw.strip())
+    return [item] if item else []
+
+
+class _AppServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, handler):
+        super().__init__(address, handler)
+        self.state = {"comments": [], "sessions": {}, "authenticated": set(), "requests": []}
+
+
+class VulnerableApp(_AppServer):
+    def __init__(self, host: str = "127.0.0.1", port: int = 0):
+        super().__init__((host, port), _VulnerableHandler)
+
+
+class CleanApp(_AppServer):
+    def __init__(self, host: str = "127.0.0.1", port: int = 0):
+        super().__init__((host, port), _CleanHandler)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the local web test corpus")
+    parser.add_argument("mode", choices=["vuln", "clean"])
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args(argv)
+    app = VulnerableApp(args.host, args.port) if args.mode == "vuln" else CleanApp(args.host, args.port)
+    print(f"{args.mode} fixture on http://{args.host}:{app.server_address[1]} (Ctrl+C to stop)")
+    try:
+        app.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
