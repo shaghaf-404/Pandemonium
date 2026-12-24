@@ -304,3 +304,22 @@ def test_facts_fall_back_to_the_source_asset_for_a_sweep():
     assert sweep["asset_id"] == "WS-01"
     outside = facts_from({"source_ip": "203.0.113.9"}, [], [], env)
     assert outside["asset_id"] is None
+
+
+def test_console_proposer_cannot_approve_own_action(soar):
+    """The console records proposers as "soar:proposer/<name>"; that is still the same person."""
+    a = soar.propose(_case(soar, EXT), "block_ip_edge", actor="soar:proposer/carol")
+    with pytest.raises(SoarError, match="proposer"):
+        soar.approve(a["action_id"], "carol", a["params_hash"])
+    assert soar.approve(a["action_id"], "dave", a["params_hash"])["state"] != "proposed"
+
+
+def test_contract_durations_match_microsecond_timestamps(soar):
+    """GRC answers 422 when a duration is off by more than a microsecond from its timestamps."""
+    from datetime import datetime
+    cid = _case(soar, EXT, exercise_run_id="run-0042", t_detect="2026-12-05T10:00:30.875048Z")
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    inc = report.contract_incident(report.build(soar, cid))
+    t = {k: datetime.fromisoformat(inc[k].replace("Z", "+00:00")) for k in ("t_detect", "t_contain")}
+    assert abs(inc["mttc_sec"] - (t["t_contain"] - t["t_detect"]).total_seconds()) < 1e-6

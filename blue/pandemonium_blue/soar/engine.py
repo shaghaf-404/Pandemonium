@@ -249,7 +249,8 @@ class Soar:
         if seen_hash != a["params_hash"]:
             self._audit(analyst, "approval_refused", a["case_id"], action_id, code="hash_mismatch", seen=seen_hash)
             raise SoarError("hash_mismatch", "the parameters changed since you looked; reload and check them again")
-        if analyst == a["proposed_by"]:
+        if analyst == a["proposed_by"].rsplit("/", 1)[-1]:   # the console records "soar:proposer/<name>"
+            self._audit(analyst, "approval_refused", a["case_id"], action_id, code="separation_of_duties")
             raise SoarError("separation_of_duties", "the proposer cannot approve")
         if any(v["analyst"] == analyst for v in self.store.approvals(action_id, "apply")):
             self._audit(analyst, "approval_refused", a["case_id"], action_id, code="duplicate_analyst")

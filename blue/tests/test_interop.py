@@ -149,6 +149,48 @@ def test_case_report_sends_incident_with_xai_to_grc(grc_url, tmp_path, soar):
     assert out["delivery"]["status"] == "delivered", out["delivery"]
     assert out["grc"]["explanation"][0]["matched"] == {"http.uri": "' OR 1=1--"}
     assert any(r["event"] == "grc_delivered" for r in soar.store.audit_rows(case_id=cid))
+    shown = json.loads(urllib.request.urlopen(f"{grc_url}/api/v1/incidents?asset_id=WEB-01&exercise_run_id=run-0042").read())
+    seen = next(i for i in shown if i["incident_id"] == cid)["explanation"]
+    assert seen["available"] and "SQL injection" in seen["text"]            # not "Explanation not provided"
+    assert seen["recommended_response"]["name"] == "block_ip_edge"
+
+
+RULE = {"detection_id": "det-1", "layer": "rule", "detector": "sigma:x", "rule_title": "Port scan",
+        "explanation": {"kind": "correlation", "count": 40, "threshold": {"gte": 20}, "timespan_sec": 60}}
+ML = {"detection_id": "det-2", "layer": "ml", "detector": "ml:xgb",
+      "explanation": {"kind": "ml", "model": "xgb", "score": 0.95, "threshold": 0.47,
+                      "top_features": [{"feature": "src_dports_300", "value": 40.0, "shap": 1.4}]}}
+HONEY = {"detection_id": "det-3", "layer": "deception", "detector": "sigma:h", "rule_title": "Honey account used",
+         "explanation": {"kind": "rule", "matched": {"user": "svc-backup"}}}
+
+
+@pytest.mark.parametrize("dets,kind,score", [([RULE], "correlation", None), ([ML], "ml", 0.95),
+                                             ([ML, RULE], "correlation", 0.95), ([HONEY], "deception", None)])
+def test_xai_explanation_fits_grc_schema(dets, kind, score):
+    xai = report.xai_explanation(dets, {"playbook": "block_ip_edge", "reason": "External attacker."})
+    assert (xai["kind"], xai.get("score")) == (kind, score)
+    assert xai["evidence"] == [d["detection_id"] for d in dets] and xai["containment_rationale"] == "External attacker."
+    schema = ROOT / "grc" / "schemas" / "xai_explanation.schema.json"
+    if not schema.exists():
+        pytest.skip("grc/schemas/xai_explanation.schema.json is not in this checkout")
+    jsonschema = pytest.importorskip("jsonschema")
+    from referencing import Registry, Resource
+    common = json.loads((ROOT / "contracts" / "schemas" / "common.schema.json").read_text(encoding="utf-8"))
+    registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
+    jsonschema.Draft7Validator(json.loads(schema.read_text(encoding="utf-8")), registry=registry).validate(xai)
+
+
+def test_incident_without_stored_detections_is_still_built():
+    data = {"case": {"case_id": "inc-1", "status": "open", "incident": {"exercise_run_id": "run-0042", "t_detect": "2026-12-14T10:00:05"},
+                     "facts": {"asset_id": "WEB-01"}}, "actions": [], "events": []}
+    rec = report.contract_incident(data)
+    assert rec["incident_id"] == "inc-1" and "explanation" not in rec and "xai_explanation" not in rec
+
+
+def test_an_event_seen_by_two_detectors_is_listed_once():
+    data = {"case": {"case_id": "inc-1", "status": "open", "incident": {"exercise_run_id": "run-0042", "t_detect": "2026-12-14T10:00:05"},
+                     "facts": {"asset_id": "WEB-01"}}, "actions": [], "events": [{"event_id": e} for e in ("b", "a", "b")]}
+    assert report.contract_incident(data)["evidence_event_ids"] == ["b", "a"]
 
 
 # ---------------------------------------------------------------------- virtual patch (M07-04)
@@ -189,6 +231,24 @@ def test_retest_records_result_and_reaches_grc_record(soar):
     rec = report.contract_incident(data)
     assert rec["virtual_patch"][0]["result"] == "mitigated"
     assert {"control_id": "blue.virtual_patch.find-1a2b", "result": "contained"} in rec["control_effectiveness"]
+
+
+def test_only_a_finding_whose_latest_retest_fails_is_linked(soar):
+    cid = abuse._case(soar, EXT, "lab")
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    finding = {"finding_id": "find-1a2b", "verified_poc": "curl -s http://172.16.10.10/search?q=1", "poc_expect": "rows:"}
+
+    def linked():
+        data = report.build(soar, cid)
+        data["case"]["incident"]["exercise_run_id"] = "run-0042"
+        return report.contract_incident(data)["finding_ids"]
+
+    assert linked() == []
+    retest.run(soar, a["action_id"], finding, sender=lambda poc: (None, None, "connection timed out"))
+    assert linked() == ["find-1a2b"]
+    retest.run(soar, a["action_id"], finding, sender=lambda poc: (200, "rows: admin", None))
+    assert linked() == []
 
 
 def test_retest_never_sends_outside_the_allowlist(soar):

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..interop import retest
-from .engine import Soar
+from .engine import Soar, _ts
 
 CONTRACT_ACTION = {"block_ip_edge": "block_ip_edge", "isolate_host_core": "isolate_host_core",
                    "quarantine_switchport": "quarantine_switchport", "disable_ad_account": "disable_ad_account",
@@ -105,7 +105,7 @@ def contract_incident(data: dict[str, Any], run_id: str | None = None) -> dict[s
         "mitre_techniques": [t for t in facts.get("mitre_techniques") or [] if TECH_RE.match(t)],
         "severity": facts.get("severity") or "low", "detected": True,
         "detection_layers": [x for x in inc.get("detection_layers") or ["rule"] if x in ("rule", "ml", "deception", "correlation")],
-        "summary": inc.get("summary") or "", "evidence_event_ids": [e["event_id"] for e in data["events"]][:200],
+        "summary": inc.get("summary") or "", "evidence_event_ids": list(dict.fromkeys(e["event_id"] for e in data["events"]))[:200],
         "provenance": "human_approved" if approvers else "verified", "t_detect": _contract_ts(inc.get("t_detect")),
         "containment_action": CONTRACT_ACTION.get(main["playbook"]) if main else None,
         "approved_by": approvers, "residual_status": residual,
@@ -113,12 +113,20 @@ def contract_incident(data: dict[str, Any], run_id: str | None = None) -> dict[s
         "control_effectiveness": [{"control_id": f"blue.detect.{(inc.get('detection_layers') or ['rule'])[0]}", "result": "detected"}]
         + ([{"control_id": f"blue.soar.{main['playbook']}", "result": "contained" if main["verified"] == 1 else "missed"}] if main else []),
     }
-    why = explanation(data["detections"])
+    dets = data.get("detections") or []
+    why = explanation(dets)
     if why:
         out["explanation"] = why                       # SRS M01-05: the XAI rationale travels with the incident
+    xai = xai_explanation(dets, main)
+    if xai:
+        out["xai_explanation"] = xai                   # the same rationale in the shape GRC validates and shows
     patch = [r for a in data["actions"] for r in (a.get("retests") or [])]
     if patch:
         out["virtual_patch"] = patch                   # SRS M07-04: Red's PoC re-run after containment
+        # GRC lowers a finding's risk only through an incident that names it. The proof is Red's own PoC
+        # failing after containment, so a finding whose latest re-test still works is not linked.
+        latest = {r["finding_id"]: r["result"] for r in sorted(patch, key=lambda r: r["at"])}
+        out["finding_ids"] = sorted(set(out["finding_ids"]) | {f for f, res in latest.items() if res == "mitigated"})
         for r in patch:
             out["control_effectiveness"].append({"control_id": f"blue.virtual_patch.{r['finding_id']}",
                                                  "result": "contained" if r["result"] == "mitigated" else "missed"})
@@ -126,6 +134,12 @@ def contract_incident(data: dict[str, Any], run_id: str | None = None) -> dict[s
                      ("t_contain", tl.get("t_contain")), ("t_recover", tl.get("t_recover"))):
         if val:
             out[key] = _contract_ts(val)
+    # GRC recomputes each duration from the timestamps and refuses a record that is off by more than a
+    # microsecond, so the figures rounded for analysts are not the ones sent.
+    for key, start, end in (("mttd_sec", "t_attack_start", "t_detect"), ("mttc_sec", "t_detect", "t_contain"),
+                            ("mttr_sec", "t_contain", "t_recover")):
+        if out.get(start) and out.get(end):
+            out[key] = _pos((_ts(out[end]) - _ts(out[start])).total_seconds())
     return out
 
 
@@ -154,6 +168,60 @@ def explanation(detections: list[dict[str, Any]], limit: int = 5) -> list[dict[s
         if len(out) >= limit:
             break
     return out
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _why(d: dict[str, Any]) -> str:
+    """One sentence saying why this detector fired."""
+    ex = d.get("explanation") or {}
+    if ex.get("kind") == "ml":
+        feats = ", ".join(f"{f['feature']}={_fmt(f.get('value'))}" for f in (ex.get("top_features") or [])[:3])
+        return (f"Model {ex.get('model') or d.get('detector')} scored {_fmt(ex.get('score'))} "
+                f"(alert threshold {_fmt(ex.get('threshold'))})" + (f"; strongest features: {feats}" if feats else "") + ".")
+    text = f"Rule \"{d.get('rule_title') or d.get('detector')}\" fired"
+    if ex.get("count") is not None:
+        text += f" on {ex['count']} matching events" + (f" in {_fmt(ex['timespan_sec'])} s" if ex.get("timespan_sec") else "")
+    matched = ex.get("matched")
+    if isinstance(matched, dict) and matched:
+        text += " on " + ", ".join(f"{k}={_brief(_fmt(v), 80)}" for k, v in list(matched.items())[:3])
+    return text + "."
+
+
+def xai_explanation(detections: list[dict[str, Any]], action: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The rationale as GRC reads it (``grc/schemas/xai_explanation.schema.json``), or None without detections.
+
+    GRC takes one object per incident: the first rule or honeytoken that fired
+    gives the detector fields, and the first ML detection adds its score and
+    SHAP features. ``explanation`` still lists every detector.
+    """
+    if not detections:
+        return None
+    ml = next((d for d in detections if (d.get("explanation") or {}).get("kind") == "ml"), None)
+    first = next((d for d in detections if (d.get("explanation") or {}).get("kind") != "ml"), ml)
+    ex, mlx = first.get("explanation") or {}, (ml or {}).get("explanation") or {}
+    kind = "deception" if first.get("layer") == "deception" else ex.get("kind") or first.get("layer")
+    said = [_why(first)] + ([_why(ml)] if ml and ml is not first else [])
+    out: dict[str, Any] = {
+        "summary": _brief(" ".join(said), 2000),
+        "kind": kind if kind in ("rule", "correlation", "ml", "deception") else None,
+        "detector": _brief(str(first.get("detector") or ""), 200),
+        "rule_title": _brief(str(first.get("rule_title") or ""), 300),
+        "matched": dict(list(ex["matched"].items())[:8]) if isinstance(ex.get("matched"), dict) else None,
+        "model": mlx.get("model"),
+        "score": mlx.get("score") if _number(mlx.get("score")) else None,
+        "threshold": next((t for t in (mlx.get("threshold"), ex.get("threshold")) if _number(t)), None),
+        "top_features": (mlx.get("top_features") or [])[:20],
+        "evidence": [str(d["detection_id"]) for d in detections if d.get("detection_id")][:200],
+        "provenance": "verified",                      # written by the detectors, never by the LLM
+    }
+    if action:
+        reason = str(action.get("reason") or "")
+        out["playbook"] = {"name": action["playbook"], **({"reason": _brief(reason, 1000)} if reason else {})}
+        out["containment_rationale"] = _brief(reason, 2000)
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
 
 def _pos(v):

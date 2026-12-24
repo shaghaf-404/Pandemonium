@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import shlex
 import socket
 import subprocess
@@ -247,7 +248,8 @@ def run(soar, action_id: str, finding: dict[str, Any], *, live: bool = False,
     soar.store.insert("retests", row)
     soar._audit("soar:retest", "virtual_patch_" + result, action["case_id"], action_id, finding_id=fid,
                 method=method, detail=detail)
-    soar._vault(action["case_id"], f"retest-{action_id}-{fid}.json", {**row, "poc": json.loads(row["poc"])},
+    stamp = re.sub(r"[^0-9TZ]", "", row["at"])   # one finding may be re-tested more than once
+    soar._vault(action["case_id"], f"retest-{action_id}-{fid}-{stamp}.json", {**row, "poc": json.loads(row["poc"])},
                 "soar:retest", "Red's PoC re-run after containment (virtual patch check)")
     return {**row, "poc": json.loads(row["poc"])}
 
