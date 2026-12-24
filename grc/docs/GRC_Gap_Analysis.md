@@ -36,7 +36,6 @@ Status per requirement is in `GRC_SRS_Traceability.md`.
 | Item | Status | Note |
 |---|---|---|
 | Complete framework texts (M08-01) | PARTIALLY IMPLEMENTED | Copyright and time; selected controls as summaries |
-| Build of the shipped Docker image | IMPLEMENTED BUT NOT VERIFIED | Debian package server not reachable from the build workspace |
 | Blue's live service sending incidents | Outside GRC | Contract tested with Blue's builder |
 | AI answer quality on a larger question set | NOT IMPLEMENTED | Seven real calls were recorded, not a quality benchmark |
 | Background ingestion, SSO, multi-tenancy | NOT IMPLEMENTED | Optional; left out on purpose |

@@ -28,7 +28,7 @@ git checkout feature/grc-srs-completion   # until it is merged
 py -3 -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
 pip install -r grc\requirements-dev.txt
-python -m unittest discover -s grc\tests       # expect: Ran 174 tests ... OK (OCR tests skip without Tesseract)
+python -m unittest discover -s grc\tests       # expect: Ran 175 tests ... OK (OCR tests skip without Tesseract)
 python grc\server.py --db grc\var\grc.sqlite3
 ```
 

@@ -382,6 +382,7 @@ const PAGES = {
       const r = await api("/api/v1/compliance/map", body);
       const stages = (r.processing && r.processing.stages) || [];
       return kids(el("div"), r.duplicate ? stateBox("Duplicate of " + r.duplicate.of_report + ": nothing re-indexed", "ok") : stateBox(`Indexed ${r.report_id} · version ${r.document.version} · ${r.document.pages} page(s) · ${(r.document.languages || []).join(", ")}`, "ok"),
+        r.engine && r.engine.ai_skipped_by_time_limit ? stateBox(`AI time limit reached: ${r.engine.ai_clauses} clause(s) mapped with AI, ${r.engine.ai_skipped_by_time_limit} with rules.`) : null,
         el("h3", "Processing"), table(["Stage", "Detail"], stages.map((s) => [s.stage, JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== "stage")))])),
         (r.warnings || []).length ? kids(el("div"), el("h3", "Warnings"), ...r.warnings.map((w) => stateBox(w, "error"))) : null,
         el("h3", "Clauses"), table(["Citation", "Status", "Mappings", "Flags"], (r.requirements || []).filter((q) => q.status !== "not_a_requirement").map((q) => [q.clause.citation, q.status, q.mappings.map((m) => `${m.control_id} (${m.classification})`).join(", ") || "gap", (q.clause.injection_flags || []).join(", ")])));

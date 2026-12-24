@@ -4,7 +4,6 @@
 
 | Item | What was done instead | What to do |
 |---|---|---|
-| Building the shipped Docker image | The same steps were built on Ubuntu 24.04 and run through the shipped Compose file: healthy, data kept after restart, model reachable. The shipped `python:3.12-slim` base was pulled, but its Debian package server was not reachable | Run `docker compose -f grc/docker-compose.yml up --build` once on a team laptop |
 | Windows | All runs were on Linux | Run the test suite on Windows |
 | Blue's live service posting to GRC | Tested with Blue's own incident builder | Run both services together |
 | External OpenAPI validator | Structural tests only | Open `docs/openapi.yaml` in any OpenAPI 3.0 validator |
@@ -27,6 +26,7 @@
 
 - One small local model (qwen2.5:3b) was run on CPU: 7 calls, 11 to 80 seconds each. This shows the paths work; it is not
   a measure of quality. Threat modelling took 80 seconds, so set `GRC_LLM_TIMEOUT_SEC` to 180 on a machine without a GPU.
+- An uploaded document gets 90 seconds of AI time (`GRC_LLM_DOCUMENT_SEC`). Later clauses use rules and the report says how many.
 - The model makes mistakes that pass automatic checks: it once called two services critical when one was. Every AI result
   therefore stays pending human review and never changes risk, budget or approvals.
 - Retrieval uses TF-IDF and a concept vocabulary, not embeddings. Prompt-injection detection is pattern-based; the real

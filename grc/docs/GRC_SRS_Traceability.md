@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0* and the *Integrated Cybersecurity Capstone Projects* handout.
-Last full run: **174 tests, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
+Last full run: **175 tests, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
 
 | Label | Meaning |
 |---|---|
@@ -47,7 +47,7 @@ Last full run: **174 tests, all passing, none skipped** (`GRC_Test_Report.md`). 
 | M01 | Standalone and integrated modes | Red's unchanged gateway against GRC | Read 6 profiles in criticality order | Manual run | IMPLEMENTED AND TESTED |
 | M01 | Blue's running service posts incidents | Outside GRC | GRC accepts the contract | Tested with Blue's incident builder only | IMPLEMENTED BUT NOT VERIFIED |
 | DEP-01 | OpenAPI 3.0 | `openapi.py`, `docs/openapi.yaml` | Every route documented | `test_openapi` passed | IMPLEMENTED AND TESTED |
-| DEP | Docker start-up | `Dockerfile`, `docker-compose.yml` | See `GRC_Test_Report.md`, Docker section | Healthy on an Ubuntu test base; shipped base not built here | IMPLEMENTED BUT NOT VERIFIED |
+| DEP | Docker start-up | `Dockerfile`, `docker-compose.yml` | See `GRC_Test_Report.md`, Docker section | Shipped image built; container healthy; data kept after re-creation | IMPLEMENTED AND TESTED |
 
 ## Bonus features (kept)
 

@@ -184,7 +184,7 @@ lifecycle is tested with Blue's incident builder; Blue's live service was not co
 |---|---|---|---|---|
 | Before the GRC work | 53 | 53 | 0 | 0 |
 | Before the final cleanup | 157 | 157 | 0 | 0 |
-| Final | 174 | 174 | 0 | 0 |
+| Final | 175 | 175 | 0 | 0 |
 
 A browser run covered uploads, reviews, approvals and error messages on all 22 pages with no script error. The asset profile
 API answered 1,000 requests with a p95 of 3.2 ms and a maximum of 3.7 ms; the limit is 500 ms.
@@ -196,7 +196,7 @@ API answered 1,000 requests with a p95 of 3.2 ms and a maximum of 3.7 ms; the li
 user, publishes only on this computer and keeps data in a volume. A model is enabled by naming it in `grc/.env`; remote
 models are refused by default.
 
-The shipped image could not be built in the build workspace because its Debian package server was not reachable. The same steps on an Ubuntu base were built and run with the shipped Compose file: the container became healthy, kept its data after a restart and reached the local model. The team should run the command once on a normal machine.
+The shipped image was built and started with this Compose file. The container became healthy, accepted an SLA PDF and a scanned regulation, kept its data after a restart and a re-creation, and reached the local model.
 
 # 12. Limitations
 

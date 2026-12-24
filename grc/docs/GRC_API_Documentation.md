@@ -164,6 +164,7 @@ Set them in the shell or in `grc/.env` (copy `.env.example`); the shell wins.
 | `GRC_LLM_API_KEY` | unset | Only for endpoints that need one; never commit it |
 | `GRC_LLM_ALLOW_REMOTE` | 0 | Non-loopback endpoints are refused unless 1 |
 | `GRC_LLM_TIMEOUT_SEC` | 30 | Per-call timeout |
+| `GRC_LLM_DOCUMENT_SEC` | 90 | AI time for one uploaded document; later clauses are mapped with rules |
 | `GRC_LLM_MONTHLY_TOKEN_BUDGET` | 0 (no cap) | Calls are refused (deterministic fallback) once the month's tokens reach it |
 | `GRC_LLM_MONTHLY_COST_LIMIT` | unset | Cap on estimated external API cost per month |
 | `GRC_LLM_INFRA_COST_PER_HOUR` | unset | Operator's rate for local inference; unset = infrastructure cost unknown |

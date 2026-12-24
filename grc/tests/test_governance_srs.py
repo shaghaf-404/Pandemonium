@@ -49,7 +49,13 @@ class GovernanceTest(GrcFixture):
 
     # M08-04 ------------------------------------------------------------------
     def test_ai_registry_fields_and_review_history(self):
-        result = self.call("/api/v1/ai-systems", example("ai_systems.json"))[1]
+        document = example("ai_systems.json")
+        shipped = self.call("/api/v1/ai-systems", document)[1]
+        blue = next(s for s in shipped["systems"] if s["system_id"] == "AI-BLUE-02")
+        self.assertEqual(blue["model"]["deployment"], "local")
+        self.assertFalse(blue["privacy"]["data_leaves_environment"])
+        next(s for s in document["systems"] if s["system_id"] == "AI-BLUE-02")["model"]["hosting"] = "remote"
+        result = self.call("/api/v1/ai-systems", document)[1]
         blue = next(s for s in result["systems"] if s["system_id"] == "AI-BLUE-02")
         self.assertEqual(blue["model"]["deployment"], "external")
         self.assertTrue(blue["privacy"]["data_leaves_environment"])

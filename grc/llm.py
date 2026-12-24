@@ -9,6 +9,7 @@ Configure with environment variables, or the same names in ``grc/.env``:
     GRC_LLM_API_KEY         optional bearer key (never stored or logged)
     GRC_LLM_ALLOW_REMOTE=1  required before any non-local endpoint is used
     GRC_LLM_TIMEOUT_SEC     request timeout (default 30)
+    GRC_LLM_DOCUMENT_SEC    total AI time for one uploaded document (default 90); later clauses use rules
     GRC_LLM_MONTHLY_TOKEN_BUDGET  tokens per calendar month (0 or unset = no cap)
     GRC_LLM_MONTHLY_COST_LIMIT    estimated cost per calendar month (0 or unset = no cap)
     GRC_LLM_PRICING         path to a pricing JSON (default grc/config/llm_pricing.json)
@@ -151,11 +152,19 @@ def describe():
             "timeout_sec": timeout_seconds(), "monthly_token_budget": budget() or None}
 
 
-def timeout_seconds():
+def _seconds(name, default):
     try:
-        return max(1.0, float(os.environ.get("GRC_LLM_TIMEOUT_SEC", "30")))
+        return max(1.0, float(os.environ.get(name) or default))
     except ValueError:
-        return 30.0
+        return default
+
+
+def timeout_seconds():
+    return _seconds("GRC_LLM_TIMEOUT_SEC", 30.0)
+
+
+def document_seconds():
+    return _seconds("GRC_LLM_DOCUMENT_SEC", 90.0)
 
 
 def safe_record(meter, **fields):

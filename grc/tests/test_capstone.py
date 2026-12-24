@@ -9,6 +9,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -187,7 +188,14 @@ class CapstoneTest(GrcFixture):
         self.assertTrue(systems["AI-RED-01"]["deployable"])
         self.assertFalse(systems["AI-BLUE-01"]["deployable"])
         self.assertIn("ISO42001:A.9", [c for issue in systems["AI-BLUE-01"]["issues"] for c in issue["controls"]])
-        self.assertIn("PDPL:Art.14", [c for issue in systems["AI-BLUE-02"]["issues"] for c in issue["controls"]])
+        # Blue's triage model runs locally, so only a hosted variant raises the cross-border transfer issue.
+        def controls(system):
+            return [c for issue in system["issues"] for c in issue["controls"]]
+        self.assertNotIn("PDPL:Art.14", controls(systems["AI-BLUE-02"]))
+        hosted = next(s for s in example("ai_systems.json")["systems"] if s["system_id"] == "AI-BLUE-02")
+        hosted["model"]["hosting"] = "remote"
+        flagged = self.call("/api/v1/ai-systems/assess", {"systems": [hosted]})[1]["systems"][0]
+        self.assertIn("PDPL:Art.14", controls(flagged))
         red = {**example("ai_systems.json")["systems"][0]}
         del red["scope_allowlist"]
         flagged = self.call("/api/v1/ai-systems/assess", {"systems": [red]})[1]["systems"][0]
@@ -274,6 +282,17 @@ class LlmMappingTest(unittest.TestCase):
         self.assertEqual(requirement["mappings"][0]["method"], "llm_rag")
         reasons = {r["reason"] for r in requirement["rejected_model_output"]}
         self.assertEqual(reasons, {"control not among retrieved candidates", "evidence quote is not in the clause"})
+
+    def test_slow_model_cannot_hold_a_document_open(self):
+        """M08-02: after the document's AI time limit the remaining clauses are mapped with rules."""
+        FakeLLM.reply = {"mappings": []}
+        clauses = [{"clause_id": f"c{i}", "text": "Audit logs must be retained for a minimum of 2 years."} for i in range(70)]
+        clock = iter(range(0, 10000, 40))  # every look at the clock is 40 seconds later
+        with mock.patch.object(standards_engine, "time", SimpleNamespace(monotonic=lambda: next(clock))), \
+                mock.patch.dict(os.environ, {"GRC_LLM_DOCUMENT_SEC": "90"}):
+            report = standards_engine.map_document(self.corpus, clauses, "doc", ["PCIDSS"])
+        self.assertEqual((report["engine"]["ai_clauses"], report["engine"]["ai_skipped_by_time_limit"]), (2, 68))
+        self.assertEqual(report["requirements"][-1]["mappings"][0]["method"], "retrieval_heuristic")
 
     def test_spof_explanations_are_checked_against_the_graph(self):
         FakeLLM.reply = {"threats": [], "spof_explanations": [

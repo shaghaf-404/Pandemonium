@@ -10,7 +10,7 @@ Eight slides, about 45 seconds each. Speaker notes are the sentences to say; num
 | 4 | Compliance engine | English PDF upload with citations; mapping detail; conflict categories; "GRC never resolves a conflict" | "We ingest unseen regulations, including scans, cite article and page, and answer only from evidence." |
 | 5 | Treatment and approval | Optimizer result; separation-of-duties refusal; signed approval | "The knapsack picks the best portfolio within budget. Accepting risk needs a CISO, a reason and a signature, and the requester can't approve." |
 | 6 | Resilience | BIA 422 rejection; supplier SLA PDF with 11 issues; breach draft; AAR | "RTO plus WRT must fit inside MTD. We upload a supplier contract and GRC shows, clause by clause, why its 4-hour promise cannot protect an asset that needs 30 minutes." |
-| 7 | Quality evidence | 53 to 174 tests; p95 3.2 ms against 500 ms; seven calls to a real local model | "Everything shown is tested. AI is optional: with a local model it answered with the right citation, and our checks rejected its weak output." |
+| 7 | Quality evidence | 53 to 175 tests; p95 3.2 ms against 500 ms; seven calls to a real local model | "Everything shown is tested. AI is optional: with a local model it answered with the right citation, and our checks rejected its weak output." |
 | 8 | Limits and next steps | Summaries of selected controls, one small model tried, PDPL needs legal review, Blue's live service not yet connected | "We say clearly what we did not verify and how to verify it." |
 
 Timing check: rehearse with a stopwatch; cut slide 7's detail first if over 7 minutes.

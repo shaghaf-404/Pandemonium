@@ -9,7 +9,7 @@ Poppler 24.02.0, Tesseract 5.3.4 (English).
 |---|---|---|---|---|
 | `main` before the GRC work (`8d6abeb`) | 53 | 53 | 0 | 0 |
 | Before the final cleanup (`14eb0ac`) | 157 | 157 | 0 | 0 |
-| **Final** | **174** | **174** | **0** | **0** |
+| **Final** | **175** | **175** | **0** | **0** |
 
 The cleanup added 17 tests and removed none. The one test of the retired `/compliance/extract` and `/compliance/assess` calls
 now checks the same behaviour (clause, page, mapping, gap, conflict pending review) on `/compliance/map` and `/compliance/gaps`.
@@ -65,11 +65,10 @@ sideways scrolling at 390 px. The report screenshots come from this run. Export 
 
 | Check | Result |
 |---|---|
-| Build of the shipped image (`python:3.12-slim`) | **Not completed.** The base image was pulled, but `deb.debian.org` is not reachable from the build workspace, so Poppler and Tesseract could not be installed |
-| Same Dockerfile steps on an `ubuntu:24.04` base | Built, including the PDF and OCR check in the Dockerfile |
-| Start with the shipped Compose file and that test image | Container healthy; dashboard 200; finding, SLA PDF and scanned PDF accepted |
+| Build of the shipped `Dockerfile` (`python:3.12-slim`, Debian 13) | Built, including the PDF and OCR check. Only the workspace's proxy certificate and HTTPS package address were added to the base image |
+| Start with the shipped Compose file | Container healthy; dashboard 200; finding, SLA PDF (11 issues) and scanned PDF (OCR, 12 clauses) accepted; profile p95 3.5 ms over 300 requests |
 | Restart, and removal and re-creation of the container | Data still there |
-| Without a model / with Ollama on the host | Deterministic mode / model online and installed |
+| Ollama on the host | Reached from the container. With a 40-second limit the scanned PDF returned after 41 s: 2 clauses mapped by AI, one timed out and the rest used rules |
 | User inside the container | Non-root (uid 10001) |
 
 ## Real AI model
