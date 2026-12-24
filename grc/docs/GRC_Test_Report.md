@@ -75,7 +75,7 @@ expect English citations. `main` before any GRC work had 53 tests.
 | Fresh install | `git archive HEAD` into an empty directory, start server with a database path whose directory does not exist | Failed before the fix (bug above); passes after |
 | Docker Compose file | `docker compose -f grc/docker-compose.yml config` | Valid |
 | Docker image build | `docker compose -f grc/docker-compose.yml up -d --build` with a running daemon | **Blocked: Docker Hub refused by the network policy** |
-| Clean `pip install` | New virtual environment from a fresh clone (pypdf 6.21.4, jsonschema 4.26.0) | Pass, 154 tests |
+| Clean `pip install` | New virtual environment from a fresh clone (pypdf 6.21.4, jsonschema 4.26.0) | Pass, 164 tests (rerun after the English standardization) |
 | English and optional Arabic documents | `test_english_regulation`, `test_multilingual_arabic` | Pass, citations such as `Article 1 (page 1)` |
 | OpenAPI | `test_openapi` (structural checks) | Pass. No external OpenAPI validator was available offline |
 
