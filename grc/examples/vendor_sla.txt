@@ -1,0 +1,26 @@
+Service Level Agreement: Managed Web Hosting
+
+SYNTHETIC EXAMPLE. Northwind Hosting is a fictitious supplier. Prepared for the Pandemonium lab.
+
+1. Availability
+1.1 The provider will use commercially reasonable efforts to keep the hosting platform highly available.
+1.2 Planned maintenance windows are announced on the status page.
+
+2. Backup and Recovery
+2.1 The provider shall restore the service within 4 hours of a severity 1 outage.
+2.2 The recovery point objective (RPO) for customer databases is 1 hour.
+2.3 Database backups are taken every 24 hours and kept for 30 days.
+
+3. Incident Response
+3.1 Security incidents affecting customer data will be reported to the customer as soon as practicable.
+3.2 Severity 1 incidents may be escalated to senior management.
+3.3 The root cause of major incidents will be investigated by the relevant team as agreed.
+
+4. Disaster Recovery
+4.1 In a severity 1 disaster the provider shall recover the service within 8 hours.
+
+5. Remedies
+5.1 The provider may offer service credits at its sole discretion when service levels are missed.
+
+6. Term
+6.1 Either party may terminate this agreement with 60 days of written notice.

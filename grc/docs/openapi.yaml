@@ -836,31 +836,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/engine:
-    get:
-      tags:
-      - Operations
-      summary: Mapping engine, frameworks and risk methods
-      operationId: get_api_v1_engine
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-        '404':
-          description: Unknown asset or record
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Storage unavailable (safe message with a reference)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/v1/finops:
     get:
       tags:
@@ -1281,96 +1256,6 @@ paths:
       - M09 Mapping
       summary: Coverage and satisfies-one-not-the-other gaps
       operationId: post_api_v1_compliance_gaps
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-        '201':
-          description: Created
-        '403':
-          description: Not authorized for this action
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflicts with stored state (duplicate with different content, invalid transition)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Malformed JSON or validation failure (structured violations)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Storage unavailable (safe message with a reference)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-  /api/v1/compliance/extract:
-    post:
-      tags:
-      - M09 Mapping
-      summary: Legacy clause extraction with candidate controls
-      operationId: post_api_v1_compliance_extract
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-        '201':
-          description: Created
-        '403':
-          description: Not authorized for this action
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflicts with stored state (duplicate with different content, invalid transition)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Malformed JSON or validation failure (structured violations)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Storage unavailable (safe message with a reference)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-  /api/v1/compliance/assess:
-    post:
-      tags:
-      - M09 Mapping
-      summary: Legacy reviewed coverage and retention conflicts
-      operationId: post_api_v1_compliance_assess
       responses:
         '200':
           description: OK
@@ -2345,11 +2230,166 @@ paths:
       security:
       - bearerAuth: []
       x-required-permission: manage_recovery
+  /api/v1/sla/audit:
+    post:
+      tags:
+      - M12 Resilience
+      summary: Audit a supplier SLA (base64 PDF or text) against the asset's RTO and RPO
+      operationId: post_api_v1_sla_audit
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - asset_id
+              - source
+              properties:
+                asset_id:
+                  type: string
+                source:
+                  type: string
+                text:
+                  type: string
+                pdf_base64:
+                  type: string
+                synthetic:
+                  type: boolean
+      security:
+      - bearerAuth: []
+      x-required-permission: upload_documents
+  /api/v1/sla/audits:
+    get:
+      tags:
+      - M12 Resilience
+      summary: Stored SLA audits with findings and review status
+      operationId: get_api_v1_sla_audits
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/sla/review:
+    post:
+      tags:
+      - M12 Resilience
+      summary: Human decision on one SLA finding
+      operationId: post_api_v1_sla_review
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '201':
+          description: Created
+        '403':
+          description: Not authorized for this action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicts with stored state (duplicate with different content, invalid transition)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Malformed JSON or validation failure (structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - audit_id
+              - finding_id
+              - decision
+              - rationale
+              properties:
+                audit_id:
+                  type: string
+                finding_id:
+                  type: string
+                decision:
+                  type: string
+                  enum:
+                  - confirmed
+                  - dismissed
+                  - raised_with_supplier
+                rationale:
+                  type: string
+                reviewer:
+                  type: string
+      security:
+      - bearerAuth: []
+      x-required-permission: review_compliance
   /api/v1/continuity:
     post:
       tags:
       - M12 Resilience
-      summary: SLA audit, notification drafts and escalation
+      summary: Single SLA clause check, notification drafts and escalation
       operationId: post_api_v1_continuity
       responses:
         '200':

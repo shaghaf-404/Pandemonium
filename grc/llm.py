@@ -1,14 +1,16 @@
 """Optional LLM client for an OpenAI-compatible chat completions endpoint.
 
-Configure with environment variables:
+Configure with environment variables, or the same names in ``grc/.env``:
 
-    GRC_LLM_BASE_URL        e.g. http://127.0.0.1:11434/v1 (Ollama) or a hosted API base URL
-    GRC_LLM_MODEL           primary model, e.g. llama3.1:8b
+    GRC_LLM_PROVIDER        ollama (its local endpoint is filled in), openai-compatible, or none
+    GRC_LLM_BASE_URL        endpoint; needed only when it is not http://127.0.0.1:11434/v1
+    GRC_LLM_MODEL           primary model, e.g. qwen2.5:3b
     GRC_LLM_FALLBACK_MODEL  optional second model tried once if the primary fails or times out
     GRC_LLM_API_KEY         optional bearer key (never stored or logged)
-    GRC_LLM_ALLOW_REMOTE=1  required before any non-loopback endpoint is used
+    GRC_LLM_ALLOW_REMOTE=1  required before any non-local endpoint is used
     GRC_LLM_TIMEOUT_SEC     request timeout (default 30)
     GRC_LLM_MONTHLY_TOKEN_BUDGET  tokens per calendar month (0 or unset = no cap)
+    GRC_LLM_MONTHLY_COST_LIMIT    estimated cost per calendar month (0 or unset = no cap)
     GRC_LLM_PRICING         path to a pricing JSON (default grc/config/llm_pricing.json)
 
 Without configuration every caller falls back to deterministic logic. Remote
@@ -30,10 +32,12 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from common import now
+
+OLLAMA_URL = "http://127.0.0.1:11434/v1"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 # Names that stay on this machine: loopback, and the Docker alias for the host running the container.
 LOCAL_HOSTS = LOOPBACK | {"host.docker.internal"}
@@ -58,7 +62,8 @@ def opener(base):
 
 
 def provider(base):
-    return "ollama (inferred from port 11434)" if urlsplit(base).port == 11434 else "openai-compatible"
+    named = os.environ.get("GRC_LLM_PROVIDER", "").strip().casefold()
+    return named or ("ollama" if urlsplit(base).port == 11434 else "openai-compatible")
 
 
 def cost_limit():
@@ -96,7 +101,11 @@ class LLMError(Exception):
 
 
 def settings():
-    base = os.environ.get("GRC_LLM_BASE_URL", "").rstrip("/")
+    """The endpoint and model in use; empty strings when AI is off."""
+    named = os.environ.get("GRC_LLM_PROVIDER", "").strip().casefold()
+    if named == "none":
+        return "", ""
+    base = os.environ.get("GRC_LLM_BASE_URL", "").rstrip("/") or (OLLAMA_URL if named == "ollama" else "")
     model = os.environ.get("GRC_LLM_MODEL", "")
     return base, model
 
@@ -147,10 +156,6 @@ def timeout_seconds():
         return max(1.0, float(os.environ.get("GRC_LLM_TIMEOUT_SEC", "30")))
     except ValueError:
         return 30.0
-
-
-def now():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def safe_record(meter, **fields):

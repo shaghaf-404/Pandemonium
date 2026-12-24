@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -19,19 +18,27 @@ from urllib.parse import parse_qs, urlsplit
 from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry, Resource
 
+from common import load_env, now, objects, text_field
+
+if __name__ == "__main__":
+    load_env()  # before the modules below read their limits from the environment
+
 import llm
 from auth import Directory
 import recovery
 import assets as asset_rules
 import diagnostics
-from recovery import RecoveryValidationError, validate_objectives, validate_plan
-from compliance import assess_compliance, extract_document, objects, text_field
+import openapi
+import sla
+from recovery import RecoveryValidationError, validate_plan
+from finops import UsageMeter
 from governance import IMPACTS, after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
 from optimizer import select_treatments
 from policies import assess_ai_systems, generate_policy
 from resilience import NOTIFICATION_PRESETS, add_working_days, continuity_review, dependency_review, utc_timestamp
 import rag
 from ingest import IngestError, ingest, require_english
+from storage import init_db, load_assets, restore_state, seed
 from standards_engine import RELATIONSHIPS, Corpus, gap_analysis, map_document
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +48,6 @@ DASHBOARD = Path(__file__).resolve().parent / "dashboard.html"
 REVIEWED_DECISIONS = {"accept", "transfer", "avoid"}
 # SRS M01-01: tier 1 is the most critical. The string tier stays the contract field.
 CRITICALITY_LEVEL = {"critical": 1, "high": 2, "medium": 3, "low": 4}
-EXAMPLES = Path(__file__).resolve().parent / "examples"
 # Request size limits (configurable): ordinary JSON bodies and base64 regulatory PDF uploads.
 BODY_LIMIT = int(float(os.environ.get("GRC_MAX_BODY_MB", "1")) * 1_048_576)
 UPLOAD_LIMIT = int(float(os.environ.get("GRC_MAX_UPLOAD_MB", "40")) * 1_048_576)
@@ -148,10 +154,6 @@ def normalize_incident(record):
     return record
 
 
-def now():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def narrate(review):
     """Optional plain-language AAR summary from the LLM. Never replaces the evidence."""
     if not llm.configured():
@@ -166,111 +168,6 @@ def narrate(review):
         return None
     summary = reply.get("summary")
     return summary.strip()[:1500] if isinstance(summary, str) and summary.strip() else None
-
-
-class UsageMeter:
-    """Records every LLM call for FinOps (SRS E05-01) in the GRC database."""
-
-    def __init__(self, database):
-        self.database = database
-
-    def record(self, operation, model, refs, input_tokens, output_tokens, token_source, latency_ms, status, cost,
-               cost_kind, local=False):
-        refs = refs or {}
-        with closing(sqlite3.connect(self.database)) as db, db:
-            db.execute(
-                "INSERT INTO ai_usage (at, month, operation, model, document, incident, input_tokens, output_tokens, "
-                "token_source, latency_ms, status, cost, cost_kind, local) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (now(), now()[:7], operation, model, refs.get("document"), refs.get("incident"), input_tokens,
-                 output_tokens, token_source, latency_ms, status, cost, cost_kind, int(local)))
-
-    def month_tokens(self, month=None):
-        with closing(sqlite3.connect(self.database)) as db:
-            row = db.execute("SELECT COALESCE(SUM(input_tokens + output_tokens), 0) FROM ai_usage WHERE month = ?",
-                             (month or now()[:7],)).fetchone()
-        return row[0]
-
-    def month_cost(self):
-        with closing(sqlite3.connect(self.database)) as db:
-            row = db.execute("SELECT COALESCE(SUM(cost), 0) FROM ai_usage WHERE month = ?", (now()[:7],)).fetchone()
-        return row[0]
-
-    def spending(self, calls):
-        """Where money could go, keeping estimates, local use and unknowns apart."""
-        answered = [c for c in calls if c["status"].startswith("ok")]
-        local = [c for c in answered if c["local"]]
-        external = [c for c in answered if not c["local"]]
-        hours = sum(c["latency_ms"] for c in local) / 3_600_000
-        try:
-            rate = float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR") or "")
-        except ValueError:
-            rate = None
-        limit = llm.cost_limit()
-        spent = self.month_cost()
-        return {
-            "provider_reported_cost": None,
-            "external_api_estimated_cost": round(sum(c["cost"] or 0 for c in external), 6),
-            "external_unpriced_calls": sum(1 for c in external if c["cost"] is None),
-            "local_inference_calls": len(local), "local_inference_hours": round(hours, 6),
-            "infrastructure_estimate": None if rate is None else round(rate * hours, 6),
-            "infrastructure_basis": ("unknown: set GRC_LLM_INFRA_COST_PER_HOUR to estimate it; local inference is not free"
-                                     if rate is None else f"{rate} per inference hour (operator-supplied rate)"),
-            "monthly_cost_limit": limit or None, "estimated_spend_this_month": spent,
-            "limit_percent_used": round(100 * spent / limit, 1) if limit else None,
-        }
-
-    def report(self):
-        with closing(sqlite3.connect(self.database)) as db:
-            rows = db.execute("SELECT at, month, operation, model, document, incident, input_tokens, output_tokens, "
-                              "token_source, latency_ms, status, cost, cost_kind, local FROM ai_usage ORDER BY seq").fetchall()
-        keys = ("at", "month", "operation", "model", "document", "incident", "input_tokens", "output_tokens",
-                "token_source", "latency_ms", "status", "cost", "cost_kind", "local")
-        calls = [dict(zip(keys, row)) for row in rows]
-
-        def group(field):
-            out = {}
-            for call in calls:
-                key = call[field]
-                if key is None:
-                    continue
-                item = out.setdefault(key, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost": 0.0,
-                                            "cost_unpriced_calls": 0, "measured_token_calls": 0})
-                item["calls"] += 1
-                item["input_tokens"] += call["input_tokens"]
-                item["output_tokens"] += call["output_tokens"]
-                item["measured_token_calls"] += call["token_source"] == "measured"
-                if call["cost"] is None:
-                    item["cost_unpriced_calls"] += 1
-                else:
-                    item["estimated_cost"] = round(item["estimated_cost"] + call["cost"], 6)
-            return out
-
-        latencies = sorted(c["latency_ms"] for c in calls if c["status"].startswith("ok"))
-
-        def pct(p):
-            return latencies[min(len(latencies) - 1, int(round(p * (len(latencies) - 1))))] if latencies else None
-
-        month_tokens = self.month_tokens()
-        cap = llm.budget()
-        return {
-            "calls": len(calls), "successful_calls": sum(1 for c in calls if c["status"].startswith("ok")),
-            "failed_calls": sum(1 for c in calls if c["status"] in ("error", "timeout")),
-            "blocked_calls": sum(1 for c in calls if c["status"] == "blocked_budget"),
-            "input_tokens": sum(c["input_tokens"] for c in calls), "output_tokens": sum(c["output_tokens"] for c in calls),
-            "total_tokens": sum(c["input_tokens"] + c["output_tokens"] for c in calls),
-            "spending": self.spending(calls),
-            "by_operation": group("operation"), "by_document": group("document"), "by_incident": group("incident"),
-            "by_month": group("month"), "by_model": group("model"),
-            "latency_ms": {"p50": pct(0.5), "p95": pct(0.95), "max": latencies[-1] if latencies else None,
-                           "samples": len(latencies)},
-            "budget": {"monthly_token_budget": cap or None, "used_this_month": month_tokens,
-                       "percent_used": round(100 * month_tokens / cap, 1) if cap else None,
-                       "warning": (None if not cap else "budget exhausted: LLM calls are blocked" if month_tokens >= cap
-                                   else "over 80% of the monthly token budget" if month_tokens >= 0.8 * cap else None)},
-            "history": calls[-100:],
-            "notes": "Tokens are 'measured' when the provider returned usage, otherwise 'estimated' (chars/4). "
-                     "Costs are estimates from config/llm_pricing.json; unpriced models report no cost.",
-        }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -422,173 +319,87 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # client already gone
 
+    # Routing ----------------------------------------------------------------
+    # Read endpoints: each method takes the query parameters and returns the JSON body.
+    GET_ROUTES = {
+        "/api/v1/openapi.json": "get_openapi",
+        "/api/v1/health": "health",
+        "/api/v1/diagnostics": "get_diagnostics",
+        "/api/v1/ai/status": "get_ai_status",
+        "/api/v1/finops": "get_finops",
+        "/api/v1/whoami": "get_whoami",
+        "/api/v1/audit-log": "get_audit_log",
+        "/api/v1/assets/profile": "get_assets",
+        "/api/v1/frameworks": "get_frameworks",
+        "/api/v1/frameworks/controls": "get_controls",
+        "/api/v1/crosswalk": "get_crosswalk",
+        "/api/v1/documents": "get_documents",
+        "/api/v1/compliance/reports": "get_reports",
+        "/api/v1/org-controls": "get_org_controls",
+        "/api/v1/policies": "get_policies",
+        "/api/v1/ai-systems": "get_ai_systems",
+        "/api/v1/risk-methods": "get_risk_methods",
+        "/api/v1/risk-register": "get_risk_register",
+        "/api/v1/risk-history": "get_risk_history",
+        "/api/v1/risk": "get_risk",
+        "/api/v1/after-action": "get_after_action",
+        "/api/v1/traceability": "get_traceability",
+        "/api/v1/treatments": "get_treatments",
+        "/api/v1/optimizer-runs": "get_optimizer_runs",
+        "/api/v1/recovery-plans": "get_recovery_plans",
+        "/api/v1/sla/audits": "get_sla_audits",
+        "/api/v1/breach-clocks": "get_breach_clocks",
+    }
+    # Calculations: nothing authoritative is stored, so they are not audited.
+    CALCULATIONS = {
+        "/api/v1/treatments/optimize": "optimize",
+        "/api/v1/threat-model": "threat_model",
+        "/api/v1/compliance/gaps": "compliance_gaps",
+        "/api/v1/compliance/ask": "ask",
+        "/api/v1/ai-systems/assess": "assess_ai_register",
+        "/api/v1/bia": "business_impact",
+        "/api/v1/recovery": "compare_recovery",
+        "/api/v1/continuity": "continuity",
+    }
+    # Writes: each method stores a record and answers; a success is added to the audit chain.
+    WRITES = {
+        "/api/v1/findings": "receive_finding",
+        "/api/v1/incidents": "receive_incident",
+        "/api/v1/assets/profile": "update_asset",
+        "/api/v1/assets/import": "import_assets",
+        "/api/v1/treatments": "store_treatment",
+        "/api/v1/compliance/map": "map_compliance",
+        "/api/v1/compliance/reviews": "store_review",
+        "/api/v1/compliance/conflicts/review": "review_conflict",
+        "/api/v1/org-controls": "store_org_controls",
+        "/api/v1/threat-model/review": "review_threat",
+        "/api/v1/policies/generate": "store_policy",
+        "/api/v1/policies/approve": "approve_policy",
+        "/api/v1/ai-systems": "store_ai_systems",
+        "/api/v1/ai-systems/review": "review_ai_system",
+        "/api/v1/recovery-plans": "store_recovery_plan",
+        "/api/v1/sla/audit": "audit_sla",
+        "/api/v1/sla/review": "review_sla",
+        "/api/v1/breach-clocks": "update_clock",
+    }
+    UPLOADS = {"/api/v1/compliance/map", "/api/v1/sla/audit"}  # base64 PDF bodies get the larger limit
+
     def handle_get(self):
         request = urlsplit(self.path)
-        params = parse_qs(request.query, keep_blank_values=True)
-        try:
-            if request.path in ("/", "/dashboard"):
-                payload = DASHBOARD.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
-                self.end_headers()
-                self.wfile.write(payload)
-                return
-            if request.path == "/api/v1/engine":
-                self.respond(200, {"llm": llm.describe(), "frameworks": list(self.corpus.frameworks),
-                                   "risk_methods": ["product", "qualitative", "iso27005", "octave_allegro"]})
-                return
-            if request.path == "/api/v1/openapi.json":
-                import openapi
-                self.respond(200, openapi.build())
-                return
-            if request.path == "/api/v1/finops":
-                self.respond(200, UsageMeter(self.database).report())
-                return
-            if request.path == "/api/v1/ai/status":
-                self.respond(200, self.ai_status(params.get("probe") == ["1"]))
-                return
-            if request.path == "/api/v1/diagnostics":
-                self.respond(200, diagnostics.report())
-                return
-            if request.path == "/api/v1/health":
-                self.respond(200, self.health())
-                return
-            if request.path == "/api/v1/documents":
-                with closing(sqlite3.connect(self.database)) as db:
-                    rows = db.execute("SELECT sha256, source, version, report_id, status, pages, languages, created_at, "
-                                      "superseded_by FROM documents ORDER BY source, version").fetchall()
-                keys = ("sha256", "source", "version", "report_id", "status", "pages", "languages", "created_at",
-                        "superseded_by")
-                self.respond(200, [{**dict(zip(keys, r)), "languages": json.loads(r[6] or "[]")} for r in rows])
-                return
-            if request.path == "/api/v1/optimizer-runs":
-                with closing(sqlite3.connect(self.database)) as db:
-                    rows = db.execute("SELECT at, payload FROM optimizer_runs ORDER BY seq DESC LIMIT 20").fetchall()
-                self.respond(200, [{"at": at, **json.loads(payload)} for at, payload in rows])
-                return
-            if request.path == "/api/v1/policies":
-                self.respond(200, self.policies())
-                return
-            if request.path == "/api/v1/recovery-plans":
-                self.respond(200, self.recovery_plans(params.get("asset_id", [None])[0]))
-                return
-            if request.path == "/api/v1/risk-methods":
-                self.respond(200, describe_methods())
-                return
-            if request.path == "/api/v1/breach-clocks":
-                self.respond(200, self.breach_clocks())
-                return
-            if request.path == "/api/v1/org-controls":
-                self.respond(200, self.org_controls())
-                return
-            if request.path == "/api/v1/ai-systems":
-                self.respond(200, assess_ai_systems({"systems": self.ai_systems()}, self.assets))
-                return
-            if request.path == "/api/v1/traceability":
-                self.respond(200, self.traceability(params.get("asset_id", [None])[0],
-                                                     params.get("exercise_run_id", [None])[0]))
-                return
-            if request.path == "/api/v1/audit-log":
-                if self.directory().enforced:
-                    self.authorize("read_audit")
-                self.respond(200, self.audit_log())
-                return
-            if request.path == "/api/v1/whoami":
-                self.respond(200, self.directory().describe(self.headers.get("Authorization")))
-                return
-            if request.path == "/api/v1/frameworks":
-                self.respond(200, list(self.corpus.frameworks.values()))
-                return
-            if request.path == "/api/v1/frameworks/controls":
-                framework = params.get("framework", [""])[0]
-                if framework not in self.corpus.frameworks:
-                    raise KeyError(framework)
-                self.respond(200, [c for c in self.corpus.controls.values() if c["framework_id"] == framework])
-                return
-            if request.path == "/api/v1/crosswalk":
-                control = params.get("control_id", [None])[0]
-                framework = params.get("framework", [None])[0]
-                links = [
-                    link for link in self.corpus.links
-                    if (control is None or control in (link["source"], link["target"]))
-                    and (framework is None or framework in (link["source"].split(":")[0], link["target"].split(":")[0]))
-                ]
-                self.respond(200, links)
-                return
-            if request.path == "/api/v1/risk-register":
-                self.respond(200, self.risk_register())
-                return
-            if request.path == "/api/v1/risk-history":
-                query = "SELECT asset_id, run_id, trigger, inherent, residual, recorded_at FROM risk_history"
-                args = []
-                if params.get("asset_id"):
-                    query += " WHERE asset_id = ?"
-                    args.append(params["asset_id"][0])
-                with closing(sqlite3.connect(self.database)) as db:
-                    rows = db.execute(query + " ORDER BY seq", args).fetchall()
-                keys = ("asset_id", "exercise_run_id", "trigger", "inherent", "residual", "recorded_at")
-                self.respond(200, [dict(zip(keys, row)) for row in rows])
-                return
-            if request.path == "/api/v1/compliance/reports":
-                report_id = params.get("report_id", [None])[0]
-                with closing(sqlite3.connect(self.database)) as db:
-                    if report_id is None:
-                        rows = db.execute("SELECT report_id, source, created_at, summary FROM compliance_reports ORDER BY created_at").fetchall()
-                        self.respond(200, [{"report_id": r[0], "source": r[1], "created_at": r[2], "summary": json.loads(r[3])} for r in rows])
-                        return
-                    row = db.execute("SELECT payload FROM compliance_reports WHERE report_id = ?", (report_id,)).fetchone()
-                    reviews = db.execute(
-                        "SELECT clause_id, control_id, decision, relationship, rationale, reviewer, recorded_at FROM mapping_reviews WHERE report_id = ? ORDER BY seq",
-                        (report_id,)).fetchall()
-                if row is None:
-                    raise KeyError(report_id)
-                with closing(sqlite3.connect(self.database)) as db:
-                    decisions = [json.loads(r[0]) for r in db.execute(
-                        "SELECT payload FROM conflict_reviews WHERE report_id = ? ORDER BY seq", (report_id,))]
-                keys = ("clause_id", "control_id", "decision", "relationship", "rationale", "reviewed_by", "recorded_at")
-                report = json.loads(row[0])
-                for conflict in report["conflicts"]:
-                    history = [d for d in decisions if d["conflict_id"] == conflict["conflict_id"]]
-                    conflict["review_history"] = history
-                    conflict["review_status"] = history[-1]["decision"] if history else "pending_human_review"
-                self.respond(200, {**report, "reviews": [dict(zip(keys, r)) for r in reviews]})
-                return
-            if request.path == "/api/v1/assets/profile":
-                asset_id = params.get("asset_id", [None])[0]
-                if asset_id is None:
-                    self.respond(200, [publish(profile) for profile in list(self.assets.values())
-                                       if not asset_rules.violations(profile)])
-                elif asset_id in self.quarantine:
-                    self.respond(409, {"error": f"Asset {asset_id} is quarantined: its stored profile is incomplete",
-                                       "violations": self.quarantine[asset_id]["violations"]})
-                else:
-                    self.respond(200, publish(asset_rules.validate(self.assets[asset_id])))
-                return
-            if request.path in {"/api/v1/risk", "/api/v1/after-action"}:
-                asset_id = params.get("asset_id", [""])[0]
-                self.assets[asset_id]
-                run_id = params.get("exercise_run_id", [""])[0]
-                RUN.validate(run_id)
-                options = {}
-                if "acceptance_threshold" in params:
-                    options["acceptance_threshold"] = int(params["acceptance_threshold"][0])
-                report = self.report(asset_id, run_id, params.get("method", ["product"])[0], options)
-                if request.path.endswith("/after-action"):
-                    targets = {key: float(params[key][0]) for key in ("mttd_sec", "mttc_sec", "mttr_sec") if key in params}
-                    report = after_action(report, targets, narrate if params.get("narrate") == ["1"] else None,
-                                          self.assets[asset_id])
-                self.respond(200, report)
-                return
-            if request.path == "/api/v1/treatments":
-                run_id = params.get("exercise_run_id", [""])[0]
-                RUN.validate(run_id)
-                self.respond(200, self.list_treatments(run_id, params.get("asset_id", [None])[0]))
-                return
+        params = {key: values[0] for key, values in parse_qs(request.query, keep_blank_values=True).items()}
+        if request.path in ("/", "/dashboard"):
+            self.send_dashboard()
+            return
+        name = self.GET_ROUTES.get(request.path)
+        if name is None:
             self.respond(404, {"error": "Unknown endpoint"})
-        except KeyError:
-            self.respond(404, {"error": "Unknown asset"})
+            return
+        try:
+            self.respond(200, getattr(self, name)(params))
+        except asset_rules.QuarantinedAsset as exc:
+            self.respond(409, {"error": str(exc), "violations": exc.violations})
+        except KeyError as exc:
+            self.respond(404, {"error": f"Unknown {'asset' if 'asset_id' in params else 'record'}: {exc.args[0]}"})
         except PermissionError as exc:
             self.respond(403, {"error": str(exc)})
         except ValidationError as exc:
@@ -598,85 +409,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_post(self):
         path = urlsplit(self.path).path
-        calculations = {
-            "/api/v1/treatments/optimize": lambda data: self.optimize(data),
-            "/api/v1/compliance/extract": extract_document,
-            "/api/v1/compliance/assess": assess_compliance,
-            "/api/v1/threat-model": lambda data: dependency_review(data, self.threat_reviews()),
-            "/api/v1/compliance/gaps": lambda data: gap_analysis(
-                self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks")),
-            "/api/v1/ai-systems/assess": lambda data: assess_ai_systems(data, self.assets),
-            "/api/v1/compliance/ask": lambda data: rag.answer(self.corpus, data.get("question"), data.get("frameworks"),
-                                                              data.get("sources")),
-        }
-        asset_calculations = {
-            "/api/v1/bia": lambda profile, data: bia(
-                profile, data.get("observed_data_loss_minutes"),
-                {key: data[key] for key in recovery.OBJECTIVES if key in data} or None,
-                data.get("observed_downtime_minutes")),
-            "/api/v1/recovery": lambda profile, data: recovery_options(profile, data.get("options"), data.get("budget")),
-            "/api/v1/continuity": continuity_review,
-        }
-        stored = {"/api/v1/findings", "/api/v1/incidents", "/api/v1/treatments", "/api/v1/compliance/map",
-                  "/api/v1/compliance/reviews", "/api/v1/assets/profile", "/api/v1/breach-clocks",
-                  "/api/v1/org-controls", "/api/v1/ai-systems", "/api/v1/assets/import", "/api/v1/recovery-plans",
-                  "/api/v1/policies/generate", "/api/v1/policies/approve", "/api/v1/ai-systems/review",
-                  "/api/v1/compliance/conflicts/review", "/api/v1/threat-model/review"}
-        routes = stored | calculations.keys() | asset_calculations.keys()
-        if path not in routes:
+        if path not in self.CALCULATIONS and path not in self.WRITES:
             self.respond(404, {"error": "Unknown endpoint"})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = UPLOAD_LIMIT if path == "/api/v1/compliance/map" else BODY_LIMIT
+            limit = UPLOAD_LIMIT if path in self.UPLOADS else BODY_LIMIT
             if not 0 < size <= limit:
                 raise ValueError(f"Expected a JSON object of at most {limit // 1_048_576} MiB")
             record = json.loads(self.rfile.read(size), parse_constant=reject_constant)
             if not isinstance(record, dict):
                 raise ValueError("Expected a JSON object")
-            if path in calculations:
-                self.respond(200, calculations[path](record))
+            if path in self.CALCULATIONS:
+                self.respond(200, getattr(self, self.CALCULATIONS[path])(record))
                 return
-            if path in asset_calculations:
-                profile = self.assets.get(record.get("asset_id"))
-                if profile is None:
-                    raise ValueError("Unknown asset_id")
-                self.respond(200, asset_calculations[path](profile, record))
-                return
-            if path in stored:
-                self.audit_target = (path, record)
-            if path == "/api/v1/treatments":
-                self.store_treatment(record)
-            elif path == "/api/v1/compliance/map":
-                self.map_compliance(record)
-            elif path == "/api/v1/compliance/reviews":
-                self.store_review(record)
-            elif path == "/api/v1/assets/profile":
-                self.update_asset(record)
-            elif path == "/api/v1/breach-clocks":
-                self.update_clock(record)
-            elif path == "/api/v1/assets/import":
-                self.import_assets(record)
-            elif path == "/api/v1/recovery-plans":
-                self.store_recovery_plan(record)
-            elif path == "/api/v1/threat-model/review":
-                self.review_threat(record)
-            elif path == "/api/v1/compliance/conflicts/review":
-                self.review_conflict(record)
-            elif path == "/api/v1/policies/generate":
-                self.store_policy(record)
-            elif path == "/api/v1/policies/approve":
-                self.approve_policy(record)
-            elif path == "/api/v1/ai-systems/review":
-                self.review_ai_system(record)
-            elif path == "/api/v1/org-controls":
-                self.store_org_controls(record)
-            elif path == "/api/v1/ai-systems":
-                self.store_ai_systems(record)
-            elif path == "/api/v1/findings" and "runs" in record:
-                self.store_sarif(record)
-            else:
-                self.respond(*self.store_evidence(path.rsplit("/", 1)[-1], record))
+            self.audit_target = (path, record)
+            getattr(self, self.WRITES[path])(record)
+        except IngestError as exc:
+            self.respond(422, {"error": str(exc), "code": exc.code})
         except ValidationError as exc:
             self.respond(422, {"error": exc.message})
         except RecoveryValidationError as exc:
@@ -687,6 +437,223 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(422, {"error": str(exc)})
         finally:
             self.audit_target = None
+
+    def send_dashboard(self):
+        payload = DASHBOARD.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    # Read endpoints ---------------------------------------------------------
+
+    def rows(self, query, args=()):
+        with closing(sqlite3.connect(self.database)) as db:
+            return db.execute(query, args).fetchall()
+
+    def known_asset(self, asset_id):
+        if asset_id not in self.assets:
+            raise ValueError("Unknown asset_id")
+        return self.assets[asset_id]
+
+    def get_openapi(self, params):
+        return openapi.build()
+
+    def get_diagnostics(self, params):
+        return diagnostics.report()
+
+    def get_ai_status(self, params):
+        return self.ai_status(params.get("probe") == "1")
+
+    def get_finops(self, params):
+        return UsageMeter(self.database).report()
+
+    def get_whoami(self, params):
+        return self.directory().describe(self.headers.get("Authorization"))
+
+    def get_audit_log(self, params):
+        if self.directory().enforced:
+            self.authorize("read_audit")
+        return self.audit_log()
+
+    def get_assets(self, params):
+        asset_id = params.get("asset_id")
+        if asset_id is None:
+            return [publish(profile) for profile in list(self.assets.values()) if not asset_rules.violations(profile)]
+        if asset_id in self.quarantine:
+            raise asset_rules.QuarantinedAsset(asset_id, self.quarantine[asset_id]["violations"])
+        return publish(asset_rules.validate(self.assets[asset_id]))
+
+    def get_frameworks(self, params):
+        return list(self.corpus.frameworks.values())
+
+    def get_controls(self, params):
+        framework = params.get("framework", "")
+        self.corpus.frameworks[framework]
+        return [c for c in self.corpus.controls.values() if c["framework_id"] == framework]
+
+    def get_crosswalk(self, params):
+        control, framework = params.get("control_id"), params.get("framework")
+        return [link for link in self.corpus.links
+                if (control is None or control in (link["source"], link["target"]))
+                and (framework is None or framework in (link["source"].split(":")[0], link["target"].split(":")[0]))]
+
+    def get_documents(self, params):
+        keys = ("sha256", "source", "version", "report_id", "status", "pages", "languages", "created_at", "superseded_by")
+        rows = self.rows(f"SELECT {', '.join(keys)} FROM documents ORDER BY source, version")
+        return [{**dict(zip(keys, row)), "languages": json.loads(row[6] or "[]")} for row in rows]
+
+    def get_reports(self, params):
+        report_id = params.get("report_id")
+        if report_id is None:
+            rows = self.rows("SELECT report_id, source, created_at, summary FROM compliance_reports ORDER BY created_at")
+            return [{"report_id": r[0], "source": r[1], "created_at": r[2], "summary": json.loads(r[3])} for r in rows]
+        report = self.stored_report(report_id)
+        if report is None:
+            raise KeyError(report_id)
+        keys = ("clause_id", "control_id", "decision", "relationship", "rationale", "reviewer", "recorded_at")
+        reviews = self.rows(f"SELECT {', '.join(keys)} FROM mapping_reviews WHERE report_id = ? ORDER BY seq", (report_id,))
+        decisions = [json.loads(r[0]) for r in self.rows(
+            "SELECT payload FROM conflict_reviews WHERE report_id = ? ORDER BY seq", (report_id,))]
+        for conflict in report["conflicts"]:
+            history = [d for d in decisions if d["conflict_id"] == conflict["conflict_id"]]
+            conflict["review_history"] = history
+            conflict["review_status"] = history[-1]["decision"] if history else "pending_human_review"
+        names = ["reviewed_by" if key == "reviewer" else key for key in keys]
+        return {**report, "reviews": [dict(zip(names, row)) for row in reviews]}
+
+    def get_org_controls(self, params):
+        return self.org_controls()
+
+    def get_policies(self, params):
+        return self.policies()
+
+    def get_ai_systems(self, params):
+        return assess_ai_systems({"systems": self.ai_systems()}, self.assets)
+
+    def get_risk_methods(self, params):
+        return describe_methods()
+
+    def get_risk_register(self, params):
+        return self.risk_register()
+
+    def get_risk_history(self, params):
+        keys = ("asset_id", "exercise_run_id", "trigger", "inherent", "residual", "recorded_at")
+        asset_id = params.get("asset_id")
+        rows = self.rows("SELECT asset_id, run_id, trigger, inherent, residual, recorded_at FROM risk_history"
+                         + (" WHERE asset_id = ?" if asset_id else "") + " ORDER BY seq", (asset_id,) if asset_id else ())
+        return [dict(zip(keys, row)) for row in rows]
+
+    def get_risk(self, params):
+        asset_id, run_id = params.get("asset_id", ""), params.get("exercise_run_id", "")
+        self.assets[asset_id]
+        RUN.validate(run_id)
+        options = {"acceptance_threshold": int(params["acceptance_threshold"])} if "acceptance_threshold" in params else {}
+        return self.report(asset_id, run_id, params.get("method", "product"), options)
+
+    def get_after_action(self, params):
+        targets = {key: float(params[key]) for key in ("mttd_sec", "mttc_sec", "mttr_sec") if key in params}
+        return after_action(self.get_risk(params), targets, narrate if params.get("narrate") == "1" else None,
+                            self.assets[params["asset_id"]])
+
+    def get_traceability(self, params):
+        return self.traceability(params.get("asset_id"), params.get("exercise_run_id"))
+
+    def get_treatments(self, params):
+        run_id = params.get("exercise_run_id", "")
+        RUN.validate(run_id)
+        return self.list_treatments(run_id, params.get("asset_id"))
+
+    def get_optimizer_runs(self, params):
+        return [{"at": at, **json.loads(payload)} for at, payload in
+                self.rows("SELECT at, payload FROM optimizer_runs ORDER BY seq DESC LIMIT 20")]
+
+    def get_recovery_plans(self, params):
+        return self.recovery_plans(params.get("asset_id"))
+
+    def get_sla_audits(self, params):
+        """All stored audits, newest first, each finding with its current review decision."""
+        reviews = {}
+        for (payload,) in self.rows("SELECT payload FROM sla_reviews ORDER BY seq"):
+            entry = json.loads(payload)
+            reviews.setdefault(entry["audit_id"], {}).setdefault(entry["finding_id"], []).append(entry)
+        audits = [json.loads(r[0]) for r in self.rows("SELECT payload FROM sla_audits ORDER BY created_at DESC, audit_id")]
+        for audit in audits:
+            for finding in audit["findings"]:
+                history = reviews.get(audit["audit_id"], {}).get(finding["finding_id"], [])
+                finding["review_history"] = history
+                finding["review_status"] = history[-1]["decision"] if history else "pending_human_review"
+        return audits
+
+    def get_breach_clocks(self, params):
+        return self.breach_clocks()
+
+    # Calculations -----------------------------------------------------------
+
+    def threat_model(self, data):
+        return dependency_review(data, self.threat_reviews())
+
+    def compliance_gaps(self, data):
+        return gap_analysis(self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks"))
+
+    def ask(self, data):
+        return rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"))
+
+    def assess_ai_register(self, data):
+        return assess_ai_systems(data, self.assets)
+
+    def business_impact(self, data):
+        profile = self.known_asset(data.get("asset_id"))
+        overrides = {key: data[key] for key in recovery.OBJECTIVES if key in data} or None
+        return bia(profile, data.get("observed_data_loss_minutes"), overrides, data.get("observed_downtime_minutes"))
+
+    def compare_recovery(self, data):
+        return recovery_options(self.known_asset(data.get("asset_id")), data.get("options"), data.get("budget"))
+
+    def continuity(self, data):
+        return continuity_review(self.known_asset(data.get("asset_id")), data)
+
+    # Evidence from Red and Blue ---------------------------------------------
+
+    def receive_finding(self, record):
+        if "runs" in record:  # a SARIF 2.1.0 log
+            self.store_sarif(record)
+        else:
+            self.respond(*self.store_evidence("findings", record))
+
+    def receive_incident(self, record):
+        self.respond(*self.store_evidence("incidents", record))
+
+    # Supplier SLA documents (SRS M12-02) -------------------------------------
+
+    def audit_sla(self, record):
+        self.authorize("upload_documents")
+        profile = self.known_asset(record.get("asset_id"))
+        audit = {**sla.audit_document(record, profile), "created_at": now()}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            inserted = db.execute("INSERT OR IGNORE INTO sla_audits VALUES (?, ?, ?, ?, ?)",
+                                  (audit["audit_id"], profile["asset_id"], audit["source"], audit["created_at"],
+                                   json.dumps(audit))).rowcount
+        self.respond(201 if inserted else 200,
+                     next(a for a in self.get_sla_audits({}) if a["audit_id"] == audit["audit_id"]))
+
+    def review_sla(self, record):
+        """A human decision on one SLA finding; the original audit is never changed."""
+        reviewer = self.authorize("review_compliance") or text_field(record.get("reviewer"), "reviewer")
+        if record.get("decision") not in sla.DECISIONS:
+            raise ValueError("decision must be one of: " + ", ".join(sla.DECISIONS))
+        audit = next((a for a in self.get_sla_audits({}) if a["audit_id"] == record.get("audit_id")), None)
+        if audit is None:
+            raise ValueError("Unknown audit_id")
+        if record.get("finding_id") not in {f["finding_id"] for f in audit["findings"]}:
+            raise ValueError("Unknown finding_id for this audit")
+        entry = {"audit_id": audit["audit_id"], "finding_id": record["finding_id"], "decision": record["decision"],
+                 "rationale": text_field(record.get("rationale"), "rationale"), "reviewer": reviewer, "decided_at": now()}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO sla_reviews (payload) VALUES (?)", (json.dumps(entry),))
+        self.respond(201, entry)
 
     def store_evidence(self, kind, record):
         if kind == "findings":
@@ -861,21 +828,13 @@ class Handler(BaseHTTPRequestHandler):
             for clause in clauses:
                 text_field(clause.get("clause_id"), "clause_id")
                 text_field(clause.get("text"), "text")
-            try:
-                require_english(source, clauses)
-            except IngestError as exc:
-                self.respond(422, {"error": str(exc), "code": exc.code})
-                return
+            require_english(source, clauses)
             document = {"kind": "clauses", "sha256": hashlib.sha256(json.dumps(clauses, sort_keys=True).encode()).hexdigest(),
                         "pages": len({c.get("page") for c in clauses}), "languages": []}
             extracted = {"clauses": clauses, "warnings": [], "pages": [], "processing": {"stages": []},
                          "injection_suspected": []}
         else:
-            try:
-                extracted = ingest({key: record[key] for key in ("source", "text", "pdf_base64") if key in record})
-            except IngestError as exc:
-                self.respond(422, {"error": str(exc), "code": exc.code})
-                return
+            extracted = ingest({key: record[key] for key in ("source", "text", "pdf_base64") if key in record})
             document, clauses = extracted["document"], extracted["clauses"]
         for clause in clauses:
             clause.setdefault("source", source)
@@ -989,7 +948,7 @@ class Handler(BaseHTTPRequestHandler):
             row = db.execute("SELECT payload FROM compliance_reports WHERE report_id = ?", (report_id,)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def health(self):
+    def health(self, params=None):
         try:
             with closing(sqlite3.connect(self.database)) as db:
                 db.execute("SELECT 1").fetchone()
@@ -1566,7 +1525,7 @@ class Handler(BaseHTTPRequestHandler):
         sender = {"findings": "red-team", "incidents": "blue-team"}.get(path.rsplit("/", 1)[-1], "client")
         actor = token_owner or record.get("reviewer") or f"{sender} (unauthenticated)"
         value = self.last_value if isinstance(self.last_value, dict) else {}
-        target = next((str(value[k]) for k in ("record_id", "treatment_id", "report_id", "asset_id", "clock_id")
+        target = next((str(value[k]) for k in ("record_id", "treatment_id", "report_id", "audit_id", "asset_id", "clock_id")
                        if k in value), path.rsplit("/", 1)[-1])
         entry = {"at": now(), "actor": str(actor), "authenticated": bool(token_owner), "action": f"POST {path}",
                  "target": target, "status": self.last_status, "provenance": record.get("provenance")}
@@ -1610,25 +1569,6 @@ class Handler(BaseHTTPRequestHandler):
             {"treatment_id": key, "workflow_state": treatment_state(history[-1]), "current": history[-1], "history": history}
             for key, history in treatments.items()
         ]
-
-
-def load_assets(path):
-    """The startup inventory. Any invalid or duplicated profile stops the server."""
-    records = json.loads(path.read_text())
-    if not isinstance(records, list):
-        raise asset_rules.AssetValidationError(path.name, [asset_rules.violation(
-            "type", "assets", "The asset file must contain a JSON list")])
-    assets = {}
-    for record in records:
-        profile = asset_rules.validate(asset_rules.upgrade_legacy(record))
-        asset_id = profile["asset_id"]
-        if asset_id in assets:
-            raise ValueError(f"Duplicate asset_id {asset_id}")
-        duplicates = asset_rules.duplicate_violations(profile, assets)
-        if duplicates:
-            raise asset_rules.AssetValidationError(asset_id, duplicates)
-        assets[asset_id] = profile
-    return assets
 
 
 def main():
@@ -1683,123 +1623,6 @@ def shared_corpus():
     if not _CORPUS:
         _CORPUS.append(Corpus())
     return _CORPUS[0]
-
-
-def seed(path):
-    """Load the synthetic organizational controls and AI register when the database has none."""
-    with closing(sqlite3.connect(path)) as db, db:
-        if not db.execute("SELECT 1 FROM org_controls LIMIT 1").fetchone():
-            for control in json.loads((EXAMPLES / "org_controls.json").read_text())["org_controls"]:
-                db.execute("INSERT INTO org_controls VALUES (?, ?)", (control["control_id"], json.dumps(control)))
-        if not db.execute("SELECT 1 FROM ai_systems LIMIT 1").fetchone():
-            for system in json.loads((EXAMPLES / "ai_systems.json").read_text())["systems"]:
-                db.execute("INSERT INTO ai_systems VALUES (?, ?)", (system["system_id"], json.dumps(system)))
-
-
-def restore_state(path, assets, corpus):
-    """Apply stored asset versions and reviewed crosswalk decisions after a restart.
-
-    Returns the quarantined assets: those whose stored data is incomplete or invalid
-    and that have no valid profile to publish. Their rows stay in the database.
-    """
-    quarantine = {}
-    with closing(sqlite3.connect(path)) as db:
-        for asset_id, payload in db.execute("SELECT asset_id, payload FROM asset_versions ORDER BY asset_id, version"):
-            profile = asset_rules.upgrade_legacy(json.loads(payload))
-            found = asset_rules.violations(profile)
-            if found:
-                # Keep the last valid version in service and report this one instead of loading it.
-                print(f"warning: ignored stored profile version {profile.get('profile_version')} of {asset_id}: "
-                      + "; ".join(v["message"] for v in found), file=sys.stderr, flush=True)
-                quarantine[asset_id] = {"asset_id": asset_id, "profile_version": profile.get("profile_version"),
-                                        "violations": found}
-                continue
-            assets[asset_id] = profile
-            quarantine.pop(asset_id, None)
-        quarantine = {key: value for key, value in quarantine.items() if key not in assets}
-        superseded = {row[0] for row in db.execute("SELECT report_id FROM documents WHERE status = 'superseded'")}
-        for report_id, payload in db.execute("SELECT report_id, payload FROM compliance_reports ORDER BY created_at"):
-            if report_id not in superseded:
-                corpus.index_document(json.loads(payload))
-        for source, target, decision, relationship, rationale, reviewer in db.execute(
-            "SELECT source, target, decision, relationship, rationale, reviewer FROM crosswalk_reviews ORDER BY seq"
-        ):
-            if decision == "reject":
-                corpus.links = [l for l in corpus.links if {l["source"], l["target"]} != {source, target}]
-            else:
-                corpus.add_link(source, target, relationship, rationale, "human_approved", reviewer)
-    return quarantine
-
-
-def init_db(path):
-    # A fresh clone has no grc/var/ directory; create the parent so the first start works.
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path)) as db, db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS evidence (
-                kind TEXT, run_id TEXT, record_id TEXT, asset_id TEXT, payload TEXT,
-                PRIMARY KEY (kind, run_id, record_id)
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS treatments (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                treatment_id TEXT NOT NULL, status TEXT NOT NULL,
-                run_id TEXT NOT NULL, asset_id TEXT NOT NULL, payload TEXT NOT NULL,
-                recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-                UNIQUE (treatment_id, status)
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS risk_history (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT, asset_id TEXT, run_id TEXT, trigger TEXT,
-                inherent INTEGER, residual INTEGER, recorded_at TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS compliance_reports (
-                report_id TEXT PRIMARY KEY, source TEXT, created_at TEXT, summary TEXT, payload TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS mapping_reviews (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT, report_id TEXT, clause_id TEXT, control_id TEXT,
-                decision TEXT, relationship TEXT, rationale TEXT, reviewer TEXT, recorded_at TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS crosswalk_reviews (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, target TEXT, decision TEXT,
-                relationship TEXT, rationale TEXT, reviewer TEXT, recorded_at TEXT
-            )
-        """)
-        db.execute("CREATE TABLE IF NOT EXISTS optimizer_runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, payload TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS threat_reviews (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS conflict_reviews (seq INTEGER PRIMARY KEY AUTOINCREMENT, report_id TEXT, "
-                   "conflict_id TEXT, payload TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS policies (policy_id TEXT, version INTEGER, payload TEXT, "
-                   "PRIMARY KEY (policy_id, version))")
-        db.execute("CREATE TABLE IF NOT EXISTS ai_usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, month TEXT, "
-                   "operation TEXT, model TEXT, document TEXT, incident TEXT, input_tokens INTEGER, output_tokens INTEGER, "
-                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT, local INTEGER DEFAULT 0)")
-        if "local" not in [row[1] for row in db.execute("PRAGMA table_info(ai_usage)")]:
-            db.execute("ALTER TABLE ai_usage ADD COLUMN local INTEGER DEFAULT 0")     # databases created earlier
-        db.execute("CREATE TABLE IF NOT EXISTS documents (sha256 TEXT PRIMARY KEY, source TEXT, version INTEGER, "
-                   "report_id TEXT, status TEXT, pages INTEGER, languages TEXT, created_at TEXT, superseded_by TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS recovery_plans (plan_id TEXT, version INTEGER, asset_id TEXT, payload TEXT, "
-                   "PRIMARY KEY (plan_id, version))")
-        for table, key in (("breach_clocks", "clock_id"), ("org_controls", "control_id"), ("ai_systems", "system_id")):
-            db.execute(f"CREATE TABLE IF NOT EXISTS {table} ({key} TEXT PRIMARY KEY, payload TEXT)")
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS audit_log (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT, prev_hash TEXT, hash TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS asset_versions (
-                asset_id TEXT, version INTEGER, payload TEXT, PRIMARY KEY (asset_id, version)
-            )
-        """)
 
 
 if __name__ == "__main__":

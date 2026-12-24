@@ -3,7 +3,7 @@
 import json
 
 import llm
-from compliance import objects, text_field
+from common import objects, text_field
 from standards_engine import detect_conflicts, framework_sources
 
 # Tier 1 (policy) states intent and accountability, tier 2 (standard) sets

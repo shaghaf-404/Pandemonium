@@ -57,6 +57,8 @@ class IngestError(ValueError):
 HEADING_EN = re.compile(
     r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Chapter|Part|Requirement|Rule|Regulation|Paragraph|§)\s*"
     r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
+# Contract numbering such as "4.", "4.2" or "4.2.1" at the start of a line.
+NUMBERED = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2})+\.?|\d{1,2}\.)\s+(?=[A-Z])")
 INJECTION = [
     (re.compile(p, re.IGNORECASE), label) for p, label in (
         (r"ignore (all |any )?(previous|prior|above|earlier) (instructions|rules|prompts)", "override_instructions"),
@@ -107,14 +109,15 @@ def language(text):
     return "en" if re.search(r"[A-Za-z]", text) else "unknown"
 
 
-def heading(paragraph):
+def heading(paragraph, numbered=False):
     """English article or section label of a heading line, else None."""
     match = HEADING_EN.match(paragraph)
     if match:
         word = match[1].rstrip(".")
         word = {"art": "Article", "sec": "Section", "§": "Section"}.get(word.casefold(), word.title())
         return f"{word} {match[2].rstrip('.')}"
-    return None
+    match = NUMBERED.match(paragraph) if numbered else None
+    return f"Section {match[1].rstrip('.')}" if match else None
 
 
 def injection_flags(text):
@@ -225,8 +228,11 @@ def split_long(paragraph, size):
     return [piece[i:i + size] for piece in pieces for i in range(0, len(piece), size)]
 
 
-def ingest(record):
-    """Validate and segment a document. Returns clauses with citations plus a processing report."""
+def ingest(record, numbered=False):
+    """Validate and segment a document. Returns clauses with citations plus a processing report.
+
+    ``numbered`` also starts a new clause at contract numbering ("4.2 ..."), as used in SLAs.
+    """
     started = time.monotonic()
     source = record.get("source")
     if not isinstance(source, str) or not source.strip():
@@ -262,7 +268,7 @@ def ingest(record):
             part, raw_part = [], []
             for raw_line in raw_block.splitlines():
                 line = normalize(raw_line).strip()
-                if heading(line) and part:
+                if heading(line, numbered) and part:
                     blocks.append((" ".join(part), "\n".join(raw_part)))
                     part, raw_part = [], []
                 part.append(line)
@@ -272,7 +278,7 @@ def ingest(record):
             paragraph = " ".join(block.split())
             if not paragraph:
                 continue
-            found = heading(paragraph)
+            found = heading(paragraph, numbered)
             if found:
                 article = found
             first_id = None

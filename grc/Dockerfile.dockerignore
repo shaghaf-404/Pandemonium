@@ -1,0 +1,6 @@
+.git
+**/__pycache__
+grc/.env
+grc/var
+grc/.venv
+grc/docs

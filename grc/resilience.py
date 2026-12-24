@@ -4,8 +4,9 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from compliance import index, objects, text_field
+from common import index, objects, text_field
 from governance import nonnegative_number
+from sla import audit_sla_responsibilities, audit_sla_text
 
 STRIDE = {
     "spoofing", "tampering", "repudiation", "information_disclosure",
@@ -26,21 +27,27 @@ THREAT_SYSTEM = (
     "For each threat give asset_id, stride (spoofing, tampering, repudiation, information_disclosure, "
     "denial_of_service, elevation_of_privilege), a one-sentence scenario, the evidence attribute names from "
     "that asset's record that support it, and a defensive recommendation. Never propose attack steps. "
-    'Reply as JSON: {"threats": [{"asset_id", "stride", "scenario", "evidence", "recommendation"}]}'
+    "Also explain each listed single point of failure: why its loss matters, in one or two sentences, using only "
+    "the figures given, and one mitigation. "
+    'Reply as JSON: {"threats": [{"asset_id", "stride", "scenario", "evidence", "recommendation"}], '
+    '"spof_explanations": [{"asset_id", "explanation", "mitigation"}]}'
 )
 
 
 def ai_threats(services, dependents, spofs):
-    """Optional LLM STRIDE suggestions, validated against the graph. Returns (accepted, rejected, status)."""
+    """Optional LLM STRIDE suggestions and SPOF explanations, validated against the graph.
+
+    Accepted explanations are attached to ``spofs``. Returns (accepted threats, rejected output, status).
+    """
     import llm
     if not llm.configured():
         return [], [], "not_configured"
     graph = {asset: {**{k: v for k, v in service.items() if k != "asset_id"},
                      "dependents": sorted(dependents[asset])} for asset, service in services.items()}
     try:
-        reply = llm.complete_json(THREAT_SYSTEM, json.dumps({"assets": graph,
-                                                            "single_points_of_failure": [s["asset_id"] for s in spofs]}),
-                                  operation="threat_modeling")
+        facts = json.dumps({"assets": graph, "single_points_of_failure": [
+            {"asset_id": s["asset_id"], "business_impact": s["business_impact"]} for s in spofs]})
+        reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling")
     except llm.LLMError as exc:
         return [], [], f"unavailable: {exc}"
     accepted, rejected = [], []
@@ -67,6 +74,25 @@ def ai_threats(services, dependents, spofs):
                          "recommendation": (item.get("recommendation") or RECOMMEND[category])[:500],
                          "provenance": "ai_inferred", "model": llm.settings()[1],
                          "review_status": "pending_human_review"})
+    by_asset = {s["asset_id"]: s for s in spofs}
+    for item in reply.get("spof_explanations", []) if isinstance(reply.get("spof_explanations"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("explanation")
+        if item.get("asset_id") not in by_asset:
+            reason = "asset is not a computed single point of failure"
+        elif not isinstance(text, str) or len(text.strip()) < 10:
+            reason = "explanation missing"
+        elif set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", facts)):
+            reason = "explanation contains a figure that is not in the data"
+        else:
+            mitigation = item.get("mitigation")
+            by_asset[item["asset_id"]]["ai_explanation"] = {
+                "text": text.strip()[:600],
+                "mitigation": mitigation.strip()[:400] if isinstance(mitigation, str) else None,
+                "provenance": "ai_inferred", "model": llm.settings()[1], "review_status": "pending_human_review"}
+            continue
+        rejected.append({"output": item, "reason": reason})
     return accepted, rejected, "ok"
 
 
@@ -198,11 +224,6 @@ def utc_timestamp(value, field):
     return timestamp.astimezone(timezone.utc)
 
 
-VAGUE_TERMS = (
-    "best effort", "best endeavours", "reasonable effort", "commercially reasonable", "as soon as possible",
-    "as soon as practicable", "promptly", "timely", "where possible", "where feasible", "typically", "usually",
-    "aims to", "target", "endeavour", "may ", "at its discretion", "industry standard", "appropriate",
-)
 # Regulatory notification presets. Verify windows against the current official text.
 NOTIFICATION_PRESETS = {
     "GDPR": {"authority": "Lead supervisory authority", "rule_ref": "GDPR Art. 33(1)", "window_hours": 72,
@@ -238,34 +259,6 @@ def add_working_days(start, days, weekend=EGYPT_WEEKEND):
         if current.weekday() not in weekend:
             days -= 1
     return current
-
-
-def audit_sla_text(text):
-    lowered = " " + text.casefold() + " "
-    vague = sorted({term.strip() for term in VAGUE_TERMS if term in lowered})
-    issues = [f"Vague or unenforceable wording: '{term}'." for term in vague]
-    if not re.search(r"\d+(\.\d+)?\s*(%|percent|minutes?|hours?|days?)", lowered):
-        issues.append("No measurable figure (time or percentage).")
-    if not re.search(r"credit|penalt|refund|liquidated|terminat", lowered):
-        issues.append("No remedy (service credit, penalty or termination right) if the term is missed.")
-    if not re.search(r"measured|per (calendar )?month|monthly|quarter|reporting period", lowered):
-        issues.append("No measurement period or reporting method.")
-    return vague, issues
-
-
-AMBIGUOUS_PARTIES = ("as agreed", "the parties", "jointly", "mutually agreed", "tbd", "to be determined",
-                     "either party", "relevant team", "appropriate personnel")
-
-
-def audit_sla_responsibilities(text):
-    """Who must act, and how problems escalate (SRS M12-02)."""
-    lowered = " " + text.casefold() + " "
-    gaps = [f"Ambiguous responsibility: '{term}'." for term in AMBIGUOUS_PARTIES if term in lowered]
-    if not re.search(r"\b(provider|vendor|supplier|contractor|customer|client)\s+(shall|must|will)\b", lowered):
-        gaps.append("No party is named as responsible (for example 'the provider shall').")
-    if not re.search(r"escalat|point of contact|contact .{0,30}within|notify .{0,40}within|service desk|on-call", lowered):
-        gaps.append("No escalation procedure or contact with a response time.")
-    return gaps
 
 
 def continuity_review(profile, record):

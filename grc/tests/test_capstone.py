@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,9 +14,14 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import common  # noqa: E402
+import llm  # noqa: E402
+import resilience  # noqa: E402
 import server  # noqa: E402
 import standards_engine  # noqa: E402
 from test_server import GrcFixture, example  # noqa: E402
+
+GRC = Path(__file__).resolve().parent.parent
 
 
 class CapstoneTest(GrcFixture):
@@ -267,6 +273,36 @@ class LlmMappingTest(unittest.TestCase):
         self.assertEqual(requirement["mappings"][0]["method"], "llm_rag")
         reasons = {r["reason"] for r in requirement["rejected_model_output"]}
         self.assertEqual(reasons, {"control not among retrieved candidates", "evidence quote is not in the clause"})
+
+    def test_spof_explanations_are_checked_against_the_graph(self):
+        FakeLLM.reply = {"threats": [], "spof_explanations": [
+            {"asset_id": "DB-01", "explanation": "Both dependent services stop when the database is lost.",
+             "mitigation": "Add a tested replica."},
+            {"asset_id": "APP-01", "explanation": "An outage would cost 987654 dollars per hour."},
+            {"asset_id": "WEB-01", "explanation": "The web server is also a single point of failure."}]}
+        model = json.loads((GRC / "examples/threat_model.json").read_text())
+        result = resilience.dependency_review({**model, "ai_assist": True})
+        spofs = {s["asset_id"]: s for s in result["single_points_of_failure"]}
+        self.assertEqual(spofs["DB-01"]["provenance"], "deterministic_graph_analysis")
+        self.assertEqual((spofs["DB-01"]["ai_explanation"]["provenance"], spofs["DB-01"]["ai_explanation"]["review_status"]),
+                         ("ai_inferred", "pending_human_review"))
+        self.assertNotIn("ai_explanation", spofs["APP-01"])
+        self.assertEqual({r["reason"] for r in result["ai_rejected_output"]},
+                         {"explanation contains a figure that is not in the data",
+                          "asset is not a computed single point of failure"})
+
+    def test_provider_setting_selects_the_local_endpoint_or_turns_ai_off(self):
+        with mock.patch.dict(os.environ, {"GRC_LLM_PROVIDER": "ollama", "GRC_LLM_BASE_URL": ""}):
+            self.assertEqual(llm.settings(), ("http://127.0.0.1:11434/v1", "fake"))
+        with mock.patch.dict(os.environ, {"GRC_LLM_PROVIDER": "none"}):
+            self.assertFalse(llm.configured())
+
+    def test_env_file_fills_only_what_the_shell_did_not_set(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GRC_LLM_MODEL": "shell"}):
+            path = Path(tmp) / ".env"
+            path.write_text("# comment\nGRC_LLM_MODEL=file\nGRC_TEST_ONLY='from file'\n", encoding="utf-8-sig")
+            common.load_env(path)
+            self.assertEqual((os.environ["GRC_LLM_MODEL"], os.environ["GRC_TEST_ONLY"]), ("shell", "from file"))
 
     def test_remote_endpoint_is_refused_without_opt_in(self):
         with mock.patch.dict(os.environ, {"GRC_LLM_BASE_URL": "https://llm.example.test/v1"}):

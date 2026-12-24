@@ -11,18 +11,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import openapi  # noqa: E402
+import server  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
 
 GRC = Path(__file__).resolve().parent.parent
 
 
 def routes():
-    source = (GRC / "server.py").read_text()
-    get_part = source[source.index("def handle_get"):source.index("def handle_post")]
-    post_part = source[source.index("def handle_post"):]
-    post_part = post_part[:post_part.index("except ValidationError")]
-    found = re.compile(r'"(/api/v1/[a-z0-9/_.-]+)"')
-    return set(found.findall(get_part)), set(found.findall(post_part))
+    handler = server.Handler
+    return set(handler.GET_ROUTES), handler.CALCULATIONS.keys() | handler.WRITES.keys()
 
 
 class OpenApiTest(unittest.TestCase):

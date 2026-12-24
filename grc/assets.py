@@ -86,6 +86,14 @@ def valid_address(value):
         valid_ip(parts.hostname) or valid_hostname(parts.hostname))
 
 
+class QuarantinedAsset(Exception):
+    """A stored profile that is incomplete is reported, never published."""
+
+    def __init__(self, asset_id, found):
+        self.violations = found
+        super().__init__(f"Asset {asset_id} is quarantined: its stored profile is incomplete")
+
+
 def violations(profile):
     """Every problem with one profile (an empty list means it is valid)."""
     if not isinstance(profile, dict):

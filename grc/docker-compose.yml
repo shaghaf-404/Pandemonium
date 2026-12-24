@@ -14,9 +14,9 @@ services:
       # - ./var/users.json:/config/users.json:ro
     # command: ["--users", "/config/users.json"]
     environment:
-      # Optional LLM for mapping, AAR summaries and procedure drafts (OpenAI-compatible API).
-      # Example with Ollama on the host: GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1
-      GRC_LLM_BASE_URL: ${GRC_LLM_BASE_URL:-}
+      # Values come from grc/.env when that file exists (copy .env.example). AI stays off until a model is named.
+      GRC_LLM_PROVIDER: ${GRC_LLM_PROVIDER:-ollama}
+      GRC_LLM_BASE_URL: ${GRC_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       GRC_LLM_MODEL: ${GRC_LLM_MODEL:-}
       GRC_LLM_API_KEY: ${GRC_LLM_API_KEY:-}
       GRC_LLM_ALLOW_REMOTE: ${GRC_LLM_ALLOW_REMOTE:-0}

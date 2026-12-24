@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r grc/requirements.txt
 COPY contracts contracts
 COPY red/schemas red/schemas
 COPY grc grc
-RUN rm -rf grc/.venv grc/var && mkdir -p /data && chown grc /data
+RUN mkdir -p /data && chown grc /data
 # Fail the build if PDF extraction or English OCR is not really available.
 RUN python grc/diagnostics.py
 
