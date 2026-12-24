@@ -175,14 +175,14 @@ class UsageMeter:
         self.database = database
 
     def record(self, operation, model, refs, input_tokens, output_tokens, token_source, latency_ms, status, cost,
-               cost_kind):
+               cost_kind, local=False):
         refs = refs or {}
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(
                 "INSERT INTO ai_usage (at, month, operation, model, document, incident, input_tokens, output_tokens, "
-                "token_source, latency_ms, status, cost, cost_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "token_source, latency_ms, status, cost, cost_kind, local) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (now(), now()[:7], operation, model, refs.get("document"), refs.get("incident"), input_tokens,
-                 output_tokens, token_source, latency_ms, status, cost, cost_kind))
+                 output_tokens, token_source, latency_ms, status, cost, cost_kind, int(local)))
 
     def month_tokens(self, month=None):
         with closing(sqlite3.connect(self.database)) as db:
@@ -198,8 +198,8 @@ class UsageMeter:
     def spending(self, calls):
         """Where money could go, keeping estimates, local use and unknowns apart."""
         answered = [c for c in calls if c["status"].startswith("ok")]
-        local = [c for c in answered if c["cost_kind"] == llm.LOCAL_COST]
-        external = [c for c in answered if c["cost_kind"] != llm.LOCAL_COST]
+        local = [c for c in answered if c["local"]]
+        external = [c for c in answered if not c["local"]]
         hours = sum(c["latency_ms"] for c in local) / 3_600_000
         try:
             rate = float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR") or "")
@@ -222,9 +222,9 @@ class UsageMeter:
     def report(self):
         with closing(sqlite3.connect(self.database)) as db:
             rows = db.execute("SELECT at, month, operation, model, document, incident, input_tokens, output_tokens, "
-                              "token_source, latency_ms, status, cost, cost_kind FROM ai_usage ORDER BY seq").fetchall()
+                              "token_source, latency_ms, status, cost, cost_kind, local FROM ai_usage ORDER BY seq").fetchall()
         keys = ("at", "month", "operation", "model", "document", "incident", "input_tokens", "output_tokens",
-                "token_source", "latency_ms", "status", "cost", "cost_kind")
+                "token_source", "latency_ms", "status", "cost", "cost_kind", "local")
         calls = [dict(zip(keys, row)) for row in rows]
 
         def group(field):
@@ -1775,7 +1775,9 @@ def init_db(path):
                    "PRIMARY KEY (policy_id, version))")
         db.execute("CREATE TABLE IF NOT EXISTS ai_usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, month TEXT, "
                    "operation TEXT, model TEXT, document TEXT, incident TEXT, input_tokens INTEGER, output_tokens INTEGER, "
-                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT)")
+                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT, local INTEGER DEFAULT 0)")
+        if "local" not in [row[1] for row in db.execute("PRAGMA table_info(ai_usage)")]:
+            db.execute("ALTER TABLE ai_usage ADD COLUMN local INTEGER DEFAULT 0")     # databases created earlier
         db.execute("CREATE TABLE IF NOT EXISTS documents (sha256 TEXT PRIMARY KEY, source TEXT, version INTEGER, "
                    "report_id TEXT, status TEXT, pages INTEGER, languages TEXT, created_at TEXT, superseded_by TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS recovery_plans (plan_id TEXT, version INTEGER, asset_id TEXT, payload TEXT, "

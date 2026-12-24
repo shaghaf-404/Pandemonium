@@ -48,7 +48,7 @@ class OperationsTest(GrcFixture):
         threading.Thread(target=self.fake.serve_forever, daemon=True).start()
         self.addCleanup(self.fake.server_close)
         self.addCleanup(self.fake.shutdown)
-        self.base = f"http://127.0.0.1:{self.fake.server_port}/v1"
+        self.model_url = f"http://127.0.0.1:{self.fake.server_port}/v1"
 
     def env(self, **values):
         return mock.patch.dict(os.environ, values)
@@ -61,7 +61,7 @@ class OperationsTest(GrcFixture):
 
     def test_probe_distinguishes_installed_and_missing_models(self):
         for model, state in (("synthetic-model", "online"), ("missing-model", "offline")):
-            with self.env(GRC_LLM_BASE_URL=self.base, GRC_LLM_MODEL=model):
+            with self.env(GRC_LLM_BASE_URL=self.model_url, GRC_LLM_MODEL=model):
                 status = self.get("/api/v1/ai/status?probe=1")[1]
             self.assertEqual((status["state"], status["deployment"]), (state, "local"))
 
@@ -73,7 +73,8 @@ class OperationsTest(GrcFixture):
                 llm.complete_json("s", "u")
 
     def test_redirects_are_not_followed(self):
-        with self.env(GRC_LLM_BASE_URL=self.base, GRC_LLM_MODEL="synthetic-model", GRC_LLM_FALLBACK_MODEL=""):
+        self.get("/api/v1/health")      # the server's meter now records into this test's database
+        with self.env(GRC_LLM_BASE_URL=self.model_url, GRC_LLM_MODEL="synthetic-model", GRC_LLM_FALLBACK_MODEL=""):
             with self.assertRaisesRegex(llm.LLMError, "302"):
                 llm.complete_json("s", "u")
         usage = self.get("/api/v1/finops")[1]

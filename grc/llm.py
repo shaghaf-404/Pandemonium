@@ -36,7 +36,6 @@ from urllib.parse import urlsplit
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 # Names that stay on this machine: loopback, and the Docker alias for the host running the container.
 LOCAL_HOSTS = LOOPBACK | {"host.docker.internal"}
-LOCAL_COST = "local inference: no per-token charge; infrastructure cost not included"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -223,12 +222,11 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
         else:
             input_tokens, output_tokens, source = (len(system) + len(user)) // 4, len(content) // 4, "estimated"
         cost, cost_kind = estimate_cost(current, input_tokens, output_tokens)
-        if is_local(base) and not cost:      # an operator-configured price still wins
-            cost, cost_kind = 0, LOCAL_COST
         HEALTH.update(last_ok_at=now(), consecutive_failures=0, last_latency_ms=latency, last_model=current)
         safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=input_tokens,
                     output_tokens=output_tokens, token_source=source, latency_ms=latency,
-                    status="ok" if current == model else "ok_fallback_model", cost=cost, cost_kind=cost_kind)
+                    status="ok" if current == model else "ok_fallback_model", cost=cost, cost_kind=cost_kind,
+                    local=is_local(base))
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
         try:
             value = json.loads(content)
