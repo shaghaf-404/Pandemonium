@@ -1,0 +1,16 @@
+# Secret scanning (.github/workflows/secrets.yml). Default rules, plus the made-up
+# values that tests and the honeytoken rules need. Add a value here only if it was
+# never a working credential.
+title = "Pandemonium"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up credentials used by tests and honeytokens"
+regexTarget = "match"
+regexes = [
+  '''pdm_live_3f9a1c77b2e04d1a''',      # honey API key (blue/pandemonium_blue/detect/deception)
+  '''wrong-guess-123''',                 # lockout test (blue/pandemonium_blue/soar/abuse.py)
+  '''tok-9f8e7d6c5b4a-SECRET''',        # Red's leak test (red/tests/test_backend_services.py)
+]
