@@ -1,14 +1,8 @@
 # GRC user guide
 
-Open <http://127.0.0.1:8765/>. The left menu lists the 21 functions in six groups. The *Workspace* buttons above the
-page narrow the menu to one role's work; they do not change permissions, which the server enforces from your token.
-
-| Workspace | Sections shown |
-|---|---|
-| CISO | Executive overview, Risk register, CISO approvals, Treatment optimizer, Breach notification, After-action reviews, AI FinOps, Audit logs |
-| Compliance officer | Compliance frameworks, Regulatory document upload, Cross-framework mapping, Gap analysis, Conflict review, Breach notification, AI governance, Audit logs |
-| Risk analyst | Asset inventory, Risk register, Risk assessment, Threat modeling, BIA, Recovery planning, SLA auditing, Incident timeline, After-action reviews |
-| Administrator / auditor | Executive overview, Asset inventory, AI governance, AI FinOps, Audit logs |
+Open <http://127.0.0.1:8765/>. The left menu has eight sections; tabs at the top of a section open its
+pages (22 in all). *Workspace* in the header narrows the menu to one role's work. It does not change permissions, which the
+server enforces from your token.
 
 The header shows live service health (storage, LLM, authorization mode) and who you are signed in as.
 In *open lab mode* (no users file) you can read everything and make ordinary changes without a token, but nobody can
@@ -16,16 +10,16 @@ approve risk acceptance, transfer, avoidance or policy exceptions. In *enforced 
 
 Every page shows *Loading…* while it fetches, a grey message when there is nothing yet, a green message after a
 successful action and a red message with the server's reason when something fails. All numbers and charts come from
-the API; nothing is pre-filled.
+the API. Only the threat-model and optimizer inputs start with an example, labelled synthetic.
 
-## Overview
+## 1. Executive Overview
 
 **Executive overview.** Tiles: risks in the register, risks still open or only contained, highest residual score,
 treatments waiting for CISO approval, running breach clocks, framework conflicts and tensions, budget used by the last
 optimization, and whether all recovery objectives and plans are valid. Charts: residual risk heatmap (impact by residual
 likelihood; hover a cell for the risk IDs), inherent vs residual score per risk, service health, budget utilization.
 
-## Assets and risk
+## 2. Assets and Risk Management
 
 **Asset inventory.** The synthetic asset register with tier, level (1 = most critical), RTO + WRT against MTD, RPO,
 owner and profile version. *Export CSV / JSON*.
@@ -41,13 +35,14 @@ method's weights. Adapted methods are labelled as adaptations.
 **Threat modeling.** Paste a services graph (an example is pre-filled) and press *Analyze*. You get single points of
 failure with business impact, critical dependencies and STRIDE suggestions. Each suggestion shows its provenance
 (`rule based`, `deterministic graph analysis`, or `ai inferred` when an LLM is configured and *AI assistance* is on) and
-stays *pending human review* until someone presses *Confirm*.
+stays *pending human review* until someone presses *Confirm*. With AI on, each single point of failure also gets an explanation
+to review.
 
 **Adding or updating an asset.** On *Asset inventory*, fill every field of *Add or update an asset* and press *Save
 asset*. Problems are listed per field and nothing is saved until all are fixed. Saving needs the `manage_assets`
 permission when roles are enforced.
 
-## Compliance
+## 3. Compliance and Regulatory Intelligence
 
 **Compliance frameworks.** The seven pre-loaded frameworks with version, coverage and review status. *Controls* lists each
 record's objective, required evidence and source reference. These are team-written summaries, not official texts.
@@ -58,8 +53,7 @@ and every clause with its citation and mappings. Uploading the same file again r
 file with the same title creates a new version and retires the old one from search. *Grounded question answering*
 answers only from cited evidence; if the evidence is weak it says `insufficient_evidence`.
 
-A scanned page that cannot be read with the configured OCR language is reported as unsupported. For a source document in
-another supported language, each clause shows an unofficial English interpretation beside the original evidence.
+A scanned page that English OCR cannot read is reported as unsupported. Documents in other languages are refused.
 
 **Cross-framework mapping.** Pick a mapping report, open a clause, and read each link: target control, classification
 (equivalent, overlapping, partial, framework-specific), confidence, common and missing obligations, scope differences
@@ -72,17 +66,20 @@ satisfied for one framework but not another.
 partial overlap, different applicability, missing evidence), the explanation and both references. GRC never resolves a
 conflict: choose a decision, write a rationale and press *Record decision*. Synthetic cases are labelled hypothetical.
 
-## Treatment
+**Policy drafts.** Pick a topic and press *Generate draft*: policy, standard and procedures, each statement with the controls it
+implements. A CISO who did not create the draft approves it.
+
+## 4. Risk Treatment and Approvals
 
 **Treatment optimizer.** Edit the budget and options and press *Optimize*. You see spent, remaining, utilization,
 total risk reduction, the selected options with ROI, and each rejected option with its reason. Every run is stored and
 appears in the utilization history.
 
-**CISO approvals.** Treatments waiting for a decision. Open one, write a rationale and press *Approve* or *Reject*
+**CISO approvals.** *Request a risk decision* asks to accept, transfer or avoid a risk from the register. Treatments waiting for a decision. Open one, write a rationale and press *Approve* or *Reject*
 (signed in as a CISO or the asset's risk owner, and not as the requester). The history table shows who decided,
 when, and whether the stored signature still verifies.
 
-## Resilience
+## 5. Business Impact and Resilience
 
 **Business impact analysis.** RTO, WRT, MTD, headroom and RPO for every asset. The form checks a proposed
 configuration; RTO 90 + WRT 30 against MTD 60 is rejected with the exact excess.
@@ -91,22 +88,26 @@ configuration; RTO 90 + WRT 30 against MTD 60 is rejected with the exact excess.
 shared site). Plans that break the asset's MTD or RPO are refused. When an asset's objectives change, its plans are
 re-checked and marked *invalid after asset change* if they no longer fit.
 
-**SLA auditing.** Paste vendor SLA clauses, one per line. Each clause is marked enforceable or not, with the problems
-found (vague wording, no figure, no penalty, unclear responsibility, no escalation).
+**SLA auditing.** Choose the asset that depends on the supplier, then upload the SLA as a PDF or paste its text and press
+*Analyse SLA*. Try `grc/examples/vendor_sla.pdf`. Each issue opens to show the original clause with section and page, why it is
+a problem, its severity and a suggested improvement. Below, the supplier's commitments are compared with the asset's RTO and
+RPO. Record *confirmed*, *raised with supplier* or *dismissed* with a reason. The rules only point at wording; a person decides.
+
+## 6. Incidents and After-Action Reviews
 
 **Incident timeline.** For the chosen asset and run: every event from finding to after-action review, the requirement →
 control → policy → evidence chain, and the treatment decisions with signature status.
 
 **Breach notification.** Live countdowns to the statutory deadline (GDPR Art. 33(1) 72 hours; Egypt PDPL 72 hours to
 the PDPC). A clock starts only for a verified finding on a personal-data asset with a Blue detection. Nothing is sent
-by GRC: *Approve notice* records the DPO's approval, *Record sent* records the time the notice went out, and
-*Not reportable* closes the clock with a rationale.
+by GRC. Each clock has a draft notice; facts GRC does not know stay marked UNKNOWN. *Approve notice*, *Record as sent* and
+*Not reportable* each need a rationale.
 
 **After-action reviews.** Summary, MTTD/MTTC/MTTR against targets, containment outcome, residual risk, lessons,
 corrective actions with owners, proposed policy updates and root cause (or "unknown" when the evidence does not show it).
 The review is a draft for human sign-off.
 
-## AI
+## 7. AI Governance and FinOps
 
 *AI governance* also shows whether a model is online and whether PDF extraction and OCR are available. *AI FinOps* shows
 failed calls, tokens, cost kinds and limits.
@@ -118,7 +119,7 @@ may be deployed, prompt-injection controls and the main issue found.
 history. Token counts are labelled *measured* (reported by the provider) or *estimated*. Costs come only from
 `grc/config/llm_pricing.json`; without a price a call is shown as *unpriced*. With no LLM configured, everything is zero.
 
-## Audit
+## 8. Administration and Audit Logs
 
 **Audit logs.** Every write with time, actor, whether the actor was authenticated, action, target and status. The header
 says whether the hash chain is intact. Exportable as CSV or JSON.

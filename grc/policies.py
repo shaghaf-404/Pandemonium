@@ -182,9 +182,12 @@ def generate_policy(corpus, record):
                 isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10
                 and all(isinstance(step, str) and 0 < len(step) <= 300 for step in p["steps"]) for p in expanded
             ):
+                # Steps the model returned unchanged are still template text.
                 procedures = [{**original, "steps": new["steps"], "provenance": "ai_inferred"}
+                              if new["steps"] != original["steps"] else original
                               for original, new in zip(procedures, expanded)]
-                method = "template_with_llm_procedures"
+                if any(p["provenance"] == "ai_inferred" for p in procedures):
+                    method = "template_with_llm_procedures"
         except llm.LLMError:
             pass
     conflicts = [

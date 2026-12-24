@@ -1,64 +1,43 @@
 # GRC gap analysis
 
-Audit of the GRC subsystem on `main` at `8d6abeb` against SRS v2.0 and the capstone handout, done before any change,
-followed by what this branch closed and what remains. Per-requirement detail is in `GRC_SRS_Traceability.md`.
+What was missing when the GRC work started on `main` (`8d6abeb`, 53 tests), how each gap was closed, and what is open.
+Status per requirement is in `GRC_SRS_Traceability.md`.
 
-## Method
+## Closed
 
-1. Read `grc/` on `main` and ran its tests: **53 passed**.
-2. Walked each SRS requirement (M01, M08–M12, E03–E08) and the brief's checklist, and tried each one against a running
-   server with synthetic data.
-3. Classified each gap as P0 (correctness or safety), P1 (mandatory feature missing) or P2 (enterprise or bonus).
-
-## Gaps found on `main`
-
-| Priority | Area | Gap found | Evidence |
+| Priority | Feature | Gap | Fix |
 |---|---|---|---|
-| P0 | M12-01 | RTO 90 + WRT 30 against MTD 60 accepted with HTTP 200; the violation only appeared later as `downtime_within_mtd: false`. No validation on import, start-up or plans | Reproduced with `POST /api/v1/assets/profile` |
-| P0 | M11-03 | Any configured reviewer could approve; no roles, no separation between requester and approver, rationale optional, no rejection path, signature not re-checked on read | Code review of `server.py` |
-| P0 | M10-02 | Rule-based STRIDE suggestions were labelled `ai_inferred` | `resilience.py` |
-| P0 | M01 | Unexpected exceptions could drop the connection; audit entry written after the response (race) | Code review; intermittent `disk I/O error` in tests |
-| P0 | M10-03 | `confirmation` and `verification_state` were dropped from findings, so weak evidence scored like a full exploit | `server.py` allowlist |
-| P1 | M08-02 | PDF ingestion capped at 50 pages and 200 paragraphs; English-only headings; no OCR, duplicates, versions or page citations | `standards_engine.py` |
-| P1 | M08-02 | No question answering, no grounding check, no insufficient-evidence result | – |
-| P1 | M08-01 | NIST SP 800-30 only as a scoring method, not a structured source; records lacked version, objective, scope, evidence, source and review status | `standards/*.json` |
-| P1 | M08-03 | Policies generated but not stored, versioned or approved | `policies.py` |
-| P1 | M08-04 | AI register lacked version, provider, deployment, purpose, data classification, privacy notes and review history | `examples/ai_systems.json` |
-| P1 | M09-02 | Mappings had rationale and confidence only: no obligation comparison, scope differences, parties, exceptions or review status | `standards_engine.py` |
-| P1 | E03 | Three conflict kinds instead of six categories; no review workflow | `standards_engine.py` |
-| P1 | M11-02 | Optimizer gave no ROI, no rejection reasons, no residual risk, no explanation | `optimizer.py` |
-| P1 | M12-02 | Recovery plans were not stored; site ranking ignored criticality; SLA audit missed responsibilities and escalation | `governance.py`, `resilience.py` |
-| P1 | M12-03 | A breach clock could be marked notified with no approval step; PDPL basis unverified | `resilience.py` |
-| P1 | M12-04 | AAR lacked summary, evidence, root cause, residual risk, owners and follow-up | `governance.py` |
-| P1 | M01 | No OpenAPI document; asset API never benchmarked | – |
-| P2 | E04 | No roles beyond "reviewer"; no workspaces | – |
-| P2 | E05 / E06 | No token metering, budgets, fallback model or AI health | – |
-| P2 | E07 | Traceability stopped at the risk entry | – |
-| P2 | UI | Dashboard had four role tabs; most of the 21 functions had no page | `dashboard.html` |
-| P2 | Install | Docker files never built; (found later) fresh start crashed without `grc/var/` | – |
+| P0 | M12-01 | RTO 90 + WRT 30 was accepted against MTD 60 | One validator for every entry point, HTTP 422 (ADR-002) |
+| P0 | M01-01 | Assets without owner, host name or address were accepted | Strict validation and quarantine of old records (ADR-005) |
+| P0 | M11-03 | Any reviewer could approve, with no separation of duties or rejection | Six roles, mandatory rationale, signed decisions (ADR-004) |
+| P0 | M10-02 | Rule output was labelled as AI | Separate provenance labels (ADR-003) |
+| P0 | M10-03 | Weak evidence scored like a proven exploit | Confirmation strength kept and weighted |
+| P1 | M08-02 | 50-page limit, no OCR, versions, page citations or question answering | `ingest.py`, `rag.py` |
+| P1 | M08-01/03/04 | Thin records; policies and AI systems not versioned or reviewed | Metadata, versions, approvals, review history |
+| P1 | M09, E03 | No comparison of obligations; no conflict review | Structured mapping, six conflict categories, decisions |
+| P1 | M10-02 | No AI explanation of single points of failure | Model text checked against the graph, pending review |
+| P1 | M11-02 | No ROI, reasons or residual risk | Explained exact knapsack |
+| P1 | M12-02 | Supplier SLAs could only be typed line by line | PDF or text upload with clause findings, `sla.py` |
+| P1 | M12-03/04 | Notice could be marked sent without approval; thin reviews | Approval step, draft notice, complete review |
+| P1 | M01 | No OpenAPI file or benchmark | Generated specification, benchmark tool |
+| P2 | E04 to E08 | Roles, token metering, fallback, timeline, safe failures | Implemented |
 
-## Closed on this branch
+## Simplified in the final cleanup
 
-All P0 and P1 gaps above, the P2 items E04–E07, the dashboard and the fresh-install crash. A second review then found
-two more gaps, also closed:
+| Removed or changed | Why it was safe |
+|---|---|
+| `compliance.py`, `/compliance/extract`, `/compliance/assess` and their example | An older second path for PDF extraction and mapping. `/compliance/map` and `/compliance/gaps` do the same with citations; the test was moved to them |
+| `/engine` | Repeated `/health`, `/frameworks` and `/risk-methods`, and listed only four of the seven methods |
+| Two long `if` chains in `server.py` | Replaced by route tables. Storage and FinOps moved to their own files |
+| 21 menu entries | Eight sections with tabs; every page is still there |
 
-| Gap | Fix | Test |
+## Open
+
+| Item | Status | Note |
 |---|---|---|
-| Platform mixed two languages | English-only interface, input and output; other languages are refused with 422 | `test_english_regulation.py` |
-| Incomplete asset profiles accepted | Central strict validation, quarantine, migration tool (ADR-005) | `test_assets.py` |
-
-Also added: OCR diagnostics, AI status, clearer FinOps cost kinds, Blue integration lifecycle and failure tests, role
-checks for upload and policy drafting, token expiry. The suite is now 157 tests.
-
-## Still open
-
-| Item | Status | Reason |
-|---|---|---|
-| Docker image build and compose start-up | BLOCKED BY EXTERNAL DEPENDENCY | Docker Hub refused by the build environment's network policy |
-| Behaviour with a real LLM | BLOCKED BY EXTERNAL DEPENDENCY | No model could be installed; tested with a fake model |
-| Non-English documents and questions | OUT OF SCOPE | Refused with 422; upload an English version |
-| LLM-written SPOF explanations | NOT IMPLEMENTED | Graph and rule explanations only |
-| Background ingestion queue | NOT IMPLEMENTED | Synchronous within limits (ADR-001) |
-| Blue's running service posting incidents | Outside GRC | GRC side tested with Blue's incident builder |
-| SSO / identity provider, multi-tenancy | NOT IMPLEMENTED | Optional stretch items |
-| Legal confirmation of PDPL timing; re-check of ISO, PCI DSS and NIST references | Needs human review | Records are flagged; summaries are team-written |
+| Complete framework texts (M08-01) | PARTIALLY IMPLEMENTED | Copyright and time; selected controls as summaries |
+| Build of the shipped Docker image | IMPLEMENTED BUT NOT VERIFIED | Debian package server not reachable from the build workspace |
+| Blue's live service sending incidents | Outside GRC | Contract tested with Blue's builder |
+| AI answer quality on a larger question set | NOT IMPLEMENTED | Seven real calls were recorded, not a quality benchmark |
+| Background ingestion, SSO, multi-tenancy | NOT IMPLEMENTED | Optional; left out on purpose |
+| Legal confirmation of PDPL timing | Needs a lawyer | Records are flagged |

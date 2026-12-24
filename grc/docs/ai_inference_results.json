@@ -1,0 +1,129 @@
+{
+  "purpose": "Real inference with a local model; not a quality benchmark",
+  "measured_at": "2026-12-24T07:52:23.830680Z",
+  "environment": {
+    "model": "qwen2.5:3b (GGUF Q4_K_M)",
+    "runtime": "Ollama container, CPU only, 4 virtual cores (Intel Xeon 2.1 GHz)",
+    "input": "synthetic example files in grc/examples"
+  },
+  "calls": [
+    {
+      "operation": "compliance_ask",
+      "input_tokens": 430,
+      "output_tokens": 72,
+      "token_source": "measured",
+      "latency_ms": 16901,
+      "status": "ok"
+    },
+    {
+      "operation": "threat_modeling",
+      "input_tokens": 445,
+      "output_tokens": 687,
+      "token_source": "measured",
+      "latency_ms": 79649,
+      "status": "ok"
+    },
+    {
+      "operation": "after_action_summary",
+      "input_tokens": 1914,
+      "output_tokens": 133,
+      "token_source": "measured",
+      "latency_ms": 43700,
+      "status": "ok"
+    },
+    {
+      "operation": "policy_procedures",
+      "input_tokens": 314,
+      "output_tokens": 78,
+      "token_source": "measured",
+      "latency_ms": 11041,
+      "status": "ok"
+    },
+    {
+      "operation": "compliance_mapping",
+      "input_tokens": 217,
+      "output_tokens": 171,
+      "token_source": "measured",
+      "latency_ms": 23541,
+      "status": "ok"
+    },
+    {
+      "operation": "compliance_mapping",
+      "input_tokens": 427,
+      "output_tokens": 141,
+      "token_source": "measured",
+      "latency_ms": 22440,
+      "status": "ok"
+    },
+    {
+      "operation": "compliance_mapping",
+      "input_tokens": 423,
+      "output_tokens": 163,
+      "token_source": "measured",
+      "latency_ms": 22466,
+      "status": "ok"
+    }
+  ],
+  "totals": {
+    "calls": 7,
+    "input_tokens": 4170,
+    "output_tokens": 1445,
+    "failed": 0
+  },
+  "results": {
+    "grounded_question": {
+      "question": "Within how many hours must a personal data breach be notified to the supervisory authority?",
+      "claims": [
+        {
+          "text": "A personal data breach must be notified to the supervisory authority within 72 hours of becoming aware of it, where feasible.",
+          "citations": [
+            "control:GDPR:Art.33"
+          ],
+          "supported": true
+        }
+      ],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 1
+      }
+    },
+    "stride": {
+      "accepted": 3,
+      "rejected": [
+        "evidence must name attributes of the asset record",
+        "evidence must name attributes of the asset record",
+        "evidence must name attributes of the asset record"
+      ]
+    },
+    "spof_explanations": {
+      "APP-01": "Loss of APP-01 would result in the loss of 1 critical service (WEB-01), indicating a single point of failure in the system.",
+      "DB-01": "Loss of DB-01 would result in the loss of 2 critical services (WEB-01), indicating a single point of failure in the system."
+    },
+    "clause_mapping": [
+      {
+        "accepted": [],
+        "rejected_outputs": 1
+      },
+      {
+        "accepted": [
+          "ISO27001:A.5.9"
+        ],
+        "rejected_outputs": 0
+      },
+      {
+        "accepted": [
+          "ISO27001:A.8.15"
+        ],
+        "rejected_outputs": 0
+      }
+    ],
+    "after_action_summary": "In run-0042 of asset WEB-01, 1 incident was contained with an MTTR of 240 seconds, within target. The root cause was a finding (find-0042) that involved multiple steps and was linked to ISO27001 and PCIDSS controls. Residual risk is at 8, with a 60% reduction from the initial 20. The root cause was not a fix, and corrective actions include reviewing access control and vulnerability management policies. Notifications for personal data breaches are pending due to the finding's potential impact on data security.",
+    "policy_procedures": "the model returned the template steps unchanged"
+  },
+  "observations": [
+    "One clause mapping was rejected by the output checks.",
+    "Three STRIDE proposals were rejected because their evidence did not name an attribute of the asset.",
+    "The SPOF text for DB-01 says two critical services are lost, but only one of the two dependent services is critical, so human review stays necessary."
+  ]
+}

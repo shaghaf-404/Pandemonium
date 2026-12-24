@@ -1,54 +1,41 @@
 # GRC limitations
 
-Known limits of the GRC subsystem on `feature/grc-srs-completion`, stated plainly so nobody over-claims in the report
-or the defense.
+## Not verified here
 
-## Not verified in the build environment
-
-| Item | Why | What to do |
+| Item | What was done instead | What to do |
 |---|---|---|
-| Docker image build and `docker compose up` | The Docker daemon started, but pulling `python:3.12-slim` from Docker Hub was refused by the network policy. `docker compose config` passes. | Run `docker compose -f grc/docker-compose.yml up --build` on a normal machine; open `/api/v1/health` and `/api/v1/diagnostics` |
-| A real LLM | Ollama's model registry was blocked and no model was installed. AI paths were tested with a local fake model | Install Ollama, pull a model, check `/api/v1/ai/status?probe=1`, run the demo's AI steps, record latency and FinOps figures |
-| OpenAPI validation with an external validator | None was run | Run any OpenAPI 3.0 validator on `grc/docs/openapi.yaml` |
-| Blue's live pipeline posting to GRC | Tested with Blue's incident builder and synthetic data, not with a running Blue service | Blue posts to `/api/v1/incidents` using the shared schema |
-| Windows run | All runs were on Linux | Run the test suite on the team laptops |
+| Building the shipped Docker image | The same steps were built on Ubuntu 24.04 and run through the shipped Compose file: healthy, data kept after restart, model reachable. The shipped `python:3.12-slim` base was pulled, but its Debian package server was not reachable | Run `docker compose -f grc/docker-compose.yml up --build` once on a team laptop |
+| Windows | All runs were on Linux | Run the test suite on Windows |
+| Blue's live service posting to GRC | Tested with Blue's own incident builder | Run both services together |
+| External OpenAPI validator | Structural tests only | Open `docs/openapi.yaml` in any OpenAPI 3.0 validator |
+| Browsers | Chromium only | Check the browser used for the demo |
 
 ## Content
 
-- **Framework records are educational summaries**, written by the team in their own words, for selected controls only.
-  They are not the official texts of ISO/IEC 27001, ISO/IEC 42001, PCI DSS, NIST SP 800-53, NIST SP 800-30 or GDPR,
-  which are copyrighted (ISO, PCI SSC) or long. Each record has a `source_reference` and `review_status`.
-- **Egypt PDPL records are marked `needs_legal_verification`.** The notification rule implemented is: notify the
-  PDPC within 72 hours of becoming aware of a breach (Law 151/2020 Art. 7; Executive Regulations Art. 5, Ministerial
-  Decision No. 816 of 2025). Data subjects are to be notified within 3 working days; sources differ on whether that
-  period runs from the notification to the PDPC or from the breach. GRC counts it from the PDPC notification and shows
-  this note. A lawyer must confirm before real use.
-- **GDPR**: Art. 33(1) 72 hours to the supervisory authority, from EUR-Lex. Art. 34 (data subjects, "without undue
-  delay") has no fixed hour count and GRC does not invent one.
-- **Conflict examples are synthetic.** Where no verified legal conflict exists, the case is labelled hypothetical
-  and `verified_legal_conflict` is `false`. GRC never resolves a conflict on its own.
-- **Risk methods are simplified educational adaptations** of ISO 27005, NIST SP 800-30, OCTAVE Allegro, CRAMM, MEHARI
-  and EBIOS RM, with documented scales. They are not certified implementations.
+- **Framework records are team-written summaries of selected controls** (111 records), not the official texts of ISO/IEC
+  27001, ISO/IEC 42001, PCI DSS, GDPR or NIST. Each has a source reference and review status.
+- **Egypt PDPL records need legal verification.** GRC counts 72 hours to the PDPC from awareness (Law 151/2020 Art. 7;
+  Executive Regulations Art. 5, Ministerial Decision 816/2025). Sources differ on when the three working days for data
+  subjects start; GRC counts them from the PDPC notification and says so.
+- **GDPR Art. 34** has no fixed hour count and GRC does not invent one.
+- **Risk methods are simplified educational adaptations**, not certified implementations.
+- **Conflicts are potential issues** for a reviewer. Synthetic cases are labelled hypothetical.
+- **The SLA audit reads wording with fixed rules.** It can miss unusual phrasing or flag a clause that is explained
+  elsewhere, does not calculate business hours, and is not legal advice.
+
+## AI
+
+- One small local model (qwen2.5:3b) was run on CPU: 7 calls, 11 to 80 seconds each. This shows the paths work; it is not
+  a measure of quality. Threat modelling took 80 seconds, so set `GRC_LLM_TIMEOUT_SEC` to 180 on a machine without a GPU.
+- The model makes mistakes that pass automatic checks: it once called two services critical when one was. Every AI result
+  therefore stays pending human review and never changes risk, budget or approvals.
+- Retrieval uses TF-IDF and a concept vocabulary, not embeddings. Prompt-injection detection is pattern-based; the real
+  protection is that model output cannot trigger an action.
 
 ## Engineering
 
-- **Document ingestion is synchronous.** A large PDF is processed inside the request (page by page, within the
-  configured limits). There is no background queue or progress polling; the response reports the stages afterwards.
-- **Retrieval is lexical** (TF-IDF plus a concept vocabulary), not embedding-based.
-- **English only.** Documents and questions in another script are refused. Egypt's PDPL is officially published in
-  Arabic, so it must be uploaded as an English translation; the built-in PDPL records are unofficial English summaries.
-- **Complex PDF layouts** (tables, two columns, footnotes) have not been tested.
-- **The English check** rejects non-Latin scripts; it cannot detect another Latin-script language.
-- **Obligation extraction is rule-based** and covers retention, notification, deletion and access-request periods;
-  other wordings can be missed, so mappings stay pending human review.
-- **Single points of failure** are explained by graph analysis and rules, not written by an LLM.
-- **Asset records** that predate the strict schema are quarantined until an operator completes them (ADR-005).
-- **Prompt-injection detection is pattern-based** (English). The real protection is that model output
-  cannot trigger actions and is validated against evidence.
-- **Signatures are HMAC-SHA256 keyed by the approver's token digest.** They prove which configured user approved and
-  detect tampering, but they are not PKI signatures and there is no identity provider, SSO or multi-tenancy.
-- **Token rotation** requires regenerating the users file and restarting the server.
-- **SQLite** serialises writes; fine for one exercise at a time, not for many concurrent users.
-- **Cost figures are estimates** from configured prices. Local models are priced at 0 (hardware and power not modelled).
-- **The dashboard** is a single HTML file without a build step; it was tested in Chromium only.
-- **Benchmark** numbers come from a cloud workspace on loopback; a student laptop will differ.
+- Documents are processed inside the request; there is no queue. Tables and two-column pages are untested.
+- Only English documents are accepted. The check recognises other scripts, not other Latin-script languages.
+- Approval signatures are HMAC-based, not PKI. There is no SSO. New tokens need a restart.
+- SQLite suits one exercise at a time, not many simultaneous users.
+- Costs are estimates from configured prices. Local inference cost is unknown until a rate is configured.

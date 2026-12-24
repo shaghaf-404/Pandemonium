@@ -39,5 +39,8 @@ deterministic path. Tested by `test_token_budget_blocks_and_falls_back`.
 
 ## Evidence in this build
 
-All FinOps tests run against a local fake model that returns a known `usage` block (measured case) or none
-(estimated case). No real provider was called, so there is no real usage to report.
+The automated tests use a fake model that returns a known `usage` block (measured) or none (estimated).
+
+A separate run with a real local model (qwen2.5:3b, CPU) recorded 7 successful calls: 4,170 input and 1,445 output tokens, all
+measured by the provider, and 3.7 minutes of inference. External cost was 0; infrastructure cost is shown as unknown because no
+hourly rate was set. Details: `ai_inference_results.json`.

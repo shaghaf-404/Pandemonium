@@ -12,13 +12,13 @@ The diagram shows where each GRC module sits. Arrows are calls or data flow.
 ```mermaid
 flowchart TB
   subgraph L1["1. User Experience Layer"]
-    DASH["dashboard.html<br/>21 sections, role workspaces<br/>(executive, CISO, compliance, analyst, admin)"]
+    DASH["dashboard.html<br/>8 sections, 22 pages,<br/>role workspaces"]
   end
   subgraph L2["2. Business Services Layer"]
-    COMP["Cross-framework compliance engine<br/>standards_engine.py, compliance.py (M09, E03)"]
+    COMP["Cross-framework compliance engine<br/>standards_engine.py (M09, E03)"]
     RISK["Pluggable ISRM: 7 methods<br/>governance.py (M10-01, M10-03/04)"]
     OPT["Budget optimizer, 0/1 knapsack<br/>optimizer.py (M11-02)"]
-    BIA["BIA, recovery sites, SLA audit,<br/>breach clocks, AAR<br/>recovery.py, resilience.py (M12)"]
+    BIA["BIA, recovery sites, SLA audit,<br/>breach clocks, AAR<br/>recovery.py, sla.py, resilience.py (M12)"]
     POL["Policy hierarchy<br/>policies.py (M08-03)"]
   end
   subgraph L3["3. Identity, Safety & Governance Layer"]
@@ -29,7 +29,7 @@ flowchart TB
   subgraph L4["4. Intelligence & Assets Layer"]
     RAG["Clause-level RAG with grounding<br/>rag.py (M08-02, E06)"]
     ING["PDF ingestion, English OCR<br/>ingest.py (M08-02)"]
-    LLM["Optional local LLM, fallback model,<br/>FinOps meter — llm.py (E05, E06)"]
+    LLM["Optional local LLM, fallback model,<br/>FinOps meter: llm.py, finops.py (E05, E06)"]
     CORPUS["Knowledge base: 7 frameworks,<br/>111 records — standards/*.json"]
     MATH["Deterministic calculators:<br/>risk scores, RTO+WRT≤MTD, knapsack"]
   end
@@ -54,11 +54,11 @@ flowchart TB
 
 | SRS layer | GRC components | Modules |
 |---|---|---|
-| 1. User Experience | `dashboard.html` (21 sections, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
-| 2. Business Services | `standards_engine.py`, `compliance.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `policies.py` | M09, M10, M11, M12, E03 |
+| 1. User Experience | `dashboard.html` (8 sections, 22 pages, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
+| 2. Business Services | `standards_engine.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `sla.py`, `policies.py` | M09, M10, M11, M12, E03 |
 | 3. Identity, Safety & Governance | `auth.py`, CISO sign-off in `server.py`, AI register checks in `policies.py`, audit chain | M08, M11-03, M12, E04 |
-| 4. Intelligence & Assets | `assets.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
-| 5. Integration & Persistence | `server.py` HTTP layer, `openapi.py`, `contracts/schemas`, SQLite | M01, E08 |
+| 4. Intelligence & Assets | `assets.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `finops.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
+| 5. Integration & Persistence | `server.py` (route tables), `openapi.py`, `storage.py`, `contracts/schemas`, SQLite | M01, E08 |
 
 ## Request path
 
@@ -81,6 +81,7 @@ flowchart TB
 | `recovery_plans` | Versioned plans with validation status |
 | `documents`, `compliance_reports` | Ingested regulatory documents, versions and mapping reports |
 | `mapping_reviews`, `crosswalk_reviews`, `conflict_reviews`, `threat_reviews` | Human decisions on mappings, crosswalk links, conflicts and threats |
+| `sla_audits`, `sla_reviews` | Supplier SLA audits and the human decision on each finding |
 | `policies` | Generated policy, standard and SOP versions and approvals |
 | `breach_clocks` | Statutory clocks and their history |
 | `ai_usage` | One row per LLM call (tokens, latency, model, cost or "unpriced") |

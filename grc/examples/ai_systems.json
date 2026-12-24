@@ -96,10 +96,10 @@
       "owner": "Kareem",
       "team": "blue",
       "model": {
-        "name": "hosted LLM",
-        "hosting": "remote",
-        "version": "unspecified",
-        "provider": "unspecified external provider"
+        "name": "local LLM",
+        "hosting": "local",
+        "version": "qwen2.5:3b (Ollama), default in blue/pandemonium_blue/triage/ollama.py",
+        "provider": "Alibaba (open weights), run locally"
       },
       "autonomy": "advisory",
       "actions": [

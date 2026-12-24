@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import common  # noqa: E402
 import llm  # noqa: E402
+import policies  # noqa: E402
 import resilience  # noqa: E402
 import server  # noqa: E402
 import standards_engine  # noqa: E402
@@ -290,6 +291,18 @@ class LlmMappingTest(unittest.TestCase):
         self.assertEqual({r["reason"] for r in result["ai_rejected_output"]},
                          {"explanation contains a figure that is not in the data",
                           "asset is not a computed single point of failure"})
+
+    def test_unchanged_procedure_steps_stay_template(self):
+        request = {"topic": "logging", "expand_with_llm": True}
+        template = policies.generate_policy(self.corpus, {"topic": "logging"})["hierarchy"][2]["procedures"]
+        FakeLLM.reply = {"procedures": [{"title": p["title"], "steps": p["steps"]} for p in template]}
+        draft = policies.generate_policy(self.corpus, request)
+        self.assertEqual(draft["method"], "deterministic_template")
+        self.assertEqual({p["provenance"] for p in draft["hierarchy"][2]["procedures"]}, {"template"})
+        FakeLLM.reply["procedures"][0]["steps"] = ["Open the dashboard and check yesterday's alerts."]
+        draft = policies.generate_policy(self.corpus, request)
+        self.assertEqual((draft["method"], draft["hierarchy"][2]["procedures"][0]["provenance"]),
+                         ("template_with_llm_procedures", "ai_inferred"))
 
     def test_provider_setting_selects_the_local_endpoint_or_turns_ai_off(self):
         with mock.patch.dict(os.environ, {"GRC_LLM_PROVIDER": "ollama", "GRC_LLM_BASE_URL": ""}):

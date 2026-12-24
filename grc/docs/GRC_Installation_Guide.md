@@ -9,7 +9,7 @@ GRC needs Python 3.10 or newer. Everything else is optional.
 | `pyyaml`, `reportlab` | Running the tests | `pip install -r grc/requirements-dev.txt` |
 | poppler (`pdftotext`, `pdfinfo`, `pdftoppm`) | PDF upload | Linux: `apt install poppler-utils`; Windows: poppler release zip, add `bin` to PATH |
 | Tesseract with `eng` | Scanned PDFs (OCR) | Linux: `apt install tesseract-ocr tesseract-ocr-eng`; Windows: UB Mannheim installer |
-| Ollama (or any OpenAI-compatible local server) | Optional AI assistance | ollama.com, then `ollama pull llama3.1:8b` |
+| Ollama (or any OpenAI-compatible local server) | Optional AI assistance | ollama.com, then `ollama pull qwen2.5:3b` |
 
 Without poppler, text uploads still work and PDF uploads return a clear error. Without Tesseract, scanned pages are
 reported as having no text. Without an LLM, every feature runs in deterministic mode.
@@ -28,7 +28,7 @@ git checkout feature/grc-srs-completion   # until it is merged
 py -3 -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
 pip install -r grc\requirements-dev.txt
-python -m unittest discover -s grc\tests       # expect: Ran 157 tests ... OK (OCR tests skip without Tesseract)
+python -m unittest discover -s grc\tests       # expect: Ran 174 tests ... OK (OCR tests skip without Tesseract)
 python grc\server.py --db grc\var\grc.sqlite3
 ```
 
@@ -59,18 +59,20 @@ python grc\server.py --db grc\var\grc.sqlite3 --users grc\var\users.json
 The tool prints each token once and stores only SHA-256 digests. `grc/var/` is git-ignored; never commit tokens.
 Paste a token into the dashboard's "Bearer token" box and press *Sign in*.
 
-## 4. Optional local LLM
+## 4. Optional local AI model
+
+Install Ollama, then:
 
 ```powershell
-$env:GRC_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
-$env:GRC_LLM_MODEL = "qwen2.5:3b"        # after: ollama pull qwen2.5:3b
-$env:GRC_LLM_FALLBACK_MODEL = ""               # optional second model
-$env:GRC_LLM_MONTHLY_TOKEN_BUDGET = "2000000"  # optional cap
-python grc\server.py --db grc\var\grc.sqlite3
+ollama pull qwen2.5:3b
+Copy-Item grc\.env.example grc\.env
+notepad grc\.env          # set GRC_LLM_MODEL=qwen2.5:3b
 ```
 
-Check the connection at <http://127.0.0.1:8765/api/v1/ai/status?probe=1>. With Docker, copy `grc/.env.example` to
-`grc/.env` and add `--env-file grc/.env` to the compose command.
+Restart GRC. Docker Compose and `python grc/server.py` both read `grc/.env`, and `GRC_LLM_PROVIDER=ollama` finds Ollama on this
+computer in both cases. Check it at <http://127.0.0.1:8765/api/v1/ai/status?probe=1> or on the *AI governance* page. If a
+container cannot reach Ollama on Linux, start Ollama with `OLLAMA_HOST=0.0.0.0`. On a computer without a GPU an answer takes
+10 to 80 seconds.
 
 Remote endpoints are refused unless `GRC_LLM_ALLOW_REMOTE=1`; use that only with synthetic data, and add the
 provider's published prices to `grc/config/llm_pricing.json` first so cost estimates are not "unpriced".
@@ -83,11 +85,15 @@ docker compose -f grc/docker-compose.yml up --build      # run from the reposito
 
 The image installs poppler and Tesseract (English), runs as a non-root user, keeps the database in the
 `grc-data` volume and publishes the port on `127.0.0.1` only. To use roles, uncomment the `users.json` mount and
-`command` lines in `grc/docker-compose.yml`. With Ollama on the host, set
-`GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1`.
+`command` lines in `grc/docker-compose.yml`.
 
-> Verification status: `docker compose config` passes. The image build could not be completed in the build environment
-> because Docker Hub was blocked by its network policy. Run the command above on a normal machine and record the result.
+```powershell
+docker compose -f grc/docker-compose.yml ps        # STATUS must show (healthy)
+docker compose -f grc/docker-compose.yml restart   # data is kept
+docker compose -f grc/docker-compose.yml down      # add -v to delete the data too
+```
+
+What was verified and what was not is in `GRC_Test_Report.md`, section Docker.
 
 ## Check PDF and OCR support
 

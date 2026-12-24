@@ -17,7 +17,7 @@ is added to the server without being documented, or if the YAML file is out of d
 | Conflicts | `409` when a resubmission changes an immutable record or a decided policy is decided again. |
 | Idempotency | Re-sending an identical finding, incident or treatment returns the stored record (200) and changes nothing. |
 | Server errors | `503 {"error": "Storage temporarily unavailable; retry later", "reference": "…"}` or `500 {"error": "Internal error", "reference": "…"}`. No stack traces. |
-| Limits | Body ≤ `GRC_MAX_BODY_MB` (1 MB); `/compliance/map` ≤ `GRC_MAX_UPLOAD_MB` (40 MB). Larger or empty bodies get 422. |
+| Limits | Body ≤ `GRC_MAX_BODY_MB` (1 MB); `/compliance/map` and `/sla/audit` ≤ `GRC_MAX_UPLOAD_MB` (40 MB). Larger or empty bodies get 422. |
 | Audit | Every write is appended to a hash-chained audit log (`GET /audit-log`) before the response is sent. |
 
 ## Shared contract endpoints (Red and Blue)
@@ -27,7 +27,7 @@ Returns every asset profile, or one with `?asset_id=WEB-01`. Fields include `ass
 `criticality_tier` (`critical|high|medium|low`), `criticality_level` (1 = most critical), `rto_minutes`,
 `wrt_minutes`, `mtd_minutes`, `rpo_minutes`, `applicable_standards`, `owner`, `profile_version`.
 Every profile satisfies RTO + WRT ≤ MTD. Measured response time: see `benchmark_results.json`
-(n = 1000, average 0.908 ms, p95 1.221 ms, max 3.493 ms, loopback).
+(n = 1000, average 2.5 ms, p95 3.2 ms, loopback).
 
 ### API-03 `POST /findings`
 A verified Red finding (`red/schemas/finding.schema.json`) or a SARIF 2.1.0 log. Rules:
@@ -48,6 +48,14 @@ arrive before its finding; it is linked when the finding arrives. Timestamps out
 `criticality_tier`, `rto_minutes`, `wrt_minutes`, `mtd_minutes`, `rpo_minutes` and `applicable_standards`
 (`schemas/asset_profile.strict.schema.json`). A failure is HTTP 422 with a `violations` list, one entry per field, and
 nothing is stored. A quarantined legacy asset answers 409 on `GET /assets/profile?asset_id=…`.
+
+## Supplier SLA audit
+
+`POST /sla/audit` takes `asset_id`, `source` and either `pdf_base64` or `text`. The answer lists `findings` (each with
+`original_clause`, `citation`, `page`, `issue`, `explanation`, `severity`, `recommendation` and `review_status`), the measurable
+`commitments`, and the asset's targets. Sending the same document again returns the stored audit (200). Errors are 422 with a
+`code`: `unsupported_file`, `encrypted_pdf`, `corrupted_pdf`, `no_text`, `unsupported_language`, `invalid_base64`, `invalid_request`
+or `not_an_sla`. `POST /sla/review` records `confirmed`, `dismissed` or `raised_with_supplier` with a rationale.
 
 ## Operations
 
@@ -88,7 +96,8 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/whoami` | Current user, roles and permissions |
 | GET | `/api/v1/audit-log` | Hash-chained audit log with integrity check |
 | GET | `/api/v1/health` | Storage, LLM, corpus and auth health |
-| GET | `/api/v1/engine` | Mapping engine, frameworks and risk methods |
+| GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens (probe=1 checks the endpoint) |
+| GET | `/api/v1/diagnostics` | PDF and OCR availability, installed languages, dependency versions |
 | GET | `/api/v1/finops` | LLM usage, estimated costs, latency and budget |
 | GET | `/api/v1/frameworks` | Pre-loaded frameworks with version, coverage and source |
 | GET | `/api/v1/frameworks/controls` | Controls of one framework |
@@ -100,8 +109,6 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | POST | `/api/v1/compliance/reviews` | Human decision on a proposed mapping or a crosswalk link |
 | POST | `/api/v1/compliance/conflicts/review` | Human decision on a detected conflict |
 | POST | `/api/v1/compliance/gaps` | Coverage and satisfies-one-not-the-other gaps |
-| POST | `/api/v1/compliance/extract` | Legacy clause extraction with candidate controls |
-| POST | `/api/v1/compliance/assess` | Legacy reviewed coverage and retention conflicts |
 | GET | `/api/v1/org-controls` | Organizational controls |
 | POST | `/api/v1/org-controls` | Store organizational controls |
 | GET | `/api/v1/traceability` | Clause -> control -> policy -> Red/Blue evidence -> risk -> treatment -> AAR |
@@ -126,21 +133,23 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | POST | `/api/v1/recovery` | Compare recovery site options |
 | GET | `/api/v1/recovery-plans` | Stored recovery plans |
 | POST | `/api/v1/recovery-plans` | Create or update a validated recovery plan |
-| POST | `/api/v1/continuity` | SLA audit, notification drafts and escalation |
+| POST | `/api/v1/sla/audit` | Audit a supplier SLA (base64 PDF or text) against the asset's RTO and RPO |
+| GET | `/api/v1/sla/audits` | Stored SLA audits with findings and review status |
+| POST | `/api/v1/sla/review` | Human decision on one SLA finding |
+| POST | `/api/v1/continuity` | Single SLA clause check, notification drafts and escalation |
 | GET | `/api/v1/breach-clocks` | Statutory breach clocks with time left |
 | POST | `/api/v1/breach-clocks` | Create a clock or approve, record or close a notice |
 | GET | `/api/v1/after-action` | Structured after-action review |
 | GET | `/api/v1/openapi.json` | This document |
 
-| GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens |
-| GET | `/api/v1/diagnostics` | PDF, OCR, languages and versions |
-
 ## Configuration (environment variables)
+
+Set them in the shell or in `grc/.env` (copy `.env.example`); the shell wins.
 
 | Variable | Default | Effect |
 |---|---|---|
 | `GRC_MAX_BODY_MB` | 1 | Maximum JSON body |
-| `GRC_MAX_UPLOAD_MB` | 40 | Maximum body for `/compliance/map` (PDF uploads) |
+| `GRC_MAX_UPLOAD_MB` | 40 | Maximum body for PDF uploads |
 | `GRC_MAX_PDF_PAGES` | 1000 | Pages per PDF |
 | `GRC_MAX_CLAUSES` | 20000 | Clauses per document |
 | `GRC_MAX_CHUNK_CHARS` | 1200 | Longest chunk before splitting |
@@ -148,7 +157,9 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | `GRC_OCR` | auto | `auto` (pages without text), `off`, `force` |
 | `GRC_OCR_LANGS` | eng | Tesseract language |
 | `GRC_OCR_MAX_PAGES` / `GRC_OCR_TIMEOUT_SEC` | 50 / 60 | OCR limits |
-| `GRC_LLM_BASE_URL`, `GRC_LLM_MODEL` | unset | OpenAI-compatible endpoint and model; unset = deterministic mode |
+| `GRC_LLM_PROVIDER` | unset | `ollama` fills in the local endpoint; `openai-compatible`; `none` turns AI off |
+| `GRC_LLM_MODEL` | unset | Model name; unset = deterministic mode |
+| `GRC_LLM_BASE_URL` | unset | Endpoint, when it is not the local Ollama |
 | `GRC_LLM_FALLBACK_MODEL` | unset | Second model tried once after an error or timeout |
 | `GRC_LLM_API_KEY` | unset | Only for endpoints that need one; never commit it |
 | `GRC_LLM_ALLOW_REMOTE` | 0 | Non-loopback endpoints are refused unless 1 |
