@@ -48,10 +48,10 @@ quarantined rather than guessed (ADR-005).
 
 # 3. Technologies
 
-GRC uses the Python 3.10+ standard library HTTP server, SQLite, `jsonschema` against the shared contracts, poppler and
-`pypdf` for PDF text, Tesseract 5 with the English model, an optional OpenAI-compatible local model (for example
-Ollama), a single-file dashboard with plain JavaScript and SVG, Docker Compose, `unittest` and Playwright. Two runtime
-Python packages keep installation simple.
+GRC uses the Python 3.10+ standard library HTTP server, SQLite, `jsonschema` against the shared contracts, Poppler for
+PDF text, Tesseract 5 with the English model, an optional OpenAI-compatible local model (for example
+Ollama), a single-file dashboard with plain JavaScript and SVG, Docker Compose, `unittest` and Playwright. One runtime
+Python package keeps installation simple.
 
 # 4. AI and retrieval-augmented generation
 
@@ -64,8 +64,8 @@ human-approved decisions change treatment or policy state.
 **Ingestion.** An uploaded PDF is checked (type, encryption, page limit) and processed page by page; pages without a
 text layer go to English OCR, and a scan that cannot be read is rejected as unsupported rather than guessed. Headings such
 as *Article 2* split clauses, each with an article and page citation, obligations, responsible parties and exceptions.
-Files are de-duplicated by SHA-256 and versioned. Arabic source documents (the original language of Egypt's PDPL) are an
-optional input: GRC keeps the source text as evidence and writes citations and an unofficial interpretation in English.
+Files are de-duplicated by SHA-256 and versioned. Only English documents are accepted; a document in another
+language is refused with HTTP 422 and nothing is stored, so Egypt's PDPL is uploaded as an English translation.
 Table and two-column layouts are untested.
 
 ![Regulation upload with article and page citations](screenshots/upload_english.png){width=48%}
@@ -216,11 +216,13 @@ runs on its synthetic inventory with no other service.
 |---|---|---|---|
 | Before any GRC work (`main`, 8d6abeb) | 6.17.0 | 53 | All passed |
 | Before the second review | 6.17.0 / 6.21.4 | 119 | All passed / 1 error |
-| Final | 6.17.0 and 6.21.4 | 164 | All passed on both |
+| English standardization | 6.17.0 / 6.21.4 | 164 | All passed on both |
+| Final, English only | not used | 157 | All passed |
 
 *Table 2. GRC test runs.*
 
-No existing test was removed, skipped or weakened, and each confirmed bug has a regression test. The asset-profile API was
+The final step removed Arabic document support together with its 15 tests and added eight tests; no other test was
+removed or weakened, and each confirmed bug has a regression test. The asset-profile API was
 measured with 1,000 sequential loopback requests per endpoint, with no errors:
 
 | Endpoint | Average | Median | p95 | p99 | Max |
@@ -243,7 +245,7 @@ implemented and tested; M08 is partial and M10 lacks LLM-written SPOF explanatio
 - The Docker image was not built (base image pull refused by the build network); the Compose file validates.
 - No real LLM was available, so AI quality is unmeasured.
 - Framework records are team-written summaries, not official texts; PDPL timing needs legal review.
-- Questions over non-English sources retrieve weakly, and complex PDF layouts are untested.
+- Documents and questions must be in English, and complex PDF layouts are untested.
 - Ingestion is synchronous; signatures are HMAC-based, with no identity provider or multi-tenancy.
 - Risk methods are simplified adaptations.
 
@@ -265,7 +267,7 @@ allowed. API documentation is in `grc/docs/GRC_API_Documentation.md` and `/api/v
 | Customers | Buyer: CISO or risk committee. Daily users: compliance officer, risk analyst, auditor |
 | Value proposition | Verified exploit and containment evidence updates risk, compliance and budget, with signed human decisions |
 | Solution and advantage | Clause-level mapping with citations, live residual risk, budget optimizer; closed loop with Red and Blue |
-| Key metrics | Measured: API p95 2 ms; 60 % residual reduction in the synthetic exercise; 164 tests. AI quality: not yet measured |
+| Key metrics | Measured: API p95 2 ms; 60 % residual reduction in the synthetic exercise; 157 tests. AI quality: not yet measured |
 | Cost structure | Open-source dependencies; LLM spend so far zero; hosting, hardware and support costs not yet estimated |
 | Revenue (hypothesis) | Annual SaaS subscription by monitored assets, plus support; prices not set and not market-tested |
 | Governance and trust | Synthetic data only, local model by default, human approval, hash-chained audit, no automatic breach submission |

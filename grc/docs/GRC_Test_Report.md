@@ -7,12 +7,12 @@ reported as passing without having been executed.
 
 | Item | Value |
 |---|---|
-| Date | 2026-12-23 |
+| Date | 2026-12-24 (final run) |
 | OS | Linux x86_64 (cloud build workspace, 2 CPU cores) |
 | Python | 3.13.18 |
-| jsonschema / pypdf | 4.26.0 / 6.17.0 |
+| jsonschema | 4.26.0 |
 | poppler (`pdftotext`) | 24.02.0 |
-| Tesseract | 5.3.4 with `eng` (`ara` also installed for the optional multilingual tests) |
+| Tesseract | 5.3.4 with `eng` |
 | Docker | CLI present, **no daemon** |
 | Network / pip | Not available |
 | LLM | None available; AI paths tested against a local fake OpenAI-compatible server started by the tests |
@@ -22,13 +22,14 @@ reported as passing without having been executed.
 | Run | pypdf | Tests | Result |
 |---|---|---|---|
 | Before the second review (`9b5cc90`) | 6.17.0 | 119 | All passed |
-| Same commit | 6.21.4 | 119 | 1 error in the Arabic PDF test, matching the reviewer's report |
+| Same commit | 6.21.4 | 119 | 1 error in a multilingual PDF test, matching the reviewer's report |
 | After the second review | 6.17.0 and 6.21.4 | 154 | All passed |
 | English standardization | 6.17.0 and 6.21.4 | 164 | All passed |
-| English standardization, Arabic OCR pack hidden | 6.17.0 | 164 | 163 passed, 1 skipped (optional scanned Arabic) |
+| **English only (final)** | not used | 157 | All passed |
 
-No test was removed or weakened. The Arabic tests moved to `test_multilingual_arabic.py`; their citation assertions now
-expect English citations. `main` before any GRC work had 53 tests.
+The final step removed support for Arabic documents at the project owner's request, together with its 15 tests and the
+`pypdf` dependency. Eight tests were added for English wording and for refusing other languages. No other test was removed
+or weakened. `main` before any GRC work had 53 tests.
 
 ## Tests by module (final run)
 
@@ -43,12 +44,11 @@ expect English citations. `main` before any GRC work had 53 tests.
 | `test_governance_srs.py` | 15 | Policy versions and approval, AI registry, mapping detail, conflict categories and review, traceability to AAR, threat provenance, risk reduction, unverified AI findings, optimizer, recovery ranking, SLA gaps, AAR sections, duplicate events, safe 503 |
 | `test_openapi.py` | 7 | Every route documented, OpenAPI 3.0 keywords, YAML in sync, served spec, dashboard has 21 sections, calls only documented endpoints, no literal KPI numbers |
 | `test_install.py` | 3 | Fresh install: database directory created, initialization idempotent, server starts from an empty directory and serves health and dashboard |
-| `test_multilingual_arabic.py` | 15 | Optional Arabic sources: extraction variants, English citations and interpretations, scanned documents |
-| `test_english_regulation.py` | 6 | English retention, notification, deletion, access, transfer, mapping, gaps, conflicts, citations, scanned English, English-only model output |
+| `test_english_regulation.py` | 14 | Refusal of other languages, no Arabic script in the source tree, English retention, notification, deletion, access, transfer, mapping, gaps, conflicts, citations, scanned English, English-only model output |
 | `test_assets.py` | 10 | Every mandatory field, invalid values, duplicates, start-up file, legacy `ip`, quarantine, shared contract |
-| `test_operations.py` | 7 | AI status and probe, local-only endpoints, redirects, cost kinds, OCR diagnostics, optional language pack |
+| `test_operations.py` | 7 | AI status and probe, local-only endpoints, redirects, cost kinds, OCR diagnostics |
 | `test_integration_blue.py` | 6 | Full lifecycle with Blue's incident builder, repeats, order, other run, bad input, restart |
-| **Total** | **164** | |
+| **Total** | **157** | |
 
 ## Bugs fixed, each with a regression test
 
@@ -59,10 +59,8 @@ expect English citations. `main` before any GRC work had 53 tests.
 | Finding allowlist dropped `confirmation` and `verification_state`, so weak evidence scored like an exploit | `test_governance_srs.test_risk_reduction_and_confirmation_weighting` | Yes |
 | Audit entry written after the response; intermittent `sqlite3.OperationalError: disk I/O error` | No deterministic test (timing race); after the fix the full suite ran clean on every run; `test_rbac.test_audit_log_records_authenticated_actor` checks the entry | Intermittent |
 | Encrypted PDF reported as corrupted (found during development of the new ingestion) | `test_ingest_rag.test_unsafe_and_broken_uploads_are_rejected` | Yes |
-| Arabic source text extracted with reversed ligatures by `pdftotext` | `test_multilingual_arabic.ArabicSourceApiTest.test_arabic_pdf_text_layer` | Yes |
 | Fresh clone: server crashed with "unable to open database file" when `grc/var/` did not exist | `test_install.test_init_db_creates_missing_parent_directories`, `test_server_starts_from_an_empty_directory` | Yes (both failed with the fix stashed, pass with it) |
 
-| Arabic periods misread with pypdf 6.21.4 | `test_multilingual_arabic` | Yes (reproduced) |
 | Asset without owner, host name or address accepted | `test_assets.test_every_mandatory_field` | Yes |
 
 ## Other verification
@@ -75,8 +73,8 @@ expect English citations. `main` before any GRC work had 53 tests.
 | Fresh install | `git archive HEAD` into an empty directory, start server with a database path whose directory does not exist | Failed before the fix (bug above); passes after |
 | Docker Compose file | `docker compose -f grc/docker-compose.yml config` | Valid |
 | Docker image build | `docker compose -f grc/docker-compose.yml up -d --build` with a running daemon | **Blocked: Docker Hub refused by the network policy** |
-| Clean `pip install` | New virtual environment from a fresh clone (pypdf 6.21.4, jsonschema 4.26.0) | Pass, 164 tests (rerun after the English standardization) |
-| English and optional Arabic documents | `test_english_regulation`, `test_multilingual_arabic` | Pass, citations such as `Article 1 (page 1)` |
+| Clean `pip install` | New virtual environment from a fresh clone (jsonschema 4.26.0, no pypdf) | Pass, 157 tests |
+| English documents | `test_english_regulation` | Pass, citations such as `Article 1 (page 1)` |
 | OpenAPI | `test_openapi` (structural checks) | Pass. No external OpenAPI validator was available offline |
 
 ## How to reproduce
@@ -88,5 +86,4 @@ python grc/tools/benchmark.py --requests 1000
 docker compose -f grc/docker-compose.yml up --build   # on a machine with Docker
 ```
 
-OCR tests are skipped automatically when Tesseract is missing, and the optional scanned-Arabic test when the Arabic pack
-is missing.
+OCR tests are skipped automatically when Tesseract is missing.

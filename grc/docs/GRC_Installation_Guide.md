@@ -5,7 +5,7 @@ GRC needs Python 3.10 or newer. Everything else is optional.
 | Component | Needed for | Install |
 |---|---|---|
 | Python 3.10+ and `pip` | Everything | python.org or your package manager |
-| `jsonschema`, `pypdf` | Runtime | `pip install -r grc/requirements.txt` |
+| `jsonschema` | Runtime | `pip install -r grc/requirements.txt` |
 | `pyyaml`, `reportlab` | Running the tests | `pip install -r grc/requirements-dev.txt` |
 | poppler (`pdftotext`, `pdfinfo`, `pdftoppm`) | PDF upload | Linux: `apt install poppler-utils`; Windows: poppler release zip, add `bin` to PATH |
 | Tesseract with `eng` | Scanned PDFs (OCR) | Linux: `apt install tesseract-ocr tesseract-ocr-eng`; Windows: UB Mannheim installer |
@@ -28,7 +28,7 @@ git checkout feature/grc-srs-completion   # until it is merged
 py -3 -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
 pip install -r grc\requirements-dev.txt
-python -m unittest discover -s grc\tests       # expect: Ran 164 tests ... OK (OCR tests skip without Tesseract)
+python -m unittest discover -s grc\tests       # expect: Ran 157 tests ... OK (OCR tests skip without Tesseract)
 python grc\server.py --db grc\var\grc.sqlite3
 ```
 
@@ -95,8 +95,7 @@ The image installs poppler and Tesseract (English), runs as a non-root user, kee
 and what to install. It exits with code 1 if PDF extraction or English OCR is missing; the Docker build runs it.
 On Windows, install Poppler and Tesseract and add both to `PATH`.
 
-**Optional Arabic source documents.** Text-layer PDFs need only `pypdf`. Scanned ones also need the Arabic pack and
-`GRC_OCR_LANGS=ara+eng`; with Docker set `GRC_OCR_EXTRA_PACKAGES=tesseract-ocr-ara` in `grc/.env` before building.
+Only English documents are accepted, so the English Tesseract model is the only language pack needed.
 
 ## Upgrading an existing database
 

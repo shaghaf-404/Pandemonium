@@ -6,8 +6,6 @@ services:
     build:
       context: ..
       dockerfile: grc/Dockerfile
-      args:
-        OCR_EXTRA_PACKAGES: ${GRC_OCR_EXTRA_PACKAGES:-}
     ports:
       - "127.0.0.1:8765:8765"
     volumes:

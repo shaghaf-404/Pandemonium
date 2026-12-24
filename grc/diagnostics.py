@@ -15,11 +15,9 @@ from importlib import metadata
 import ingest
 
 REQUIRED_LANGS = ("eng",)
-OPTIONAL_LANGS = ("ara",)     # only for scanned Arabic source documents
 INSTALL = {
     "poppler": "Install poppler-utils (Debian/Ubuntu: apt install poppler-utils; Windows: add Poppler's bin folder to PATH)",
     "tesseract": "Install tesseract-ocr with the eng language pack, or run GRC with Docker Compose",
-    "pypdf": "pip install -r grc/requirements.txt (needed only for Arabic source documents)",
 }
 
 
@@ -57,7 +55,7 @@ def report():
     tools["tesseract"] = tool("tesseract", "--version")
     langs = languages()
     missing_langs = [lang for lang in REQUIRED_LANGS if lang not in langs]
-    packages = {name: version(name) for name in ("jsonschema", "referencing", "pypdf", "PyYAML", "reportlab")}
+    packages = {name: version(name) for name in ("jsonschema", "referencing", "PyYAML", "reportlab")}
     pdf_ok = tools["pdftotext"]["available"] and tools["pdfinfo"]["available"]
     ocr_ok = tools["pdftoppm"]["available"] and tools["tesseract"]["available"] and not missing_langs
     actions = []
@@ -65,12 +63,8 @@ def report():
         actions.append(INSTALL["poppler"])
     if not tools["tesseract"]["available"] or missing_langs:
         actions.append(INSTALL["tesseract"] + (f" (missing: {', '.join(missing_langs)})" if missing_langs else ""))
-    if not packages["pypdf"]:
-        actions.append(INSTALL["pypdf"])
     return {
         "pdf_text_extraction": bool(pdf_ok),
-        "optional_arabic_text_extraction": bool(pdf_ok and packages["pypdf"]),
-        "optional_ocr_languages": {lang: lang in langs for lang in OPTIONAL_LANGS},
         "ocr_available": bool(ocr_ok),
         "ocr_mode": ingest.LIMITS["ocr"],
         "ocr_languages_installed": langs,

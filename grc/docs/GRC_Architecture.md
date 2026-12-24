@@ -57,7 +57,7 @@ flowchart TB
 | 1. User Experience | `dashboard.html` (21 sections, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
 | 2. Business Services | `standards_engine.py`, `compliance.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `policies.py` | M09, M10, M11, M12, E03 |
 | 3. Identity, Safety & Governance | `auth.py`, CISO sign-off in `server.py`, AI register checks in `policies.py`, audit chain | M08, M11-03, M12, E04 |
-| 4. Intelligence & Assets | `assets.py`, `arabic.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
+| 4. Intelligence & Assets | `assets.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
 | 5. Integration & Persistence | `server.py` HTTP layer, `openapi.py`, `contracts/schemas`, SQLite | M01, E08 |
 
 ## Request path
@@ -90,9 +90,8 @@ flowchart TB
 ## Asset validation and document language
 
 `assets.py` is the only place an asset profile is judged valid; the API, import, start-up and stored versions call it
-(ADR-005). The platform is English. `arabic.py` is an optional source-language adapter: it reads Arabic evidence
-(reading order from `pdftotext`, spelling from `pypdf`), and everything derived from it is written in English while the
-original text is kept.
+(ADR-005). The platform is English only: `ingest.py` refuses documents that contain another script, so stored evidence, citations
+and answers are always English. The text as extracted is kept next to the repaired text.
 
 ## Provenance
 

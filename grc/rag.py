@@ -52,8 +52,7 @@ def retrieve(corpus, question, frameworks=None, sources=None, top_k=MAX_EVIDENCE
         scored.append((similarity + 0.15 * len(shared), similarity, shared, {
             "evidence_id": f"doc:{doc['report_id']}:{doc['clause_id']}", "kind": "document_clause",
             "reference": doc["clause_id"], "citation": f"{doc['source']}, {doc['citation']}",
-            "text": doc["text"], "untrusted": True, "injection_flags": doc.get("injection_flags", []),
-            "interpretation": doc.get("interpretation")}))
+            "text": doc["text"], "untrusted": True, "injection_flags": doc.get("injection_flags", [])}))
     scored.sort(key=lambda item: -item[0])
     evidence = []
     for score, similarity, shared, item in scored[:top_k]:
@@ -64,17 +63,11 @@ def retrieve(corpus, question, frameworks=None, sources=None, top_k=MAX_EVIDENCE
     return evidence
 
 
-def english_claim(evidence):
-    """English evidence is quoted; other languages are reported through their English interpretation."""
-    if is_english(evidence["text"]):
-        return evidence["text"]
-    reading = evidence.get("interpretation") or "Relevant passage in another language; review the cited source."
-    return f"Unofficial interpretation of a non-English source: {reading}"
-
-
 def answer(corpus, question, frameworks=None, sources=None, meter=None):
     if not isinstance(question, str) or not 3 <= len(question.strip()) <= 2000:
         raise ValueError("question must be a string of 3 to 2000 characters")
+    if not is_english(question):
+        raise ValueError("question must be in English")
     evidence = retrieve(corpus, question, frameworks, sources)
     strong = [e for e in evidence if e["score"] >= MIN_SCORE and e["shared_concepts"]]
     base = {"question": question, "evidence": evidence, "status_note": None}
@@ -92,7 +85,7 @@ def answer(corpus, question, frameworks=None, sources=None, meter=None):
             return grounded(base, reply, strong)
         except llm.LLMError as exc:
             base["status_note"] = f"LLM unavailable ({exc}); deterministic extractive answer"
-    claims = [{"text": english_claim(e), "citations": [e["evidence_id"]], "supported": True} for e in strong[:4]]
+    claims = [{"text": e["text"], "citations": [e["evidence_id"]], "supported": True} for e in strong[:4]]
     return {**base, "status": "answered", "method": "extractive_retrieval", "claims": claims,
             "provenance": "deterministic", "quality": {"citation_validity": 1.0, "unsupported_claims": 0}}
 

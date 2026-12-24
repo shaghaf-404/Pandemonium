@@ -15,7 +15,7 @@ The lab runs on student laptops (often Windows, often offline) and in a small co
 
 ## Decision
 
-Keep the standard-library server and SQLite. Add only `pypdf` at runtime (text extraction for optional Arabic source documents).
+Keep the standard-library server and SQLite. The only runtime Python dependency is `jsonschema`; PDF text comes from Poppler.
 Generate the OpenAPI document from one operations table in `openapi.py` and test that every route the server
 handles appears in it, instead of relying on a framework to infer it.
 

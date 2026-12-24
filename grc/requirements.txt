@@ -1,2 +1,1 @@
 jsonschema>=4.18,<5
-pypdf>=4,<7

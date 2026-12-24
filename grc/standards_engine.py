@@ -7,17 +7,15 @@ retrieved context; its output is validated against that context before use.
 Every result is a proposal that a human reviewer confirms.
 """
 
-import arabic
 import hashlib
 import json
 import math
 import re
-import unicodedata
 from collections import Counter
 from pathlib import Path
 
 import llm
-from ingest import is_normative
+from ingest import is_english, is_normative, normalize
 
 STANDARDS = Path(__file__).resolve().parent / "standards"
 RELATIONSHIPS = ("equivalent", "overlapping", "partial", "framework_specific")
@@ -80,9 +78,6 @@ def citation(clause):
     match = CITATION.match(clause.get("text", ""))
     page = clause.get("page")
     where = f"page {page}" if page else None
-    foreign = arabic.heading(clause.get("text", ""))
-    if foreign:
-        return f"{foreign[0]} ({where})" if where else foreign[0]
     if match:
         word = match[1].rstrip(".")
         word = {"art": "Article", "sec": "Section", "§": "Section"}.get(word.casefold(), word.title())
@@ -103,15 +98,15 @@ def tokens(text):
 
 
 def concepts_in(text):
-    lowered = " " + arabic.clean(text).casefold() + " "
+    lowered = " " + normalize(text).casefold() + " "
     return sorted(name for name, phrases in CONCEPTS.items()
-                  if any(phrase in lowered for phrase in phrases + arabic.CONCEPT_TERMS.get(name, [])))
+                  if any(phrase in lowered for phrase in phrases))
 
 
 def scopes_in(text):
-    lowered = arabic.clean(text).casefold()
+    lowered = normalize(text).casefold()
     found = [scope for scope, words in SCOPE_WORDS.items()
-             if any(word in lowered for word in words + arabic.SCOPE_TERMS.get(scope, []))]
+             if any(word in lowered for word in words)]
     return found or ["records"]
 
 
@@ -176,7 +171,6 @@ def extract_obligations(text):
         found.append({"type": "transfer_restricted", "scope": scope})
     if re.search(r"portab|machine-readable format", lowered):
         found.append({"type": "portability_right", "scope": scope})
-    found += arabic.obligations(text, scope)
     unique = []
     for item in found:
         if item not in unique:
@@ -226,13 +220,13 @@ class Corpus:
         self.documents = [d for d in getattr(self, "documents", []) if d["report_id"] != report["report_id"]]
         for item in report["requirements"]:
             clause = item["clause"]
-            if item["status"] == "not_a_requirement":
+            # Reports stored by older versions may hold text in other languages.
+            if item["status"] == "not_a_requirement" or not is_english(clause["text"]):
                 continue
             self.documents.append({
                 "report_id": report["report_id"], "source": report["source"], "clause_id": clause["clause_id"],
                 "citation": clause.get("citation"), "text": clause["text"], "concepts": item["concepts"],
                 "obligations": item["obligations"], "vector": self.weigh(Counter(tokens(clause["text"]))),
-                "interpretation": clause.get("interpretation"),
                 "injection_flags": clause.get("injection_flags", []),
             })
 
@@ -372,50 +366,11 @@ ACTORS = re.compile(r"\b(data controllers?|controllers?|processors?|regulated en
 EXCEPTIONS = re.compile(r"\b(unless|except|excluding|other than|provided that|where feasible)\b[^.;]*", re.IGNORECASE)
 
 
-UNOFFICIAL = "Unofficial machine-derived English interpretation; the source text is authoritative"
-PHRASES = {
-    "retention_min_days": "retain {scope} for at least {days} days",
-    "retention_max_days": "keep {scope} no longer than {days} days",
-    "notify_within_hours": "notify {audience} within {hours} hours",
-    "access_request_within_days": "answer access requests within {days} days",
-    "patch_within_days": "apply patches within {days} days",
-    "erase_on_request": "erase {scope} on request",
-    "transfer_restricted": "cross-border transfer of {scope} is restricted",
-    "portability_right": "provide {scope} in a portable format",
-}
-
-
-def is_english(text):
-    """False when the text contains letters outside the Latin and Greek scripts."""
-    return all(unicodedata.name(c, "LATIN").startswith(("LATIN", "GREEK", "MICRO", "FEMININE", "MASCULINE"))
-               for c in str(text) if c.isalpha())
-
-
-def interpret(obligations):
-    """A short English reading of extracted obligations, for non-English source clauses."""
-    parts = []
-    for item in obligations:
-        phrase = PHRASES.get(item["type"])
-        if not phrase:
-            continue
-        values = {**item, "audience": item.get("audience", "the required party"),
-                  "scope": ", ".join(s.replace("_", " ") for s in item.get("scope", [])) or "records"}
-        text = phrase.format(**values)
-        if item.get("responsible_party"):
-            text = f"{item['responsible_party']} must {text}"
-        notes = [k for k in ("condition", "exception") if item.get(k)]
-        parts.append(text + (f" (the source adds a {' and an '.join(notes)})" if notes else ""))
-    if not parts:
-        return "No measurable obligation was recognised; review the source text."
-    return "; ".join(dict.fromkeys(parts)) + "."
-
-
 def clause_structure(text):
     """Responsibilities, exceptions and deadlines stated in a clause."""
     return {
-        "responsible_parties": sorted({m[1].casefold() for m in ACTORS.finditer(text)} | set(arabic.parties(text))),
-        "exceptions": ([m[0].strip() for m in EXCEPTIONS.finditer(text)]
-                       + ["An exception is stated in the source text" for _ in arabic.exceptions(text)])[:5],
+        "responsible_parties": sorted({m[1].casefold() for m in ACTORS.finditer(text)}),
+        "exceptions": [m[0].strip() for m in EXCEPTIONS.finditer(text)][:5],
         "obligations": extract_obligations(text),
     }
 
@@ -618,9 +573,6 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
                       "citation": citation(clause)}
         extra = {key: clause[key] for key in ("article", "language", "injection_flags", "untrusted", "extraction")
                  if key in clause}
-        if not is_english(clause["text"]):
-            extra.update(interpretation=interpret(obligations), translation_status=UNOFFICIAL)
-            extra.update({k: clause[k] for k in ("original_heading",) if k in clause})
         if obligations:
             sources.append((clause_ref, obligations))
         candidates = corpus.retrieve(clause["text"], frameworks, top_k)

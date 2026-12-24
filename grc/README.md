@@ -1,6 +1,6 @@
 # Pandemonium GRC
 
-GRC is an English-language platform: interface, documentation, generated output and OCR default to English. Arabic source documents remain an optional input (see `arabic.py`); everything GRC derives from them is in English and the source text is kept as evidence.
+GRC is an English-language platform: interface, documentation, generated output and OCR default to English. Documents, document names and compliance questions must be in English; anything else is refused with HTTP 422 and nothing is stored.
 
 This local service implements CNC 419: the Red–Blue–GRC data exchange, a standard-neutral compliance engine, pluggable risk scoring, treatment governance, BIA and resilience checks, and a live dashboard. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates the risk register. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
 
@@ -26,7 +26,7 @@ All paths start with `/api/v1` except the dashboard.
 | [`docs/GRC_API_Documentation.md`](docs/GRC_API_Documentation.md), [`docs/openapi.yaml`](docs/openapi.yaml) | API conventions, all 53 operations, configuration |
 | [`docs/GRC_Installation_Guide.md`](docs/GRC_Installation_Guide.md) | Windows and Linux install, roles, LLM, Docker |
 | [`docs/GRC_User_Guide.md`](docs/GRC_User_Guide.md) | The 21 dashboard sections |
-| [`docs/GRC_Test_Report.md`](docs/GRC_Test_Report.md) | Baseline 53 → 164 tests, benchmark, what could not be verified |
+| [`docs/GRC_Test_Report.md`](docs/GRC_Test_Report.md) | Baseline 53 → 157 tests, benchmark, what could not be verified |
 | [`docs/GRC_AI_Governance.md`](docs/GRC_AI_Governance.md), [`docs/GRC_FinOps.md`](docs/GRC_FinOps.md) | AI controls, provenance, metering and budgets |
 | [`docs/GRC_Demo_Script.md`](docs/GRC_Demo_Script.md), [`docs/GRC_Limitations.md`](docs/GRC_Limitations.md) | Four-minute demo; known limits |
 | [`docs/deliverables/`](docs/deliverables/) | CNC 419 technical report (Markdown and PDF), presentation outline, screenshot checklist |
@@ -170,7 +170,7 @@ The suite starts the API on a free loopback port with a temporary database. It c
 - the treatment lifecycle guardrails;
 - the two independent BIA limits.
 
-`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). `test_bia.py`, `test_rbac.py`, `test_ingest_rag.py`, `test_english_regulation.py`, `test_multilingual_arabic.py`, `test_assets.py`, `test_operations.py`, `test_integration_blue.py`, `test_governance_srs.py`, `test_openapi.py` and `test_install.py` cover the SRS completion work (see `docs/GRC_Test_Report.md`). The suite has 164 tests; install `requirements-dev.txt` first. OCR tests are skipped when Tesseract is missing; the one optional Arabic OCR test is skipped without the Arabic pack.
+`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). `test_bia.py`, `test_rbac.py`, `test_ingest_rag.py`, `test_english_regulation.py`, `test_assets.py`, `test_operations.py`, `test_integration_blue.py`, `test_governance_srs.py`, `test_openapi.py` and `test_install.py` cover the SRS completion work (see `docs/GRC_Test_Report.md`). The suite has 157 tests; install `requirements-dev.txt` first. OCR tests are skipped when Tesseract is missing.
 
 ## 8. Connect the team exports
 

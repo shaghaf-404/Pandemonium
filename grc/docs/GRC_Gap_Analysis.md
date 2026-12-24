@@ -44,12 +44,11 @@ two more gaps, also closed:
 
 | Gap | Fix | Test |
 |---|---|---|
-| Arabic periods misread with pypdf 6.21.4, one test erroring | Hybrid extraction and two-level normalization (optional Arabic support) | `test_multilingual_arabic.py` |
-| Platform mixed Arabic and English | English-only interface and output, English OCR by default | `test_english_regulation.py` |
+| Platform mixed two languages | English-only interface, input and output; other languages are refused with 422 | `test_english_regulation.py` |
 | Incomplete asset profiles accepted | Central strict validation, quarantine, migration tool (ADR-005) | `test_assets.py` |
 
 Also added: OCR diagnostics, AI status, clearer FinOps cost kinds, Blue integration lifecycle and failure tests, role
-checks for upload and policy drafting, token expiry. The suite is now 164 tests.
+checks for upload and policy drafting, token expiry. The suite is now 157 tests.
 
 ## Still open
 
@@ -57,7 +56,7 @@ checks for upload and policy drafting, token expiry. The suite is now 164 tests.
 |---|---|---|
 | Docker image build and compose start-up | BLOCKED BY EXTERNAL DEPENDENCY | Docker Hub refused by the build environment's network policy |
 | Behaviour with a real LLM | BLOCKED BY EXTERNAL DEPENDENCY | No model could be installed; tested with a fake model |
-| Questions over non-English sources | PARTIALLY IMPLEMENTED | Matching relies on shared concepts |
+| Non-English documents and questions | OUT OF SCOPE | Refused with 422; upload an English version |
 | LLM-written SPOF explanations | NOT IMPLEMENTED | Graph and rule explanations only |
 | Background ingestion queue | NOT IMPLEMENTED | Synchronous within limits (ADR-001) |
 | Blue's running service posting incidents | Outside GRC | GRC side tested with Blue's incident builder |

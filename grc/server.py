@@ -31,7 +31,7 @@ from optimizer import select_treatments
 from policies import assess_ai_systems, generate_policy
 from resilience import NOTIFICATION_PRESETS, add_working_days, continuity_review, dependency_review, utc_timestamp
 import rag
-from ingest import IngestError, ingest
+from ingest import IngestError, ingest, require_english
 from standards_engine import RELATIONSHIPS, Corpus, gap_analysis, map_document
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -861,6 +861,11 @@ class Handler(BaseHTTPRequestHandler):
             for clause in clauses:
                 text_field(clause.get("clause_id"), "clause_id")
                 text_field(clause.get("text"), "text")
+            try:
+                require_english(source, clauses)
+            except IngestError as exc:
+                self.respond(422, {"error": str(exc), "code": exc.code})
+                return
             document = {"kind": "clauses", "sha256": hashlib.sha256(json.dumps(clauses, sort_keys=True).encode()).hexdigest(),
                         "pages": len({c.get("page") for c in clauses}), "languages": []}
             extracted = {"clauses": clauses, "warnings": [], "pages": [], "processing": {"stages": []},

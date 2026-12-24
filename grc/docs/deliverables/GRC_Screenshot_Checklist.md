@@ -28,7 +28,7 @@ then upload `grc/tests/fixtures/synthetic_regulation_en.pdf`). Browser window ab
 | 13 | Incident timeline [13-timeline.png] | Events from finding to AAR, requirement → control → policy → evidence | Report §Integration |
 | 14 | AI FinOps [14-finops.png] | Zero calls with "no LLM configured" (or real calls if a local model was used) | Report §AI |
 | 15 | Audit logs [15-audit.png] | Entries with authenticated actors and "hash chain intact" | Report §Approval |
-| 16 | Terminal: test run [16-tests.png] | `Ran 164 tests … OK` | Report §Testing, slide 7 |
+| 16 | Terminal: test run [16-tests.png] | `Ran 157 tests … OK` | Report §Testing, slide 7 |
 | 17 | Terminal: benchmark [17-benchmark.png] | JSON with avg, median, p95, max, samples | Report §Testing |
 | 19 | Asset form with a blank host name [19-asset-422.png] | Field-level errors | Report §Asset validation |
 | 20 | AI governance [20-ai-status.png] | Model status and OCR status | Report §AI |
