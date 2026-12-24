@@ -52,11 +52,14 @@ permission when roles are enforced.
 **Compliance frameworks.** The seven pre-loaded frameworks with version, coverage and review status. *Controls* lists each
 record's objective, required evidence and source reference. These are team-written summaries, not official texts.
 
-**Regulatory document upload.** Choose a PDF (Arabic or English; scanned pages use OCR) or paste text, give it a title,
+**Regulatory document upload.** Choose a PDF (English; scanned pages use English OCR) or paste text, give it a title,
 and press *Ingest and map*. The result shows each processing stage, warnings (for example possible prompt-injection text),
 and every clause with its citation and mappings. Uploading the same file again reports a duplicate; uploading a new
 file with the same title creates a new version and retires the old one from search. *Grounded question answering*
 answers only from cited evidence; if the evidence is weak it says `insufficient_evidence`.
+
+A scanned page that cannot be read with the configured OCR language is reported as unsupported. For a source document in
+another supported language, each clause shows an unofficial English interpretation beside the original evidence.
 
 **Cross-framework mapping.** Pick a mapping report, open a clause, and read each link: target control, classification
 (equivalent, overlapping, partial, framework-specific), confidence, common and missing obligations, scope differences

@@ -27,6 +27,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -179,7 +180,24 @@ def call(base, model, system, user, timeout):
     return content, reply.get("usage") or {}
 
 
+ENGLISH_RULE = (" Write every explanation, summary and recommendation in clear professional English, even when the "
+                "source material is in another language. Quote source text only where an exact quote is requested.")
+QUOTED_FIELDS = {"evidence_quote", "evidence", "citations", "control_id", "asset_id"}
+
+
+def non_english(value, key=None):
+    if key in QUOTED_FIELDS:
+        return False
+    if isinstance(value, dict):
+        return any(non_english(v, k) for k, v in value.items())
+    if isinstance(value, list):
+        return any(non_english(v, key) for v in value)
+    return isinstance(value, str) and any(
+        c.isalpha() and not unicodedata.name(c, "LATIN").startswith(("LATIN", "GREEK", "MICRO")) for c in value)
+
+
 def complete_json(system, user, timeout=None, meter=None, operation="unspecified", refs=None):
+    system += ENGLISH_RULE
     base, model = settings()
     if not (base and model):
         raise LLMError("LLM is not configured")
@@ -234,5 +252,7 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
             raise LLMError("LLM did not return JSON") from exc
         if not isinstance(value, dict):
             raise LLMError("LLM did not return a JSON object")
+        if non_english(value):
+            raise LLMError("LLM reply was not in English")
         return value
     raise LLMError(f"LLM call failed: {last_error}")

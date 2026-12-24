@@ -28,7 +28,7 @@ flowchart TB
   end
   subgraph L4["4. Intelligence & Assets Layer"]
     RAG["Clause-level RAG with grounding<br/>rag.py (M08-02, E06)"]
-    ING["PDF ingestion, OCR, Arabic/English<br/>ingest.py (M08-02)"]
+    ING["PDF ingestion, English OCR<br/>ingest.py (M08-02)"]
     LLM["Optional local LLM, fallback model,<br/>FinOps meter — llm.py (E05, E06)"]
     CORPUS["Knowledge base: 7 frameworks,<br/>111 records — standards/*.json"]
     MATH["Deterministic calculators:<br/>risk scores, RTO+WRT≤MTD, knapsack"]
@@ -87,11 +87,12 @@ flowchart TB
 | `optimizer_runs` | Stored optimizer inputs and results |
 | `org_controls`, `ai_systems` | Synthetic organisational controls and AI register (seeded once) |
 
-## Asset validation and Arabic text
+## Asset validation and document language
 
 `assets.py` is the only place an asset profile is judged valid; the API, import, start-up and stored versions call it
-(ADR-005). For Arabic PDFs, `ingest.py` takes reading order from `pdftotext` and spelling from `pypdf`; `arabic.py`
-normalizes the result and extracts periods, parties, conditions and exceptions, keeping the original text.
+(ADR-005). The platform is English. `arabic.py` is an optional source-language adapter: it reads Arabic evidence
+(reading order from `pdftotext`, spelling from `pypdf`), and everything derived from it is written in English while the
+original text is kept.
 
 ## Provenance
 
@@ -102,5 +103,5 @@ changes risk; only `human_approved` decisions change treatment state.
 ## Deployment
 
 - Local: `python grc/server.py --db grc/var/grc.sqlite3` (see `GRC_Installation_Guide.md`).
-- Container: `grc/Dockerfile` (Python 3.12 slim, poppler, tesseract with Arabic and English, non-root user,
+- Container: `grc/Dockerfile` (Python 3.12 slim, poppler, tesseract with English, non-root user,
   health check on `/api/v1/health`) and `grc/docker-compose.yml` (port published on loopback only, named volume).

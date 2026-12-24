@@ -15,7 +15,7 @@ import json
 from collections import Counter
 
 import llm
-from standards_engine import concepts_in, tokens
+from standards_engine import concepts_in, is_english, tokens
 
 MIN_SCORE = 0.30          # below this the best evidence is too weak to answer from
 MAX_EVIDENCE = 8
@@ -52,7 +52,8 @@ def retrieve(corpus, question, frameworks=None, sources=None, top_k=MAX_EVIDENCE
         scored.append((similarity + 0.15 * len(shared), similarity, shared, {
             "evidence_id": f"doc:{doc['report_id']}:{doc['clause_id']}", "kind": "document_clause",
             "reference": doc["clause_id"], "citation": f"{doc['source']}, {doc['citation']}",
-            "text": doc["text"], "untrusted": True, "injection_flags": doc.get("injection_flags", [])}))
+            "text": doc["text"], "untrusted": True, "injection_flags": doc.get("injection_flags", []),
+            "interpretation": doc.get("interpretation")}))
     scored.sort(key=lambda item: -item[0])
     evidence = []
     for score, similarity, shared, item in scored[:top_k]:
@@ -61,6 +62,14 @@ def retrieve(corpus, question, frameworks=None, sources=None, top_k=MAX_EVIDENCE
         evidence.append({**item, "score": round(score, 3), "text_similarity": round(similarity, 3),
                          "shared_concepts": shared})
     return evidence
+
+
+def english_claim(evidence):
+    """English evidence is quoted; other languages are reported through their English interpretation."""
+    if is_english(evidence["text"]):
+        return evidence["text"]
+    reading = evidence.get("interpretation") or "Relevant passage in another language; review the cited source."
+    return f"Unofficial interpretation of a non-English source: {reading}"
 
 
 def answer(corpus, question, frameworks=None, sources=None, meter=None):
@@ -83,7 +92,7 @@ def answer(corpus, question, frameworks=None, sources=None, meter=None):
             return grounded(base, reply, strong)
         except llm.LLMError as exc:
             base["status_note"] = f"LLM unavailable ({exc}); deterministic extractive answer"
-    claims = [{"text": e["text"], "citations": [e["evidence_id"]], "supported": True} for e in strong[:4]]
+    claims = [{"text": english_claim(e), "citations": [e["evidence_id"]], "supported": True} for e in strong[:4]]
     return {**base, "status": "answered", "method": "extractive_retrieval", "claims": claims,
             "provenance": "deterministic", "quality": {"citation_validity": 1.0, "unsupported_claims": 0}}
 

@@ -25,7 +25,7 @@ AI can never approve a treatment, policy or notification: approvals require a hu
 | Grounded answers | Retrieval first (TF-IDF plus a concept vocabulary over controls and indexed clauses). With no strong evidence (score < 0.30 or no shared concept) the answer is `insufficient_evidence`; the model is not called | `test_insufficient_evidence_is_explicit` |
 | Claim checking | The model must return claims with citations. A claim survives only if every citation is a retrieved evidence ID. Reported as `quality: {citation_validity, supported_claims, unsupported_claims}` | `test_only_grounded_claims_survive` |
 | Honest refusal | A model answer of "insufficient evidence" is kept, not overridden | `test_model_saying_insufficient_is_respected` |
-| Untrusted documents | Uploaded text is passed as data inside delimiters with a system instruction never to follow it; English and Arabic injection patterns (override instructions, role manipulation, privileged action requests, prompt markup) are flagged on the clause and shown as warnings; no endpoint acts on model output | `test_document_instructions_cannot_trigger_actions` |
+| Untrusted documents | Uploaded text is passed as data inside delimiters with a system instruction never to follow it; English injection patterns (plus patterns for Arabic source documents) (override instructions, role manipulation, privileged action requests, prompt markup) are flagged on the clause and shown as warnings; no endpoint acts on model output | `test_document_instructions_cannot_trigger_actions` |
 | Validated threat suggestions | AI STRIDE suggestions must reference an asset in the graph, a valid STRIDE category and attributes that exist; others are dropped. Rule output is labelled `rule_based`, never AI | `test_ai_assisted_threats_are_validated`, `test_threat_model_provenance_graph_and_review` |
 | Fallback | Primary model → `GRC_LLM_FALLBACK_MODEL` → deterministic path. Timeouts and budget exhaustion fall back the same way | `test_fallback_model_after_provider_error`, `test_timeout_falls_back_to_deterministic_and_health_shows_it`, `test_token_budget_blocks_and_falls_back` |
 | Visible health | `/api/v1/health` reports `not_configured`, `configured_untested`, `ok`, `degraded` or `down` with the last error type | same |
@@ -66,3 +66,10 @@ The ISO 42001 and privacy notes are prompts for a human reviewer, not a conformi
 - The real-model acceptance test is **blocked**: no model could be installed in the build environment.
 - To confirm before submission: the seeded AI register describes Blue's alert triage as an external hosted LLM, while
   Blue's code calls a local Ollama. The team should confirm which is right and correct the register.
+
+## Output language
+
+Every system prompt requires professional English. A model reply that contains text in a non-Latin script outside an exact
+quote field is rejected and the deterministic English path is used. This check cannot tell English from other
+Latin-script languages.
+

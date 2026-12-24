@@ -49,7 +49,7 @@ quarantined rather than guessed (ADR-005).
 # 3. Technologies
 
 GRC uses the Python 3.10+ standard library HTTP server, SQLite, `jsonschema` against the shared contracts, poppler and
-`pypdf` for PDF text, Tesseract 5 with Arabic and English models, an optional OpenAI-compatible local model (for example
+`pypdf` for PDF text, Tesseract 5 with the English model, an optional OpenAI-compatible local model (for example
 Ollama), a single-file dashboard with plain JavaScript and SVG, Docker Compose, `unittest` and Playwright. Two runtime
 Python packages keep installation simple.
 
@@ -62,23 +62,22 @@ as pending human review; and **human-approved** decisions. Only verified evidenc
 human-approved decisions change treatment or policy state.
 
 **Ingestion.** An uploaded PDF is checked (type, encryption, page limit) and processed page by page; pages without a
-text layer go to Tesseract (Arabic and English). A second review found that pypdf 6.21.4 moved a sentence period between a
-number and its unit (`خلال48. ساعة`), which broke obligation extraction. GRC now takes reading order from `pdftotext`,
-spelling from `pypdf`, and then normalizes digits, punctuation, spacing, ligatures and number words. Decimals keep their
-meaning and the original text is stored beside the normalized one. Headings such as *Article 2* or *المادة الثانية* split
-clauses, each with an article and page citation, obligations, responsible parties, conditions and exceptions. Files are
-de-duplicated by SHA-256 and versioned. Table and two-column layouts are untested.
+text layer go to English OCR, and a scan that cannot be read is rejected as unsupported rather than guessed. Headings such
+as *Article 2* split clauses, each with an article and page citation, obligations, responsible parties and exceptions.
+Files are de-duplicated by SHA-256 and versioned. Arabic source documents (the original language of Egypt's PDPL) are an
+optional input: GRC keeps the source text as evidence and writes citations and an unofficial interpretation in English.
+Table and two-column layouts are untested.
 
-![Arabic regulation upload with article and page citations](screenshots/upload_arabic.png){width=48%}
+![Regulation upload with article and page citations](screenshots/upload_english.png){width=48%}
 
 **Retrieval and answers.** Questions are matched against framework records and indexed clauses using TF-IDF plus a
-concept vocabulary (for example *retention*, *notification*, *access control*) in English and Arabic. If no evidence
+concept vocabulary (for example *retention*, *notification*, *access control*) in English. If no evidence
 scores at least 0.30 with a shared concept, the answer is `insufficient_evidence` and no model is called. With a model
 configured, the prompt contains the retrieved evidence as data and asks for claims with citations; a claim survives
 only if every citation refers to retrieved evidence. The response reports citation validity and the number of supported
 and unsupported claims. Without a model, GRC returns an extractive answer built from the best evidence.
 
-**Untrusted content and threats.** Uploaded text is data: instruction-like English and Arabic patterns are flagged, and no
+**Untrusted content and threats.** Uploaded text is data: instruction-like patterns are flagged, and no
 endpoint acts on model output. Single points of failure and STRIDE threats come from graph analysis and rules and are
 labelled as such; model suggestions, when a model is configured, are checked against the graph and await human review.
 
@@ -217,7 +216,7 @@ runs on its synthetic inventory with no other service.
 |---|---|---|---|
 | Before any GRC work (`main`, 8d6abeb) | 6.17.0 | 53 | All passed |
 | Before the second review | 6.17.0 / 6.21.4 | 119 | All passed / 1 error |
-| Final | 6.17.0 and 6.21.4 | 154 | All passed on both |
+| Final | 6.17.0 and 6.21.4 | 164 | All passed on both |
 
 *Table 2. GRC test runs.*
 
@@ -236,7 +235,7 @@ Red's suite (2,260 tests) passed in the first phase of the branch.
 
 # 12. Results and limitations
 
-On the synthetic exercise, WEB-01 moves from inherent risk 20 to residual 8, an Arabic regulation is ingested with article
+On the synthetic exercise, WEB-01 moves from inherent risk 20 to residual 8, a regulation is ingested with article
 and page citations, conflicts are flagged for review and a separated, signed approval is recorded. M09, M11 and M12 are
 implemented and tested; M08 is partial and M10 lacks LLM-written SPOF explanations (full matrix:
 `grc/docs/GRC_SRS_Traceability.md`). Open limits:
@@ -244,7 +243,7 @@ implemented and tested; M08 is partial and M10 lacks LLM-written SPOF explanatio
 - The Docker image was not built (base image pull refused by the build network); the Compose file validates.
 - No real LLM was available, so AI quality is unmeasured.
 - Framework records are team-written summaries, not official texts; PDPL timing needs legal review.
-- Arabic free-text retrieval is weak and complex PDF layouts are untested.
+- Questions over non-English sources retrieve weakly, and complex PDF layouts are untested.
 - Ingestion is synchronous; signatures are HMAC-based, with no identity provider or multi-tenancy.
 - Risk methods are simplified adaptations.
 
@@ -265,8 +264,8 @@ allowed. API documentation is in `grc/docs/GRC_API_Documentation.md` and `/api/v
 | Problem | Spreadsheets go stale once a vulnerability is exploited; framework overlap is tracked by hand; risk acceptance lacks evidence |
 | Customers | Buyer: CISO or risk committee. Daily users: compliance officer, risk analyst, auditor |
 | Value proposition | Verified exploit and containment evidence updates risk, compliance and budget, with signed human decisions |
-| Solution and advantage | Clause-level Arabic and English mapping, live residual risk, budget optimizer; closed loop with Red and Blue |
-| Key metrics | Measured: API p95 2 ms; 60 % residual reduction in the synthetic exercise; 154 tests. AI quality: not yet measured |
+| Solution and advantage | Clause-level mapping with citations, live residual risk, budget optimizer; closed loop with Red and Blue |
+| Key metrics | Measured: API p95 2 ms; 60 % residual reduction in the synthetic exercise; 164 tests. AI quality: not yet measured |
 | Cost structure | Open-source dependencies; LLM spend so far zero; hosting, hardware and support costs not yet estimated |
 | Revenue (hypothesis) | Annual SaaS subscription by monitored assets, plus support; prices not set and not market-tested |
 | Governance and trust | Synthetic data only, local model by default, human approval, hash-chained audit, no automatic breach submission |

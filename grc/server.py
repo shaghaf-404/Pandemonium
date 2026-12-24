@@ -1662,8 +1662,7 @@ def main():
                       quarantine=quarantine)
     check = diagnostics.report()
     print(f"documents: pdf={'ok' if check['pdf_text_extraction'] else 'MISSING'} "
-          f"arabic={'ok' if check['arabic_text_extraction'] else 'MISSING'} "
-          f"ocr={'ok' if check['ocr_available'] else 'MISSING'}", flush=True)
+                    f"ocr={'ok' if check['ocr_available'] else 'MISSING'}", flush=True)
     for action in check["actions"]:
         print(f"  action: {action}", file=sys.stderr, flush=True)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:

@@ -6,6 +6,8 @@ services:
     build:
       context: ..
       dockerfile: grc/Dockerfile
+      args:
+        OCR_EXTRA_PACKAGES: ${GRC_OCR_EXTRA_PACKAGES:-}
     ports:
       - "127.0.0.1:8765:8765"
     volumes:
@@ -29,6 +31,7 @@ services:
       GRC_MAX_PDF_PAGES: ${GRC_MAX_PDF_PAGES:-1000}
       GRC_MAX_UPLOAD_MB: ${GRC_MAX_UPLOAD_MB:-40}
       GRC_OCR: ${GRC_OCR:-auto}
+      GRC_OCR_LANGS: ${GRC_OCR_LANGS:-eng}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

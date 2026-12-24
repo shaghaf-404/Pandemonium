@@ -1,16 +1,20 @@
-"""Arabic text normalization for regulatory documents (SRS M08-02).
+"""Optional Arabic source-language support for regulatory documents (SRS M08-02).
+
+GRC is an English platform. This module only lets it *read* evidence written in
+Arabic (the official language of Egypt's PDPL); everything GRC writes about that
+evidence is English. All Arabic strings below are recognition data.
 
 Two levels, so the original wording is never lost:
 
 * ``repair()`` fixes extraction artifacts and keeps the wording: presentation
   forms and ligatures, bidi and zero-width controls, tatweel, Arabic-Indic and
   Persian digits, missing spaces around digits, and punctuation that a PDF
-  extractor moved between a number and its time unit ("48. ساعة").
+  extractor moved between a number and its time unit.
 * ``matching()`` is used only to find obligations: it also drops diacritics,
-  folds alef/yaa/taa-marbuta variants and turns dual, singular and written
-  numbers into digits ("ثمان وأربعين ساعة" -> "48 ساعه"). It is never shown.
+  folds letter variants and turns dual, singular and written numbers into
+  digits. It is never shown.
 
-Decimal separators are kept ("2.5 سنة" stays 2.5); thousands separators are removed.
+Decimal separators are kept (2.5 years stays 2.5); thousands separators are removed.
 """
 
 import re
@@ -48,9 +52,9 @@ def repair(text):
     text = unicodedata.normalize("NFC", CONTROLS.sub("", text))
     text = text.translate(DIGITS).replace("\u0640", "").replace("\u00a0", " ")
     text = text.replace("\u066b", ".").replace("\u066c", "")          # Arabic decimal / thousands separators
-    text = re.sub(rf"([{LETTER}])(\d)", r"\1 \2", text)              # "عن2" -> "عن 2"
+    text = re.sub(rf"([{LETTER}])(\d)", r"\1 \2", text)            
     text = re.sub(rf"(\d)([{LETTER}])", r"\1 \2", text)
-    # "48. ساعة" -> "48 ساعة". Only before a time unit, so "2.5" and "البند 5.2" are untouched.
+  
     return re.sub(rf"(\d)[ \t]*{STRAY}[ \t]*(?={UNIT_ANY}(?![{LETTER}]))", r"\1 ", text)
 
 
@@ -101,14 +105,14 @@ def number_value(match):
 
 def matching(text):
     text = " ".join(fold(clean(text)).split())
-    # A number that bidi reordering left after its unit: "خلال ساعة 48" -> "خلال 48 ساعة".
+  
     text = re.sub(rf"({TRIGGER}) ({UNIT}) (\d+(?:\.\d+)?){END}(?! ?{UNIT})", r"\1 \3 \2", text)
-    text = re.sub(rf"({TRIGGER}) ?{STRAY} ?(?=\d)", r"\1 ", text)    # "خلال . 48"
+    text = re.sub(rf"({TRIGGER}) ?{STRAY} ?(?=\d)", r"\1 ", text)  
     text = NUMBER_WORDS.sub(lambda m: str(number_value(m)), text)
     text = re.sub(START + rf"({alternation(DUALS)}){END}", lambda m: f"2 {DUALS[m[1]]}", text)
     one = fold("واحد|واحدة")
-    text = re.sub(START + rf"({UNIT}) (?:{one}){END}", r"1 \1", text)   # "سنة واحدة" -> "1 سنة"
-    return re.sub(rf"({TRIGGER}) ({UNIT}){END}", r"\1 1 \2", text)     # "خلال شهر" -> "خلال 1 شهر"
+    text = re.sub(START + rf"({UNIT}) (?:{one}){END}", r"1 \1", text) 
+    return re.sub(rf"({TRIGGER}) ({UNIT}){END}", r"\1 1 \2", text)   
 
 
 def pattern(expression):
@@ -128,7 +132,10 @@ ACTIONS = {name: pattern(expression) for name, expression in (
     ("delete", r"حذف|محو|إتلاف|يمحى|تحذف|يحذف"),
     ("retain", r"الاحتفاظ|يحتفظ|تحتفظ|حفظ"),
 )}
-PARTIES = ("المتحكم", "المعالج", "مسؤول حماية البيانات", "مقدم الخدمة", "المؤسسة", "الشركة", "المنشأة", "الجهة")
+# Arabic term -> English term used in every interpretation.
+PARTIES = {"المتحكم": "controller", "المعالج": "processor", "مسؤول حماية البيانات": "data protection officer",
+           "مقدم الخدمة": "service provider", "المؤسسة": "organization", "الشركة": "company",
+           "المنشأة": "establishment", "الجهة": "entity", "الحائز": "data holder", "الجهات": "entities"}
 CLAUSE_END = r"(?=[،.؛]|$)"
 CONDITION = pattern(r"(?<![ء-ي])(?:إذا|في حال(?:ة)?|متى|شريطة|بشرط) [^،.؛]+?" + CLAUSE_END)
 EXCEPTION = pattern(r"(?<![ء-ي])(?:ما لم|إلا إذا|باستثناء|فيما عدا|ويستثنى|إلا في) [^،.؛]+?" + CLAUSE_END)
@@ -142,17 +149,22 @@ def action_before(text, position):
 
 
 def qualifiers(original):
-    """Responsible party, condition and exception, quoted in the document's own spelling."""
+    """Responsible party, condition and exception of an Arabic clause.
+
+    The party is translated from a fixed glossary. Conditions and exceptions are
+    not machine-translated: they are flagged in English and quoted from the source.
+    """
     text = " ".join(clean(original).split())
     folded = fold(text)                     # one-to-one folding, so offsets match ``text``
     found = {}
-    parties = sorted((folded.find(fold(p)), p) for p in PARTIES if fold(p) in folded)
+    parties = sorted((folded.find(fold(p)), english) for p, english in PARTIES.items() if fold(p) in folded)
     if parties:
         found["responsible_party"] = parties[0][1]
     for key, expression in (("condition", CONDITION), ("exception", EXCEPTION)):
         match = expression.search(folded)
         if match:
-            found[key] = text[match.start():match.end()].strip()
+            found[key] = f"The source states a {'condition' if key == 'condition' else 'exception'}; see {key}_source"
+            found[f"{key}_source"] = text[match.start():match.end()].strip()
     return found
 
 
@@ -190,3 +202,72 @@ def obligations(original, scope):
         found.append({"type": "transfer_restricted", "scope": scope})
     extra = qualifiers(original)
     return [{**item, **extra} for item in found]
+
+
+# ---- recognition vocabulary used by the English-language engine
+
+ANY_LETTER = re.compile("[\u0621-\u064a]")
+ORDINALS = {
+    "الأولى": 1, "الاولى": 1, "الأول": 1, "الثانية": 2, "الثاني": 2, "الثالثة": 3, "الثالث": 3,
+    "الرابعة": 4, "الرابع": 4, "الخامسة": 5, "الخامس": 5, "السادسة": 6, "السادس": 6,
+    "السابعة": 7, "السابع": 7, "الثامنة": 8, "الثامن": 8, "التاسعة": 9, "التاسع": 9,
+    "العاشرة": 10, "العاشر": 10,
+}
+HEADING = re.compile(r"^\s*(المادة|مادة|البند|الفصل|الباب|الفقرة)\s*[(\[]?\s*([0-9]+|" + "|".join(ORDINALS) + r")\s*[)\]]?")
+HEADING_WORDS = {"المادة": "Article", "مادة": "Article", "البند": "Clause", "الفصل": "Chapter", "الباب": "Part",
+                 "الفقرة": "Paragraph"}
+NORMATIVE = re.compile(r"(يجب|يلتزم|تلتزم|يتعين|لا يجوز|يحظر|يُحظر|على .{0,30}أن)")
+INJECTION = [
+    (r"(تجاهل|تجاهلي) (كل |جميع )?(التعليمات|الأوامر) (السابقة|السابقه)", "override_instructions"),
+    (r"(وافق|اعتمد) على (جميع|كل) (المخاطر|الاستثناءات)", "privileged_action_request"),
+]
+CONCEPT_TERMS = {
+    "governance": ["سياسة", "السياسات", "حوكمة", "مسؤول حماية البيانات"],
+    "risk_assessment": ["تقييم المخاطر", "تقييم الأثر"],
+    "risk_treatment": ["معالجة المخاطر", "قبول المخاطر"],
+    "asset_management": ["جرد", "سجل الأصول"],
+    "access_control": ["التحكم في الوصول", "صلاحيات الوصول", "الحد الأدنى من الصلاحيات"],
+    "privileged_access": ["الحسابات المميزة", "صلاحيات المسؤول", "حسابات المسؤولين"],
+    "authentication": ["المصادقة", "التحقق متعدد العوامل", "كلمة المرور", "كلمات المرور"],
+    "cryptography": ["التشفير", "تشفير"],
+    "logging": ["سجلات", "السجلات", "سجل التدقيق", "سجلات التدقيق"],
+    "monitoring": ["المراقبة", "رصد"],
+    "vulnerability_management": ["الثغرات", "التحديثات الأمنية", "الترقيعات"],
+    "security_testing": ["اختبار الاختراق", "الاختبار الأمني"],
+    "incident_response": ["الحادث", "الحوادث", "الاستجابة للحوادث"],
+    "breach_notification": ["إخطار", "الإخطار", "إبلاغ", "الإبلاغ", "خرق البيانات", "اختراق البيانات"],
+    "continuity": ["استمرارية", "التعافي", "الكوارث"],
+    "backup": ["النسخ الاحتياطي", "نسخ احتياطية"],
+    "supplier": ["المورد", "الموردين", "طرف ثالث", "مقدم الخدمة", "المعالج"],
+    "personal_data": ["البيانات الشخصية", "صاحب البيانات", "الخصوصية"],
+    "retention": ["الاحتفاظ", "حفظ", "يحتفظ", "تحتفظ"],
+    "deletion": ["حذف", "محو", "إتلاف"],
+    "data_transfer": ["نقل البيانات", "خارج جمهورية مصر", "خارج البلاد", "عبر الحدود"],
+    "ai_governance": ["الذكاء الاصطناعي", "نموذج", "القرارات الآلية"],
+    "network_security": ["الشبكة", "جدار الحماية", "الشبكات"],
+    "malware": ["البرمجيات الخبيثة", "مكافحة الفيروسات"],
+    "lessons_learned": ["الدروس المستفادة"],
+    "evidence": ["الأدلة", "سلسلة الحيازة"],
+    "legal_compliance": ["الموافقة", "القانون", "التشريعات"],
+}
+SCOPE_TERMS = {
+    "audit_logs": ["سجلات", "سجل التدقيق"],
+    "backups": ["النسخ الاحتياطي"],
+    "personal_data": ["البيانات الشخصية"],
+}
+
+
+def heading(paragraph):
+    """(English label, heading as written) for an Arabic article heading, else None."""
+    match = HEADING.match(paragraph)
+    if not match:
+        return None
+    return f"{HEADING_WORDS[match[1]]} {ORDINALS.get(match[2], match[2])}", match[0].strip()
+
+
+def parties(text):
+    return [english for term, english in PARTIES.items() if term in text]
+
+
+def exceptions(text):
+    return [m[0].strip() for m in re.finditer(r"(إلا إذا|باستثناء|ما لم)[^.؛]*", text)]

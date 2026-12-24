@@ -27,7 +27,7 @@ $m = Get-Content grc\examples\compliance_map.json -Raw | ConvertFrom-Json; $m | 
 Invoke-RestMethod "$B/compliance/map" -Method Post -ContentType "application/json" -Body ($m | ConvertTo-Json -Depth 5)
 ```
 
-Open <http://127.0.0.1:8765/> in a browser. Keep `grc\tests\fixtures\synthetic_arabic_regulation.pdf` ready to upload.
+Open <http://127.0.0.1:8765/> in a browser. Keep `grc\tests\fixtures\synthetic_regulation_en.pdf` ready to upload.
 
 ## Script
 
@@ -36,7 +36,7 @@ Open <http://127.0.0.1:8765/> in a browser. Keep `grc\tests\fixtures\synthetic_a
 | 0:00 | Executive overview | "GRC turns Red's verified findings and Blue's incidents into risk, compliance and recovery decisions. Everything here comes from the API." Point at the heatmap, inherent vs residual bars and health pill (LLM not configured → deterministic mode). |
 | 0:30 | Risk assessment | Pick WEB-01 and the run. "Risk rose to 20 when Red proved the exploit and fell to 8 after Blue contained it." Switch method to NIST SP 800-30, then EBIOS: "Same evidence, transparent parameters for each method." |
 | 1:00 | Business impact analysis | Enter RTO 90, WRT 30, MTD 60, RPO 10 → *Validate*. "This is the bug from the review: it used to be saved. Now it is rejected with HTTP 422 and the exact excess, 60 minutes." |
-| 1:30 | Regulatory document upload | Upload the Arabic PDF, title "تعميم تجريبي". Show stages, citations like `المادة 1 (page 1)`, and the mappings. Ask "How long must audit logs be retained?" → answer with citations, or `insufficient_evidence` if the evidence is weak. |
+| 1:30 | Regulatory document upload | Upload the English PDF, title "Synthetic Data Protection Regulation". Show stages, citations like `Article 1 (page 1)`, and the mappings. Ask "How long must audit logs be retained?" → answer with citations, or `insufficient_evidence` if the evidence is weak. |
 | 2:15 | Conflict review | Choose the fictional "Synthetic Financial Services Cyber Directive" report. Open the 30-day deletion vs PCI DSS 10.5.1 case: category *different scope*, both references, label "hypothetical". "GRC never resolves a conflict. The reviewer records a decision and a reason." Record *escalated to legal*. |
 | 2:45 | Treatment optimizer | Press *Optimize*. "Exact knapsack: 80 of 100 spent on the WAF, MFA and FTP decommissioning; insurance is rejected because the WAF is the better alternative for the same risk." |
 | 3:05 | CISO approvals | Sign in with the analyst token and open the pending acceptance trt-0043. Try *Approve* → refused: "Separation of duties: analyst-01 requested this treatment and cannot also decide it." Sign in with the CISO token, write a reason, *Approve* → APPROVED; the history shows the approver and a valid signature. |

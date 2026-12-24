@@ -1,5 +1,7 @@
 # Pandemonium GRC
 
+GRC is an English-language platform: interface, documentation, generated output and OCR default to English. Arabic source documents remain an optional input (see `arabic.py`); everything GRC derives from them is in English and the source text is kept as evidence.
+
 This local service implements CNC 419: the Red–Blue–GRC data exchange, a standard-neutral compliance engine, pluggable risk scoring, treatment governance, BIA and resilience checks, and a live dashboard. Red and Blue read a shared asset register. GRC receives their records, correlates evidence, and updates the risk register. The service binds to loopback and uses SQLite. Use the supplied synthetic records for the first walkthrough.
 
 | Handout pillar | Where it lives | Endpoints |
@@ -21,10 +23,10 @@ All paths start with `/api/v1` except the dashboard.
 | [`docs/GRC_SRS_Traceability.md`](docs/GRC_SRS_Traceability.md) | Requirement-by-requirement status, files and tests |
 | [`docs/GRC_Gap_Analysis.md`](docs/GRC_Gap_Analysis.md) | Gaps found on `main`, what was closed, what remains |
 | [`docs/GRC_Architecture.md`](docs/GRC_Architecture.md) | Five-layer SRS mapping diagram, request path, tables; ADRs in [`docs/adr/`](docs/adr/) |
-| [`docs/GRC_API_Documentation.md`](docs/GRC_API_Documentation.md), [`docs/openapi.yaml`](docs/openapi.yaml) | API conventions, all 51 operations, configuration |
+| [`docs/GRC_API_Documentation.md`](docs/GRC_API_Documentation.md), [`docs/openapi.yaml`](docs/openapi.yaml) | API conventions, all 53 operations, configuration |
 | [`docs/GRC_Installation_Guide.md`](docs/GRC_Installation_Guide.md) | Windows and Linux install, roles, LLM, Docker |
 | [`docs/GRC_User_Guide.md`](docs/GRC_User_Guide.md) | The 21 dashboard sections |
-| [`docs/GRC_Test_Report.md`](docs/GRC_Test_Report.md) | Baseline 53 → 119 tests, benchmark, what could not be verified |
+| [`docs/GRC_Test_Report.md`](docs/GRC_Test_Report.md) | Baseline 53 → 164 tests, benchmark, what could not be verified |
 | [`docs/GRC_AI_Governance.md`](docs/GRC_AI_Governance.md), [`docs/GRC_FinOps.md`](docs/GRC_FinOps.md) | AI controls, provenance, metering and budgets |
 | [`docs/GRC_Demo_Script.md`](docs/GRC_Demo_Script.md), [`docs/GRC_Limitations.md`](docs/GRC_Limitations.md) | Four-minute demo; known limits |
 | [`docs/deliverables/`](docs/deliverables/) | CNC 419 technical report (Markdown and PDF), presentation outline, screenshot checklist |
@@ -168,7 +170,7 @@ The suite starts the API on a free loopback port with a temporary database. It c
 - the treatment lifecycle guardrails;
 - the two independent BIA limits.
 
-`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). `test_bia.py`, `test_rbac.py`, `test_ingest_rag.py`, `test_governance_srs.py`, `test_openapi.py` and `test_install.py` cover the SRS completion work (see `docs/GRC_Test_Report.md`). The suite has 119 tests; install `requirements-dev.txt` first. The OCR test is skipped when Tesseract with Arabic is missing.
+`tests/test_capstone.py` adds the compliance engine (unseen document mapping, conflicts, reviews, gap analysis, LLM output validation with a local fake model, remote-endpoint refusal), the four risk methods and chain likelihood, compliance drift, the risk register and history, reviewer-only treatment decisions, asset versioning, policy hierarchy, the ISO 42001 register, SLA wording, notification presets and escalation, single points of failure, the after-action review and the dashboard. `tests/test_srs.py` covers the Enterprise SRS additions (SARIF, 422, tiers, CISO signature, CRAMM/MEHARI/EBIOS, citations and document index, breach clocks, prompt-injection checks, traceability, audit chain, seeding, role workspaces). `test_bia.py`, `test_rbac.py`, `test_ingest_rag.py`, `test_english_regulation.py`, `test_multilingual_arabic.py`, `test_assets.py`, `test_operations.py`, `test_integration_blue.py`, `test_governance_srs.py`, `test_openapi.py` and `test_install.py` cover the SRS completion work (see `docs/GRC_Test_Report.md`). The suite has 164 tests; install `requirements-dev.txt` first. OCR tests are skipped when Tesseract is missing; the one optional Arabic OCR test is skipped without the Arabic pack.
 
 ## 8. Connect the team exports
 
@@ -179,7 +181,7 @@ The suite starts the API on a free loopback port with a temporary database. It c
 | Blue | Have the incident reporting component submit one object to `POST /api/v1/incidents`. Use the same run and asset ID. Fill `finding_ids` when evidence supports the match and include evidence event IDs, UTC timestamps, provenance, and residual status. | The report traces the incident to the finding and shows the response KPIs. |
 | GRC and Blue | For the treatment milestone, have a risk owner review the proposal and use the shared treatment schema to exchange the decision and Blue’s verified outcome. | The final demo can trace the proposal, decision, approval and verification to the same run. |
 
-The examples exchange JSON locally. Red can submit an exported finding through its GRC gateway. Sending Blue incidents from the Blue reporting workflow remains an integration task. Use the current draft contracts in [contracts](../contracts/README.md). Blue sends `asset_id` and optionally `mitre_techniques` per the repository schema. The PDF uses `target_asset` and `mitre_technique_id` in its interface table. GRC accepts either spelling for incidents. It converts the PDF names to the schema names before validation and rejects a record whose two asset names disagree. The asset profile defines `ip_or_url` as in the PDF; it stays optional until Blue's examples carry it. Keep loopback for the local demo. A shared deployment requires authenticated producer identities and protected transport before trusting submitted provenance.
+The examples exchange JSON locally. Red can submit an exported finding through its GRC gateway. Sending Blue incidents from the Blue reporting workflow remains an integration task. Use the current draft contracts in [contracts](../contracts/README.md). Blue sends `asset_id` and optionally `mitre_techniques` per the repository schema. The PDF uses `target_asset` and `mitre_technique_id` in its interface table. GRC accepts either spelling for incidents. It converts the PDF names to the schema names before validation and rejects a record whose two asset names disagree. GRC requires `ip_or_url`, `hostname` and `owner` on new and updated asset profiles (ADR-005); the shared contract is unchanged, so Blue's examples stay valid. Keep loopback for the local demo. A shared deployment requires authenticated producer identities and protected transport before trusting submitted provenance.
 
 A repeat submission of the same stored evidence returns HTTP 200. Reuse of the same record ID within a run with changed stored fields returns HTTP 409. Malformed input returns HTTP 400. Blue may arrive before Red. Its unresolved finding references appear in `unmatched_finding_ids` and resolve when matching evidence arrives for the same asset and run.
 

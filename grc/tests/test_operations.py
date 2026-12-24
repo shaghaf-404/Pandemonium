@@ -91,11 +91,18 @@ class OperationsTest(GrcFixture):
         status, report = self.get("/api/v1/diagnostics")
         self.assertEqual(status, 200)
         self.assertIn("ocr_languages_installed", report)
-        with mock.patch.object(diagnostics, "languages", return_value=["eng"]):
+        with mock.patch.object(diagnostics, "languages", return_value=["osd"]):
             missing = diagnostics.report()
         self.assertFalse(missing["ocr_available"])
-        self.assertEqual(missing["ocr_languages_missing"], ["ara"])
-        self.assertTrue(any("ara" in action for action in missing["actions"]))
+        self.assertEqual(missing["ocr_languages_missing"], ["eng"])
+        self.assertTrue(any("eng" in action for action in missing["actions"]))
+
+    def test_arabic_language_pack_is_optional(self):
+        with mock.patch.object(diagnostics, "languages", return_value=["eng"]):
+            report = diagnostics.report()
+        self.assertTrue(report["ocr_available"])
+        self.assertEqual(report["optional_ocr_languages"], {"ara": False})
+        self.assertEqual(diagnostics.ingest.LIMITS["ocr_langs"], "eng")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Runtime dependency check: what document extraction and OCR can actually do here.
 
-    python grc/diagnostics.py            # report; exit 1 if PDF extraction or ara+eng OCR is missing
+    python grc/diagnostics.py            # report; exit 1 if PDF extraction or English OCR is missing
 
 The same report is served at GET /api/v1/diagnostics and summarised at startup.
 """
@@ -14,11 +14,12 @@ from importlib import metadata
 
 import ingest
 
-REQUIRED_LANGS = ("ara", "eng")
+REQUIRED_LANGS = ("eng",)
+OPTIONAL_LANGS = ("ara",)     # only for scanned Arabic source documents
 INSTALL = {
     "poppler": "Install poppler-utils (Debian/Ubuntu: apt install poppler-utils; Windows: add Poppler's bin folder to PATH)",
-    "tesseract": "Install tesseract-ocr with the ara and eng language packs, or run GRC with Docker Compose",
-    "pypdf": "pip install -r grc/requirements.txt (needed to read Arabic ligatures correctly)",
+    "tesseract": "Install tesseract-ocr with the eng language pack, or run GRC with Docker Compose",
+    "pypdf": "pip install -r grc/requirements.txt (needed only for Arabic source documents)",
 }
 
 
@@ -68,7 +69,8 @@ def report():
         actions.append(INSTALL["pypdf"])
     return {
         "pdf_text_extraction": bool(pdf_ok),
-        "arabic_text_extraction": bool(pdf_ok and packages["pypdf"]),
+        "optional_arabic_text_extraction": bool(pdf_ok and packages["pypdf"]),
+        "optional_ocr_languages": {lang: lang in langs for lang in OPTIONAL_LANGS},
         "ocr_available": bool(ocr_ok),
         "ocr_mode": ingest.LIMITS["ocr"],
         "ocr_languages_installed": langs,
@@ -84,4 +86,4 @@ def report():
 if __name__ == "__main__":
     result = report()
     print(json.dumps(result, indent=2))
-    sys.exit(0 if result["arabic_text_extraction"] and result["ocr_available"] else 1)
+    sys.exit(0 if result["pdf_text_extraction"] and result["ocr_available"] else 1)

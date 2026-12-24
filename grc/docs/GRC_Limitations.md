@@ -34,17 +34,17 @@ or the defense.
 
 - **Document ingestion is synchronous.** A large PDF is processed inside the request (page by page, within the
   configured limits). There is no background queue or progress polling; the response reports the stages afterwards.
-- **Retrieval is lexical** (TF-IDF plus a concept vocabulary), not embedding-based. Arabic retrieval relies on the
-  Arabic concept phrases in `standards_engine.py`.
-- **Arabic extraction** takes word order from `pdftotext` and spelling from `pypdf`, then normalizes digits, spacing and
-  number words; the original text is kept beside the normalized text. It is tested with pypdf 6.17.0 and 6.21.4 on
-  synthetic layouts. Tables, two-column pages and footnotes have not been tested.
-- **Arabic questions** get weak retrieval: free-text matching is still built around English tokens and a small concept list.
+- **Retrieval is lexical** (TF-IDF plus a concept vocabulary), not embedding-based.
+- **English is the primary language.** Arabic source documents are optional: interpretations are rule-derived and short,
+  conditions and exceptions are quoted rather than translated, and English questions retrieve Arabic clauses only
+  through shared concepts.
+- **Complex PDF layouts** (tables, two columns, footnotes) have not been tested.
+- **The English-output check** rejects non-Latin scripts; it cannot detect another Latin-script language.
 - **Obligation extraction is rule-based** and covers retention, notification, deletion and access-request periods;
   other wordings can be missed, so mappings stay pending human review.
 - **Single points of failure** are explained by graph analysis and rules, not written by an LLM.
 - **Asset records** that predate the strict schema are quarantined until an operator completes them (ADR-005).
-- **Prompt-injection detection is pattern-based** (English and Arabic). The real protection is that model output
+- **Prompt-injection detection is pattern-based** (English, plus patterns for Arabic sources). The real protection is that model output
   cannot trigger actions and is validated against evidence.
 - **Signatures are HMAC-SHA256 keyed by the approver's token digest.** They prove which configured user approved and
   detect tampering, but they are not PKI signatures and there is no identity provider, SSO or multi-tenancy.

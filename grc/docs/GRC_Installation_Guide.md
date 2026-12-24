@@ -8,7 +8,7 @@ GRC needs Python 3.10 or newer. Everything else is optional.
 | `jsonschema`, `pypdf` | Runtime | `pip install -r grc/requirements.txt` |
 | `pyyaml`, `reportlab` | Running the tests | `pip install -r grc/requirements-dev.txt` |
 | poppler (`pdftotext`, `pdfinfo`, `pdftoppm`) | PDF upload | Linux: `apt install poppler-utils`; Windows: poppler release zip, add `bin` to PATH |
-| Tesseract with `ara` and `eng` | Scanned PDFs (OCR) | Linux: `apt install tesseract-ocr tesseract-ocr-ara`; Windows: UB Mannheim installer, tick Arabic |
+| Tesseract with `eng` | Scanned PDFs (OCR) | Linux: `apt install tesseract-ocr tesseract-ocr-eng`; Windows: UB Mannheim installer |
 | Ollama (or any OpenAI-compatible local server) | Optional AI assistance | ollama.com, then `ollama pull llama3.1:8b` |
 
 Without poppler, text uploads still work and PDF uploads return a clear error. Without Tesseract, scanned pages are
@@ -28,7 +28,7 @@ git checkout feature/grc-srs-completion   # until it is merged
 py -3 -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
 pip install -r grc\requirements-dev.txt
-python -m unittest discover -s grc\tests       # expect: Ran 119 tests ... OK (OCR test skips without Tesseract)
+python -m unittest discover -s grc\tests       # expect: Ran 164 tests ... OK (OCR tests skip without Tesseract)
 python grc\server.py --db grc\var\grc.sqlite3
 ```
 
@@ -81,7 +81,7 @@ provider's published prices to `grc/config/llm_pricing.json` first so cost estim
 docker compose -f grc/docker-compose.yml up --build      # run from the repository root
 ```
 
-The image installs poppler and Tesseract (Arabic and English), runs as a non-root user, keeps the database in the
+The image installs poppler and Tesseract (English), runs as a non-root user, keeps the database in the
 `grc-data` volume and publishes the port on `127.0.0.1` only. To use roles, uncomment the `users.json` mount and
 `command` lines in `grc/docker-compose.yml`. With Ollama on the host, set
 `GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1`.
@@ -89,11 +89,14 @@ The image installs poppler and Tesseract (Arabic and English), runs as a non-roo
 > Verification status: `docker compose config` passes. The image build could not be completed in the build environment
 > because Docker Hub was blocked by its network policy. Run the command above on a normal machine and record the result.
 
-## Check OCR and Arabic support
+## Check PDF and OCR support
 
 `python grc/diagnostics.py` (or `GET /api/v1/diagnostics`) lists PDF and OCR availability, installed languages, versions
-and what to install. It exits with code 1 if Arabic extraction or Arabic and English OCR is missing; the Docker build runs it.
-On Windows, install Poppler and Tesseract (with `ara` and `eng`) and add both to `PATH`.
+and what to install. It exits with code 1 if PDF extraction or English OCR is missing; the Docker build runs it.
+On Windows, install Poppler and Tesseract and add both to `PATH`.
+
+**Optional Arabic source documents.** Text-layer PDFs need only `pypdf`. Scanned ones also need the Arabic pack and
+`GRC_OCR_LANGS=ara+eng`; with Docker set `GRC_OCR_EXTRA_PACKAGES=tesseract-ocr-ara` in `grc/.env` before building.
 
 ## Upgrading an existing database
 

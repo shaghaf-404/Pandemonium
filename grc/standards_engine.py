@@ -12,11 +12,12 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
 import llm
-from ingest import NORMATIVE
+from ingest import is_normative
 
 STANDARDS = Path(__file__).resolve().parent / "standards"
 RELATIONSHIPS = ("equivalent", "overlapping", "partial", "framework_specific")
@@ -24,34 +25,34 @@ RELATIONSHIPS = ("equivalent", "overlapping", "partial", "framework_specific")
 # Concept vocabulary: a clause and a control relate when they regulate the same
 # concept, not merely because they share words.
 CONCEPTS = {
-    "governance": ["policy", "policies", "governance", "management system", "roles and responsibilities", "officer", "سياسة", "السياسات", "حوكمة", "مسؤول حماية البيانات"],
-    "risk_assessment": ["risk assessment", "assess risk", "risk analysis", "likelihood", "impact assessment", "تقييم المخاطر", "تقييم الأثر"],
-    "risk_treatment": ["risk treatment", "treat risk", "risk acceptance", "residual risk", "risk tolerance", "معالجة المخاطر", "قبول المخاطر"],
-    "asset_management": ["inventory", "asset register", "asset owner", "records of processing", "جرد", "سجل الأصول"],
-    "access_control": ["access control", "authoriz", "need to know", "least privilege", "access right", "التحكم في الوصول", "صلاحيات الوصول", "الحد الأدنى من الصلاحيات"],
-    "privileged_access": ["privileged", "administrator", "admin account", "least privilege", "الحسابات المميزة", "صلاحيات المسؤول", "حسابات المسؤولين"],
-    "authentication": ["authenticat", "multi-factor", "mfa", "password", "credential", "المصادقة", "التحقق متعدد العوامل", "كلمة المرور", "كلمات المرور"],
-    "cryptography": ["encrypt", "cryptograph", "key management", "tls", "unreadable", "التشفير", "تشفير"],
-    "logging": ["log", "audit trail", "audit record", "event record", "سجلات", "السجلات", "سجل التدقيق", "سجلات التدقيق"],
-    "monitoring": ["monitor", "anomal", "detect", "review logs", "siem", "المراقبة", "رصد"],
-    "vulnerability_management": ["vulnerabilit", "patch", "scan", "الثغرات", "التحديثات الأمنية", "الترقيعات"],
+    "governance": ["policy", "policies", "governance", "management system", "roles and responsibilities", "officer"],
+    "risk_assessment": ["risk assessment", "assess risk", "risk analysis", "likelihood", "impact assessment"],
+    "risk_treatment": ["risk treatment", "treat risk", "risk acceptance", "residual risk", "risk tolerance"],
+    "asset_management": ["inventory", "asset register", "asset owner", "records of processing"],
+    "access_control": ["access control", "authoriz", "need to know", "least privilege", "access right"],
+    "privileged_access": ["privileged", "administrator", "admin account", "least privilege"],
+    "authentication": ["authenticat", "multi-factor", "mfa", "password", "credential"],
+    "cryptography": ["encrypt", "cryptograph", "key management", "tls", "unreadable"],
+    "logging": ["log", "audit trail", "audit record", "event record"],
+    "monitoring": ["monitor", "anomal", "detect", "review logs", "siem"],
+    "vulnerability_management": ["vulnerabilit", "patch", "scan"],
     "secure_development": ["secure coding", "development", "by design", "web application"],
-    "security_testing": ["penetration test", "security test", "testing", "red team", "اختبار الاختراق", "الاختبار الأمني"],
-    "incident_response": ["incident", "response plan", "containment", "eradicat", "الحادث", "الحوادث", "الاستجابة للحوادث"],
-    "breach_notification": ["notify", "notification", "report the breach", "inform the authority", "data breach", "إخطار", "الإخطار", "إبلاغ", "الإبلاغ", "خرق البيانات", "اختراق البيانات"],
-    "continuity": ["continuity", "recovery", "disaster", "resilien", "downtime", "restor", "استمرارية", "التعافي", "الكوارث"],
-    "backup": ["backup", "back up", "back-up", "النسخ الاحتياطي", "نسخ احتياطية"],
-    "supplier": ["supplier", "third party", "third-party", "vendor", "processor", "service provider", "المورد", "الموردين", "طرف ثالث", "مقدم الخدمة", "المعالج"],
-    "personal_data": ["personal data", "pii", "data subject", "privacy", "personal information", "البيانات الشخصية", "صاحب البيانات", "الخصوصية"],
-    "retention": ["retain", "retention", "keep", "store", "archiv", "no longer than", "الاحتفاظ", "حفظ", "يحتفظ", "تحتفظ"],
-    "deletion": ["delete", "deletion", "erase", "erasure", "dispos", "destroy", "حذف", "محو", "إتلاف"],
-    "data_transfer": ["transfer", "cross-border", "abroad", "outside the country", "portab", "نقل البيانات", "خارج جمهورية مصر", "خارج البلاد", "عبر الحدود"],
-    "ai_governance": ["artificial intelligence", "ai system", "machine learning", "model", "automated decision", "الذكاء الاصطناعي", "نموذج", "القرارات الآلية"],
-    "network_security": ["network", "firewall", "boundary", "segment", "الشبكة", "جدار الحماية", "الشبكات"],
-    "malware": ["malware", "anti-virus", "antivirus", "malicious code", "البرمجيات الخبيثة", "مكافحة الفيروسات"],
-    "lessons_learned": ["lessons learned", "after-action", "post-incident", "learning from", "الدروس المستفادة"],
-    "evidence": ["evidence", "forensic", "chain of custody", "الأدلة", "سلسلة الحيازة"],
-    "legal_compliance": ["legal", "statutory", "regulatory", "consent", "lawful", "الموافقة", "القانون", "التشريعات"],
+    "security_testing": ["penetration test", "security test", "testing", "red team"],
+    "incident_response": ["incident", "response plan", "containment", "eradicat"],
+    "breach_notification": ["notify", "notification", "report the breach", "inform the authority", "data breach"],
+    "continuity": ["continuity", "recovery", "disaster", "resilien", "downtime", "restor"],
+    "backup": ["backup", "back up", "back-up"],
+    "supplier": ["supplier", "third party", "third-party", "vendor", "processor", "service provider"],
+    "personal_data": ["personal data", "pii", "data subject", "privacy", "personal information"],
+    "retention": ["retain", "retention", "keep", "store", "archiv", "no longer than"],
+    "deletion": ["delete", "deletion", "erase", "erasure", "dispos", "destroy"],
+    "data_transfer": ["transfer", "cross-border", "abroad", "outside the country", "portab"],
+    "ai_governance": ["artificial intelligence", "ai system", "machine learning", "model", "automated decision"],
+    "network_security": ["network", "firewall", "boundary", "segment"],
+    "malware": ["malware", "anti-virus", "antivirus", "malicious code"],
+    "lessons_learned": ["lessons learned", "after-action", "post-incident", "learning from"],
+    "evidence": ["evidence", "forensic", "chain of custody"],
+    "legal_compliance": ["legal", "statutory", "regulatory", "consent", "lawful"],
 }
 STOP = {
     "the", "and", "for", "with", "that", "this", "from", "shall", "must", "should", "will", "are", "all",
@@ -61,14 +62,14 @@ STOP = {
 
 # Data scopes used for obligation conflicts.
 SCOPE_WORDS = {
-    "audit_logs": ["log", "audit trail", "audit record", "سجلات", "سجل التدقيق"],
-    "backups": ["backup", "back-up", "النسخ الاحتياطي"],
-    "personal_data": ["personal data", "pii", "data subject", "personal information", "البيانات الشخصية"],
+    "audit_logs": ["log", "audit trail", "audit record"],
+    "backups": ["backup", "back-up"],
+    "personal_data": ["personal data", "pii", "data subject", "personal information"],
     "account_data": ["cardholder", "account data", "pan"],
 }
 UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 CITATION = re.compile(
-    r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Rule|Regulation|Chapter|Paragraph|Requirement|§|المادة)\s*"
+    r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Rule|Regulation|Chapter|Paragraph|Requirement|§)\s*"
     r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
 
 
@@ -79,9 +80,12 @@ def citation(clause):
     match = CITATION.match(clause.get("text", ""))
     page = clause.get("page")
     where = f"page {page}" if page else None
+    foreign = arabic.heading(clause.get("text", ""))
+    if foreign:
+        return f"{foreign[0]} ({where})" if where else foreign[0]
     if match:
         word = match[1].rstrip(".")
-        word = {"art": "Article", "sec": "Section", "§": "Section", "المادة": "المادة"}.get(word.casefold(), word.title())
+        word = {"art": "Article", "sec": "Section", "§": "Section"}.get(word.casefold(), word.title())
         label = f"{word} {match[2].rstrip('.')}"
         return f"{label} ({where})" if where else label
     return f"{where}, paragraph {clause['clause_id'].split('-')[-1]}" if where else clause["clause_id"]
@@ -100,18 +104,40 @@ def tokens(text):
 
 def concepts_in(text):
     lowered = " " + arabic.clean(text).casefold() + " "
-    return sorted(name for name, phrases in CONCEPTS.items() if any(phrase in lowered for phrase in phrases))
+    return sorted(name for name, phrases in CONCEPTS.items()
+                  if any(phrase in lowered for phrase in phrases + arabic.CONCEPT_TERMS.get(name, [])))
 
 
 def scopes_in(text):
     lowered = arabic.clean(text).casefold()
-    found = [scope for scope, words in SCOPE_WORDS.items() if any(word in lowered for word in words)]
+    found = [scope for scope, words in SCOPE_WORDS.items()
+             if any(word in lowered for word in words + arabic.SCOPE_TERMS.get(scope, []))]
     return found or ["records"]
+
+
+NUMBER_WORDS = {word: value for value, word in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty".split(), 1)}
+TENS_WORDS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+WRITTEN = re.compile(
+    r"\b(?:(?P<tens>" + "|".join(TENS_WORDS) + r")(?:[- ](?P<ones>" + "|".join(list(NUMBER_WORDS)[:9]) + r"))?|"
+    r"(?P<single>" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r"))"
+    r"(?=(?:\s*\(\d+\))?\s+(?:hour|day|week|month|year)s?\b)")
+
+
+def digits(text):
+    """"thirty days", "forty-eight hours" and "thirty (30) days" become "30 days", "48 hours" and "30 days"."""
+    def value(match):
+        if match["tens"]:
+            return str(TENS_WORDS[match["tens"]] + NUMBER_WORDS.get(match["ones"], 0))
+        return str(NUMBER_WORDS[match["single"]])
+    text = WRITTEN.sub(value, text)
+    return re.sub(r"(\d+)\s*\(\1\)", r"\1", text)
 
 
 def extract_obligations(text):
     """Find measurable obligations (retention bounds, notice windows, erasure, transfer limits)."""
-    lowered = text.casefold()
+    lowered = digits(" ".join(text.casefold().split()))
     scope = scopes_in(text)
     found = []
     retention_words = re.search(r"\b(retain|retention|keep|kept|store|stored|preserv|archiv)", lowered)
@@ -206,6 +232,7 @@ class Corpus:
                 "report_id": report["report_id"], "source": report["source"], "clause_id": clause["clause_id"],
                 "citation": clause.get("citation"), "text": clause["text"], "concepts": item["concepts"],
                 "obligations": item["obligations"], "vector": self.weigh(Counter(tokens(clause["text"]))),
+                "interpretation": clause.get("interpretation"),
                 "injection_flags": clause.get("injection_flags", []),
             })
 
@@ -340,17 +367,55 @@ def heuristic_mapping(clause, candidate, corpus, clause_obligations):
 
 
 ACTORS = re.compile(r"\b(data controllers?|controllers?|processors?|regulated entit(?:y|ies)|service providers?|"
-                    r"merchants?|operators?|employers?|banks?|entities)\b|(المتحكم|المعالج|الحائز|الجهة|الجهات)",
+                    r"merchants?|operators?|employers?|banks?|entities)\b",
                     re.IGNORECASE)
-EXCEPTIONS = re.compile(r"\b(unless|except|excluding|other than|provided that|where feasible)\b[^.;]*|"
-                        r"(إلا إذا|باستثناء|ما لم)[^.؛]*", re.IGNORECASE)
+EXCEPTIONS = re.compile(r"\b(unless|except|excluding|other than|provided that|where feasible)\b[^.;]*", re.IGNORECASE)
+
+
+UNOFFICIAL = "Unofficial machine-derived English interpretation; the source text is authoritative"
+PHRASES = {
+    "retention_min_days": "retain {scope} for at least {days} days",
+    "retention_max_days": "keep {scope} no longer than {days} days",
+    "notify_within_hours": "notify {audience} within {hours} hours",
+    "access_request_within_days": "answer access requests within {days} days",
+    "patch_within_days": "apply patches within {days} days",
+    "erase_on_request": "erase {scope} on request",
+    "transfer_restricted": "cross-border transfer of {scope} is restricted",
+    "portability_right": "provide {scope} in a portable format",
+}
+
+
+def is_english(text):
+    """False when the text contains letters outside the Latin and Greek scripts."""
+    return all(unicodedata.name(c, "LATIN").startswith(("LATIN", "GREEK", "MICRO", "FEMININE", "MASCULINE"))
+               for c in str(text) if c.isalpha())
+
+
+def interpret(obligations):
+    """A short English reading of extracted obligations, for non-English source clauses."""
+    parts = []
+    for item in obligations:
+        phrase = PHRASES.get(item["type"])
+        if not phrase:
+            continue
+        values = {**item, "audience": item.get("audience", "the required party"),
+                  "scope": ", ".join(s.replace("_", " ") for s in item.get("scope", [])) or "records"}
+        text = phrase.format(**values)
+        if item.get("responsible_party"):
+            text = f"{item['responsible_party']} must {text}"
+        notes = [k for k in ("condition", "exception") if item.get(k)]
+        parts.append(text + (f" (the source adds a {' and an '.join(notes)})" if notes else ""))
+    if not parts:
+        return "No measurable obligation was recognised; review the source text."
+    return "; ".join(dict.fromkeys(parts)) + "."
 
 
 def clause_structure(text):
     """Responsibilities, exceptions and deadlines stated in a clause."""
     return {
-        "responsible_parties": sorted({(m[1] or m[2]).casefold() for m in ACTORS.finditer(text)}),
-        "exceptions": [m[0].strip() for m in EXCEPTIONS.finditer(text)][:5],
+        "responsible_parties": sorted({m[1].casefold() for m in ACTORS.finditer(text)} | set(arabic.parties(text))),
+        "exceptions": ([m[0].strip() for m in EXCEPTIONS.finditer(text)]
+                       + ["An exception is stated in the source text" for _ in arabic.exceptions(text)])[:5],
         "obligations": extract_obligations(text),
     }
 
@@ -553,6 +618,9 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
                       "citation": citation(clause)}
         extra = {key: clause[key] for key in ("article", "language", "injection_flags", "untrusted", "extraction")
                  if key in clause}
+        if not is_english(clause["text"]):
+            extra.update(interpretation=interpret(obligations), translation_status=UNOFFICIAL)
+            extra.update({k: clause[k] for k in ("original_heading",) if k in clause})
         if obligations:
             sources.append((clause_ref, obligations))
         candidates = corpus.retrieve(clause["text"], frameworks, top_k)
@@ -565,7 +633,7 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
                 llm_errors.append({"clause_id": clause["clause_id"], "error": str(exc)})
         if mappings is None:
             mappings = [m for m in (heuristic_mapping(clause, c, corpus, obligations) for c in candidates) if m]
-        normative = clause["normative"] if "normative" in clause else bool(NORMATIVE.search(clause["text"]))
+        normative = clause["normative"] if "normative" in clause else is_normative(clause["text"])
         if not normative and not obligations:
             mappings = []
         covered_frameworks = sorted({m["framework_id"] for m in mappings})

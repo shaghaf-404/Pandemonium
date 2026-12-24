@@ -1,8 +1,11 @@
 # Build from the repository root: docker compose -f grc/docker-compose.yml up --build
 FROM python:3.12-slim
 
+# English OCR is built in. Optional extra packs, e.g. --build-arg OCR_EXTRA_PACKAGES=tesseract-ocr-ara
+ARG OCR_EXTRA_PACKAGES=""
+
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
+    && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng $OCR_EXTRA_PACKAGES \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 grc
 
@@ -15,7 +18,7 @@ COPY contracts contracts
 COPY red/schemas red/schemas
 COPY grc grc
 RUN rm -rf grc/.venv grc/var && mkdir -p /data && chown grc /data
-# Fail the build if PDF extraction or Arabic+English OCR is not really available.
+# Fail the build if PDF extraction or English OCR is not really available.
 RUN python grc/diagnostics.py
 
 USER grc

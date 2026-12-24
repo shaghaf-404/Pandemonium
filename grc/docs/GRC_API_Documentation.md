@@ -51,6 +51,9 @@ nothing is stored. A quarantined legacy asset answers 409 on `GET /assets/profil
 
 ## Operations
 
+`POST /compliance/map` returns `unsupported_language` (422) when a scan cannot be read with the configured OCR languages.
+Clauses from non-English sources carry `interpretation`, `translation_status` and `original_heading`.
+
 `GET /api/v1/ai/status?probe=1` reports the model state; `GET /api/v1/diagnostics` reports PDF, OCR and dependency status.
 
 ## BIA validation error (example)
@@ -143,9 +146,9 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | `GRC_MAX_CHUNK_CHARS` | 1200 | Longest chunk before splitting |
 | `GRC_PDF_TIMEOUT_SEC` | 120 | Text extraction timeout |
 | `GRC_OCR` | auto | `auto` (pages without text), `off`, `force` |
-| `GRC_OCR_LANGS` | ara+eng | Tesseract languages |
+| `GRC_OCR_LANGS` | eng | Tesseract languages; add others only if the pack is installed (for example `ara+eng`) |
 | `GRC_OCR_MAX_PAGES` / `GRC_OCR_TIMEOUT_SEC` | 50 / 60 | OCR limits |
-| `GRC_ARABIC_EXTRACTOR` | pypdf | `pypdf` or `pdftotext` for Arabic text layers |
+| `GRC_ARABIC_EXTRACTOR` | pypdf | Optional Arabic sources only: `pypdf` or `pdftotext` |
 | `GRC_LLM_BASE_URL`, `GRC_LLM_MODEL` | unset | OpenAI-compatible endpoint and model; unset = deterministic mode |
 | `GRC_LLM_FALLBACK_MODEL` | unset | Second model tried once after an error or timeout |
 | `GRC_LLM_API_KEY` | unset | Only for endpoints that need one; never commit it |
