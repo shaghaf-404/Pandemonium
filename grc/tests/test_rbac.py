@@ -140,9 +140,9 @@ class RbacTest(GrcFixture):
 
     def test_expired_token_is_rejected(self):
         self.users["admin-01"]["expires_at"] = "2020-01-01T00:00:00Z"
-        status, body = self.call("/api/v1/whoami", token="admin")
-        self.assertEqual(status, 403)
-        self.assertIn("Expired", body["error"])
+        me = self.call("/api/v1/whoami", token="admin")[1]
+        self.assertEqual((me["authenticated"], me["error"]), (False, "Expired token"))
+        self.assertEqual(self.call("/api/v1/audit-log", token="admin")[0], 403)
 
     def test_evidence_ingestion_stays_open_for_red_and_blue(self):
         self.assertEqual(self.call("/api/v1/findings", example("finding.json"))[0], 201)
