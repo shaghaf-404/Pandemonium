@@ -22,7 +22,20 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.5(1)(c)",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.5(1)(e)",
@@ -40,7 +53,21 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "retention schedule and disposal records",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.5(1)(e)",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.6",
@@ -50,7 +77,22 @@
    "concepts": [
     "personal_data",
     "legal_compliance"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.6",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.17",
@@ -68,7 +110,21 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "deletion procedure and erasure request log",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.17",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.20",
@@ -86,7 +142,21 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "transfer register and approvals or licences"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.20",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.22",
@@ -96,7 +166,22 @@
    "concepts": [
     "ai_governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "AI system register, impact assessment and evaluation records",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.22",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.25",
@@ -106,7 +191,22 @@
    "concepts": [
     "secure_development",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "integrity",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "secure coding standard and code review records",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.25",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.28",
@@ -116,7 +216,22 @@
    "concepts": [
     "supplier",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "supplier register and contract security clauses",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.28",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.30",
@@ -127,7 +242,23 @@
     "governance",
     "personal_data",
     "asset_management"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "records of processing and data flow map",
+    "asset inventory export with owners"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.30",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.32",
@@ -139,7 +270,26 @@
     "continuity",
     "security_testing",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "availability",
+    "confidentiality",
+    "integrity",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "cryptography standard and key management records",
+    "BIA, continuity plan and test report",
+    "penetration test report and retest evidence",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.32",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.33",
@@ -160,7 +310,24 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "availability",
+    "privacy",
+    "transparency"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "notification procedure and filed notices",
+    "incident response plan and incident tickets",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.33",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "reference_checked"
   },
   {
    "control_id": "GDPR:Art.34",
@@ -170,7 +337,22 @@
    "concepts": [
     "breach_notification",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy",
+    "transparency"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "notification procedure and filed notices",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.34",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.35",
@@ -181,7 +363,24 @@
     "risk_assessment",
     "personal_data",
     "ai_governance"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy",
+    "risk management"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "risk assessment report and risk register extract",
+    "records of processing and data flow map",
+    "AI system register, impact assessment and evaluation records"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.35",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.37",
@@ -191,7 +390,22 @@
    "concepts": [
     "governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.37",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "GDPR:Art.44",
@@ -209,7 +423,27 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "GDPR",
+   "version": "Regulation (EU) 2016/679",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in the EU (personal data)",
+   "required_evidence": [
+    "transfer register and approvals or licences",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.44",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   }
- ]
+ ],
+ "version": "Regulation (EU) 2016/679",
+ "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+ "licence": "EU law (public); summaries paraphrased by the team",
+ "coverage": "15 selected articles out of 99",
+ "review_status": "educational_summary",
+ "verification_note": "Article 33 was checked on 2026-12-24 against the adopted text. The other summaries were not checked again."
 }

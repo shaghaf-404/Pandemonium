@@ -236,6 +236,24 @@
    "PCIDSS:1.2.1",
    "overlapping",
    "Both require managed network security controls."
+  ],
+  [
+   "NIST80030:Step2.Task2-6",
+   "ISO27001:6.1.2",
+   "partial",
+   "800-30 defines how to combine likelihood and impact; ISO 27001 6.1.2 requires a risk assessment process without prescribing the model."
+  ],
+  [
+   "NIST80030:Step2.Task2-6",
+   "NIST80053:RA-3",
+   "overlapping",
+   "RA-3 requires risk assessments; SP 800-30 is the guide for conducting them."
+  ],
+  [
+   "NIST80030:Step4.Task4-2",
+   "ISO27001:6.1.3",
+   "partial",
+   "Updating the assessment feeds treatment decisions; ISO 6.1.3 adds the Statement of Applicability and owner approval."
   ]
  ]
 }

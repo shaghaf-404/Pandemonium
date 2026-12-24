@@ -16,7 +16,20 @@
    "summary": "Define and apply a repeatable risk assessment process with acceptance criteria and named risk owners.",
    "concepts": [
     "risk_assessment"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "risk management"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "risk assessment report and risk register extract"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - 6.1.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:6.1.3",
@@ -25,7 +38,20 @@
    "summary": "Select treatment options, compare controls with Annex A, produce a Statement of Applicability and get risk-owner approval of residual risk.",
    "concepts": [
     "risk_treatment"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "risk management"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "risk treatment plan with owner sign-off"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - 6.1.3",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.1",
@@ -34,7 +60,20 @@
    "summary": "Approve, publish and periodically review an information security policy and topic-specific policies.",
    "concepts": [
     "governance"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "approved policy with owner and review date"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.1",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.9",
@@ -43,7 +82,20 @@
    "summary": "Maintain an inventory of assets with owners.",
    "concepts": [
     "asset_management"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "asset inventory export with owners"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.9",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.15",
@@ -52,7 +104,20 @@
    "summary": "Set rules for physical and logical access based on business and security requirements.",
    "concepts": [
     "access_control"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "access control matrix and last access review"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.15",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.19",
@@ -61,7 +126,20 @@
    "summary": "Manage security risks from suppliers' products and services.",
    "concepts": [
     "supplier"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "supplier register and contract security clauses"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.19",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.24",
@@ -70,7 +148,20 @@
    "summary": "Define incident management roles, responsibilities and procedures.",
    "concepts": [
     "incident_response"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "incident response plan and incident tickets"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.24",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.26",
@@ -79,7 +170,20 @@
    "summary": "Respond to incidents according to documented procedures.",
    "concepts": [
     "incident_response"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "incident response plan and incident tickets"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.26",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.27",
@@ -88,7 +192,20 @@
    "summary": "Use knowledge from incidents to strengthen controls.",
    "concepts": [
     "lessons_learned"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "after-action review and resulting changes"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.27",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.28",
@@ -97,7 +214,20 @@
    "summary": "Identify, collect and preserve evidence about security events.",
    "concepts": [
     "evidence"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "chain-of-custody records"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.28",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.30",
@@ -106,7 +236,20 @@
    "summary": "Plan, implement and test ICT readiness against continuity objectives.",
    "concepts": [
     "continuity"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "BIA, continuity plan and test report"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.30",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.31",
@@ -115,7 +258,20 @@
    "summary": "Identify and meet legal, regulatory and contractual security requirements.",
    "concepts": [
     "legal_compliance"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "legal register with owners"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.31",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.33",
@@ -125,7 +281,22 @@
    "concepts": [
     "retention",
     "evidence"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "retention schedule and disposal records",
+    "chain-of-custody records"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.33",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.5.34",
@@ -134,7 +305,20 @@
    "summary": "Identify and meet requirements for preserving privacy and protecting personal data.",
    "concepts": [
     "personal_data"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "records of processing and data flow map"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.5.34",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.2",
@@ -144,7 +328,21 @@
    "concepts": [
     "privileged_access",
     "access_control"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "privileged account list and review record",
+    "access control matrix and last access review"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.2",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.5",
@@ -153,7 +351,20 @@
    "summary": "Implement secure authentication technologies and procedures.",
    "concepts": [
     "authentication"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "MFA configuration export and enrollment report"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.5",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.8",
@@ -162,7 +373,20 @@
    "summary": "Obtain vulnerability information, evaluate exposure and take timely measures.",
    "concepts": [
     "vulnerability_management"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "scan reports and remediation tickets"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.8",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.10",
@@ -172,7 +396,21 @@
    "concepts": [
     "deletion",
     "retention"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "deletion procedure and erasure request log",
+    "retention schedule and disposal records"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.10",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.13",
@@ -182,7 +420,21 @@
    "concepts": [
     "backup",
     "continuity"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "availability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "backup schedule and restore test record",
+    "BIA, continuity plan and test report"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.13",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.15",
@@ -191,7 +443,20 @@
    "summary": "Produce, store, protect and analyse logs that record activities, exceptions and events.",
    "concepts": [
     "logging"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "accountability"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "log source inventory and retention configuration"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.15",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.16",
@@ -200,7 +465,20 @@
    "summary": "Monitor networks, systems and applications for anomalous behaviour and evaluate potential incidents.",
    "concepts": [
     "monitoring"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "SIEM alert rules and daily review record"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.16",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.20",
@@ -209,7 +487,20 @@
    "summary": "Secure, manage and control networks and network devices.",
    "concepts": [
     "network_security"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "network diagram and firewall rule review"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.20",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.24",
@@ -218,7 +509,20 @@
    "summary": "Define and implement rules for effective use of cryptography, including key management.",
    "concepts": [
     "cryptography"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "confidentiality"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "cryptography standard and key management records"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.24",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.28",
@@ -227,7 +531,20 @@
    "summary": "Apply secure coding principles to software development.",
    "concepts": [
     "secure_development"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "secure coding standard and code review records"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.28",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   },
   {
    "control_id": "ISO27001:A.8.29",
@@ -236,7 +553,26 @@
    "summary": "Define and implement security testing in the development life cycle.",
    "concepts": [
     "security_testing"
-   ]
+   ],
+   "framework_id": "ISO27001",
+   "version": "2022",
+   "security_objective": [
+    "integrity"
+   ],
+   "applicable_scope": "Information within the ISMS scope",
+   "required_evidence": [
+    "penetration test report and retest evidence"
+   ],
+   "source_reference": "https://www.iso.org/standard/27001 - A.8.29",
+   "review_status": "educational_summary",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "not_rechecked"
   }
- ]
+ ],
+ "version": "2022",
+ "source_reference": "https://www.iso.org/standard/27001",
+ "licence": "Copyrighted ISO standard: titles and references only, summaries written by the team",
+ "coverage": "25 selected items (clauses 6.1.2-6.1.3 and Annex A controls) out of 93 Annex A controls",
+ "review_status": "educational_summary",
+ "verification_note": "The standard is not public. Clause numbers and summaries must be compared with a licensed copy."
 }

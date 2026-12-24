@@ -1,0 +1,4 @@
+# Runtime dependencies plus what the test suite needs.
+-r requirements.txt
+pyyaml>=6,<7        # tests/test_openapi.py and `python grc/openapi.py` (YAML output)
+reportlab>=4,<5     # tests/test_ingest_rag.py builds a 200-page synthetic PDF

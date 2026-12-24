@@ -1,0 +1,39 @@
+{
+  "requirement": "SRS M01-02: GET /api/v1/assets/profile in < 500 ms",
+  "measured_at": "2026-12-24T09:08:40+00:00",
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "assets_in_register": 6,
+    "client": "sequential urllib, new TCP connection per request, loopback",
+    "warmup_requests": 50
+  },
+  "results": {
+    "all_profiles": {
+      "samples": 1000,
+      "errors": 0,
+      "error_rate_percent": 0.0,
+      "average_ms": 1.923,
+      "median_ms": 1.906,
+      "p95_ms": 2.135,
+      "p99_ms": 2.373,
+      "max_ms": 4.249,
+      "min_ms": 1.614,
+      "under_500ms_percent": 100.0
+    },
+    "one_profile": {
+      "samples": 1000,
+      "errors": 0,
+      "error_rate_percent": 0.0,
+      "average_ms": 1.091,
+      "median_ms": 1.085,
+      "p95_ms": 1.288,
+      "p99_ms": 1.409,
+      "max_ms": 1.709,
+      "min_ms": 0.84,
+      "under_500ms_percent": 100.0
+    }
+  },
+  "passes": true
+}

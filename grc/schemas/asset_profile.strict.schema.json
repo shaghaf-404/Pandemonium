@@ -1,0 +1,93 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pandemonium.lab/schemas/grc/asset_profile.strict.schema.json",
+  "title": "GRC asset profile (strict)",
+  "description": "What GRC accepts, stores and publishes (SRS M01-01/02). Stricter than contracts/schemas/asset_profile.schema.json: every document valid here is also valid there, so Red and Blue readers are unaffected.",
+  "type": "object",
+  "required": [
+    "asset_id",
+    "hostname",
+    "ip_or_url",
+    "owner",
+    "criticality_tier",
+    "rto_minutes",
+    "wrt_minutes",
+    "mtd_minutes",
+    "rpo_minutes",
+    "applicable_standards"
+  ],
+  "properties": {
+    "asset_id": {
+      "$ref": "https://pandemonium.lab/schemas/common.schema.json#/definitions/asset_id"
+    },
+    "exercise_run_id": {
+      "$ref": "https://pandemonium.lab/schemas/common.schema.json#/definitions/exercise_run_id"
+    },
+    "hostname": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "ip": {
+      "type": "string"
+    },
+    "ip_or_url": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Address Red targets, as named in the handout interface table (p. 13). Must be inside Red's allowlist.",
+      "pattern": "\\S"
+    },
+    "zone": {
+      "type": "string",
+      "enum": [
+        "dmz",
+        "users",
+        "servers",
+        "soc",
+        "mgmt",
+        "control",
+        "edge"
+      ]
+    },
+    "criticality_tier": {
+      "$ref": "https://pandemonium.lab/schemas/common.schema.json#/definitions/criticality"
+    },
+    "data_classes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "For example pii, credentials, model_prompts."
+    },
+    "rto_minutes": {
+      "type": "number",
+      "minimum": 0
+    },
+    "wrt_minutes": {
+      "type": "number",
+      "minimum": 0
+    },
+    "rpo_minutes": {
+      "type": "number",
+      "minimum": 0
+    },
+    "mtd_minutes": {
+      "type": "number",
+      "minimum": 0
+    },
+    "applicable_standards": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "description": "For example ISO27001:2022, NIST-CSF-2.0, PDPL.",
+      "minItems": 1
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

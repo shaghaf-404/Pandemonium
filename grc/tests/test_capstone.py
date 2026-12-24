@@ -4,18 +4,26 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import common  # noqa: E402
+import llm  # noqa: E402
+import policies  # noqa: E402
+import resilience  # noqa: E402
 import server  # noqa: E402
 import standards_engine  # noqa: E402
 from test_server import GrcFixture, example  # noqa: E402
+
+GRC = Path(__file__).resolve().parent.parent
 
 
 class CapstoneTest(GrcFixture):
@@ -28,7 +36,10 @@ class CapstoneTest(GrcFixture):
         status, frameworks = self.get("/api/v1/frameworks")
         self.assertEqual(status, 200)
         self.assertEqual({f["framework_id"] for f in frameworks},
-                         {"ISO27001", "ISO42001", "PCIDSS", "GDPR", "NIST80053", "PDPL"})
+                         {"ISO27001", "ISO42001", "PCIDSS", "GDPR", "NIST80053", "NIST80030", "PDPL"})
+        for framework in frameworks:
+            for key in ("version", "source_reference", "coverage", "review_status", "licence"):
+                self.assertTrue(framework.get(key), (framework["framework_id"], key))
         status, links = self.get("/api/v1/crosswalk?control_id=GDPR:Art.33")
         self.assertIn("PDPL:Art.7", {link["target"] for link in links} | {link["source"] for link in links})
         self.assertTrue(all(link["rationale"] for link in links))
@@ -170,6 +181,18 @@ class CapstoneTest(GrcFixture):
         self.assertTrue(policy["open_conflicts"])
         self.assertEqual(self.call("/api/v1/policies/generate", {"topic": "astrology"})[0], 422)
 
+    def test_every_regulatory_record_is_complete(self):
+        """M08-01: framework, version, reference, summary, objective, scope, evidence, source and verification."""
+        corpus = server.Corpus()
+        for key, record in corpus.controls.items():
+            for field in ("framework_id", "version", "ref", "title", "summary", "security_objective", "applicable_scope",
+                          "required_evidence", "source_reference", "review_status"):
+                self.assertTrue(record.get(field), f"{key}: {field}")
+            self.assertIn(record["verification_status"], ("reference_checked", "secondary_source_checked", "not_rechecked"))
+        self.assertEqual({k.split(":")[1].split(".")[0] for k in corpus.controls if k.startswith("PCIDSS:")},
+                         {str(n) for n in range(1, 13)})
+        self.assertTrue(all(f["verification_note"] for f in corpus.frameworks.values()))
+
     def test_ai_register_flags_iso42001_issues(self):
         status, result = self.call("/api/v1/ai-systems/assess", example("ai_systems.json"))
         self.assertEqual(status, 200)
@@ -177,7 +200,14 @@ class CapstoneTest(GrcFixture):
         self.assertTrue(systems["AI-RED-01"]["deployable"])
         self.assertFalse(systems["AI-BLUE-01"]["deployable"])
         self.assertIn("ISO42001:A.9", [c for issue in systems["AI-BLUE-01"]["issues"] for c in issue["controls"]])
-        self.assertIn("PDPL:Art.14", [c for issue in systems["AI-BLUE-02"]["issues"] for c in issue["controls"]])
+        # Blue's triage model runs locally, so only a hosted variant raises the cross-border transfer issue.
+        def controls(system):
+            return [c for issue in system["issues"] for c in issue["controls"]]
+        self.assertNotIn("PDPL:Art.14", controls(systems["AI-BLUE-02"]))
+        hosted = next(s for s in example("ai_systems.json")["systems"] if s["system_id"] == "AI-BLUE-02")
+        hosted["model"]["hosting"] = "remote"
+        flagged = self.call("/api/v1/ai-systems/assess", {"systems": [hosted]})[1]["systems"][0]
+        self.assertIn("PDPL:Art.14", controls(flagged))
         red = {**example("ai_systems.json")["systems"][0]}
         del red["scope_allowlist"]
         flagged = self.call("/api/v1/ai-systems/assess", {"systems": [red]})[1]["systems"][0]
@@ -193,7 +223,7 @@ class CapstoneTest(GrcFixture):
         self.assertEqual(pdpl["due_at"], "2026-12-13T08:00:00+00:00")
         # 72 h lands on Sunday 13 Dec; three working days (Fri-Sat weekend) is Wednesday 16 Dec.
         self.assertEqual(pdpl["data_subject_notice"]["due_at"], "2026-12-16T08:00:00+00:00")
-        self.assertEqual(gdpr["rule_ref"], "GDPR Art. 33")
+        self.assertEqual(gdpr["rule_ref"], "GDPR Art. 33(1)")
         roles = [e["role"] for e in result["escalation"]]
         self.assertIn("Data protection officer", roles)
         self.assertEqual(result["escalation"][0]["notify_by"], "2026-12-10T08:35:00+00:00")
@@ -264,6 +294,91 @@ class LlmMappingTest(unittest.TestCase):
         self.assertEqual(requirement["mappings"][0]["method"], "llm_rag")
         reasons = {r["reason"] for r in requirement["rejected_model_output"]}
         self.assertEqual(reasons, {"control not among retrieved candidates", "evidence quote is not in the clause"})
+
+    def test_slow_model_cannot_hold_a_document_open(self):
+        """M08-02: after the document's AI time limit the remaining clauses are mapped with rules."""
+        FakeLLM.reply = {"mappings": []}
+        clauses = [{"clause_id": f"c{i}", "text": "Audit logs must be retained for a minimum of 2 years."} for i in range(70)]
+        clock = iter(range(0, 10000, 40))  # every look at the clock is 40 seconds later
+        with mock.patch.object(standards_engine, "time", SimpleNamespace(monotonic=lambda: next(clock))), \
+                mock.patch.dict(os.environ, {"GRC_LLM_DOCUMENT_SEC": "90"}):
+            report = standards_engine.map_document(self.corpus, clauses, "doc", ["PCIDSS"])
+        self.assertEqual((report["engine"]["ai_clauses"], report["engine"]["ai_skipped_by_time_limit"]), (2, 68))
+        self.assertEqual(report["requirements"][-1]["mappings"][0]["method"], "retrieval_heuristic")
+
+    def test_one_failed_call_does_not_hide_that_ai_was_used(self):
+        FakeLLM.reply = {"mappings": []}
+        clauses = [{"clause_id": f"c{i}", "text": f"Audit logs must be retained for a minimum of {i + 2} years."} for i in range(2)]
+        real, calls = llm.complete_json, []
+
+        def second_call_fails(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise llm.LLMError("timeout")
+            return real(*args, **kwargs)
+        with mock.patch.object(llm, "complete_json", second_call_fails):
+            engine = standards_engine.map_document(self.corpus, clauses, "doc", ["PCIDSS"])["engine"]
+        self.assertEqual((engine["used_llm"], engine["ai_clauses"], len(engine["llm_errors"])), (True, 1, 1))
+
+    def test_spof_explanations_are_checked_against_the_graph(self):
+        FakeLLM.reply = {"threats": [], "spof_explanations": [
+            {"asset_id": "DB-01", "explanation": "Both dependent services stop when the database is lost.",
+             "mitigation": "Add a tested replica."},
+            {"asset_id": "APP-01", "explanation": "An outage would cost 987654 dollars per hour."},
+            {"asset_id": "APP-01", "explanation": "Its loss stops 2 critical services."},
+            {"asset_id": "WEB-01", "explanation": "The web server is also a single point of failure."}]}
+        model = json.loads((GRC / "examples/threat_model.json").read_text())
+        result = resilience.dependency_review({**model, "ai_assist": True})
+        spofs = {s["asset_id"]: s for s in result["single_points_of_failure"]}
+        self.assertEqual(spofs["DB-01"]["provenance"], "deterministic_graph_analysis")
+        self.assertEqual((spofs["DB-01"]["ai_explanation"]["provenance"], spofs["DB-01"]["ai_explanation"]["review_status"]),
+                         ("ai_inferred", "pending_human_review"))
+        self.assertNotIn("ai_explanation", spofs["APP-01"])
+        self.assertEqual({r["reason"] for r in result["ai_rejected_output"]},
+                         {"explanation contains a figure that is not in the data",
+                          "explanation miscounts the critical services",
+                          "asset is not a computed single point of failure"})
+
+    def test_summary_that_contradicts_the_records_is_not_shown(self):
+        """A real local model once gave the tolerable downtime (60) as the measured downtime (6)."""
+        measured = [{"incident_id": "inc-0042", "observed_minutes": 6.0, "mtd_minutes": 60}]
+        facts = {"downtime": server.downtime_sentence(measured), "residual_risk": 8}
+        self.assertIn("down for 6 minutes", facts["downtime"])
+        for text, good in (("The service was down for 6 minutes, within the maximum tolerable downtime of 60 minutes.", True),
+                           ("Observed downtime was 6 minutes. Residual risk is 8.", True),
+                           ("There were 60 minutes of observed downtime.", False),
+                           ("The service was down for 60 minutes.", False),
+                           ("The incident cost 5000 dollars.", False)):
+            with self.subTest(text):
+                self.assertEqual(server.summary_problem(text, facts, measured) is None, good)
+
+    def test_unchanged_procedure_steps_stay_template(self):
+        cache_off = mock.patch.dict(os.environ, {"GRC_LLM_CACHE": "0"})  # the same prompt gets two answers here
+        cache_off.start()
+        self.addCleanup(cache_off.stop)
+        request = {"topic": "logging", "expand_with_llm": True}
+        template = policies.generate_policy(self.corpus, {"topic": "logging"})["hierarchy"][2]["procedures"]
+        FakeLLM.reply = {"procedures": [{"title": p["title"], "steps": p["steps"]} for p in template]}
+        draft = policies.generate_policy(self.corpus, request)
+        self.assertEqual(draft["method"], "deterministic_template")
+        self.assertEqual({p["provenance"] for p in draft["hierarchy"][2]["procedures"]}, {"template"})
+        FakeLLM.reply["procedures"][0]["steps"] = ["Open the dashboard and check yesterday's alerts."]
+        draft = policies.generate_policy(self.corpus, request)
+        self.assertEqual((draft["method"], draft["hierarchy"][2]["procedures"][0]["provenance"]),
+                         ("template_with_llm_procedures", "ai_inferred"))
+
+    def test_provider_setting_selects_the_local_endpoint_or_turns_ai_off(self):
+        with mock.patch.dict(os.environ, {"GRC_LLM_PROVIDER": "ollama", "GRC_LLM_BASE_URL": ""}):
+            self.assertEqual(llm.settings(), ("http://127.0.0.1:11434/v1", "fake"))
+        with mock.patch.dict(os.environ, {"GRC_LLM_PROVIDER": "none"}):
+            self.assertFalse(llm.configured())
+
+    def test_env_file_fills_only_what_the_shell_did_not_set(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GRC_LLM_MODEL": "shell"}):
+            path = Path(tmp) / ".env"
+            path.write_text("# comment\nGRC_LLM_MODEL=file\nGRC_TEST_ONLY='from file'\n", encoding="utf-8-sig")
+            common.load_env(path)
+            self.assertEqual((os.environ["GRC_LLM_MODEL"], os.environ["GRC_TEST_ONLY"]), ("shell", "from file"))
 
     def test_remote_endpoint_is_refused_without_opt_in(self):
         with mock.patch.dict(os.environ, {"GRC_LLM_BASE_URL": "https://llm.example.test/v1"}):

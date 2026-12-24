@@ -6,7 +6,7 @@
   "PDPL",
   "Law 151/2020"
  ],
- "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it. PDPL article numbers follow the 2020 law; check them and the timelines against the official Arabic text and the Executive Regulations (Ministerial Decision 816/2025).",
+ "note": "Paraphrased one-line summaries written for this lab, not the official text. Verify every reference against the official or licensed source before relying on it. PDPL article numbers follow the 2020 law; check them and the timelines against the official Arabic text and the Executive Regulations (Ministerial Decision 816/2025). These English summaries are unofficial; the Arabic text published in the Official Gazette is the authoritative legal text.",
  "controls": [
   {
    "control_id": "PDPL:Art.2",
@@ -25,7 +25,23 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners",
+    "deletion procedure and erasure request log"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.2",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.3",
@@ -43,24 +59,105 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "retention schedule and disposal records"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.3",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.4",
    "ref": "Art.4",
    "title": "Controller obligations",
-   "summary": "Controllers apply technical and organisational protection and erase data once the purpose ends.",
+   "summary": "Controllers apply technical and organisational protection, keep a record of processing, hold the required licence or permit, and erase data once the purpose ends.",
    "concepts": [
     "personal_data",
     "deletion",
     "cryptography"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "confidentiality",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "deletion procedure and erasure request log",
+    "cryptography standard and key management records"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.4",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
+  },
+  {
+   "control_id": "PDPL:Art.5",
+   "ref": "Art.5",
+   "title": "Processor obligations",
+   "summary": "Processors act only on written instructions and within the agreed purpose and period, protect their systems, keep a record of processing, and delete or return the data at the end.",
+   "concepts": [
+    "personal_data",
+    "supplier",
+    "deletion"
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "confidentiality",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "processor contract and instructions"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.5",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
+  },
+  {
+   "control_id": "PDPL:Art.6",
+   "ref": "Art.6",
+   "title": "Lawful processing",
+   "summary": "Processing is lawful with consent, or when needed for a contract, a legal obligation or claim, or legitimate rights that do not override the rights of the data subject.",
+   "concepts": [
+    "personal_data",
+    "legal_compliance"
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.6",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.7",
    "ref": "Art.7",
    "title": "Breach notification",
-   "summary": "Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach; the Executive Regulations add notice to affected individuals within three working days.",
+   "summary": "Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
    "concepts": [
     "breach_notification",
     "incident_response",
@@ -75,7 +172,24 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "availability",
+    "privacy",
+    "transparency"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "notification procedure and filed notices",
+    "incident response plan and incident tickets",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.7",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.8",
@@ -85,7 +199,47 @@
    "concepts": [
     "governance",
     "personal_data"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.8",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
+  },
+  {
+   "control_id": "PDPL:Art.9",
+   "ref": "Art.9",
+   "title": "Duties of the data protection officer",
+   "summary": "The data protection officer monitors compliance, runs periodic assessments, handles requests, reports breaches to the Centre, keeps the processing record current and trains staff.",
+   "concepts": [
+    "governance",
+    "personal_data"
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "approved policy with owner and review date",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.9",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.12",
@@ -95,7 +249,22 @@
    "concepts": [
     "personal_data",
     "legal_compliance"
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "accountability",
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities",
+   "required_evidence": [
+    "records of processing and data flow map",
+    "legal register with owners"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.12",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   },
   {
    "control_id": "PDPL:Art.14",
@@ -113,7 +282,27 @@
       "personal_data"
      ]
     }
-   ]
+   ],
+   "framework_id": "PDPL",
+   "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+   "security_objective": [
+    "privacy"
+   ],
+   "applicable_scope": "Processing of personal data of individuals in Egypt, including by foreign entities (personal data)",
+   "required_evidence": [
+    "transfer register and approvals or licences",
+    "records of processing and data flow map"
+   ],
+   "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025 - Art.14",
+   "review_status": "needs_legal_verification",
+   "summary_kind": "team-written educational summary, not the official text",
+   "verification_status": "secondary_source_checked"
   }
- ]
+ ],
+ "version": "Law No. 151 of 2020; Executive Regulations: Ministerial Decision No. 816 of 2025",
+ "source_reference": "Official Gazette, 15 July 2020 (Law No. 151 of 2020); Executive Regulations issued November 2025",
+ "licence": "Egyptian law (public); English summaries paraphrased from secondary translations",
+ "coverage": "10 selected articles",
+ "review_status": "needs_legal_verification",
+ "verification_note": "Articles 2 to 9, 12 and 14 were checked on 2026-12-24 against an unofficial English translation and law-firm guidance. The Arabic Official Gazette text prevails; a lawyer has to confirm it."
 }
