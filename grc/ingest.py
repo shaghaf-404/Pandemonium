@@ -18,6 +18,7 @@ Limits are configurable with environment variables (see LIMITS).
 import base64
 import binascii
 import hashlib
+import itertools
 import os
 import re
 import shutil
@@ -25,6 +26,8 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+import arabic
 
 
 def limit(name, default):
@@ -51,7 +54,6 @@ class IngestError(ValueError):
         super().__init__(message)
 
 
-ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 ORDINALS = {
     "الأولى": 1, "الاولى": 1, "الأول": 1, "الثانية": 2, "الثاني": 2, "الثالثة": 3, "الثالث": 3,
     "الرابعة": 4, "الرابع": 4, "الخامسة": 5, "الخامس": 5, "السادسة": 6, "السادس": 6,
@@ -79,38 +81,95 @@ NORMATIVE = re.compile(
     r"(يجب|يلتزم|تلتزم|يتعين|لا يجوز|يحظر|يُحظر|على .{0,30}أن)", re.IGNORECASE)
 
 
-BIDI_CONTROLS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]")
-
-
 def normalize(text):
-    text = BIDI_CONTROLS.sub("", text)                           # bidi embedding marks from PDF extraction
-    text = text.translate(ARABIC_DIGITS).replace("\u0640", "")   # Arabic-Indic digits, tatweel
-    text = re.sub(r"([\u0600-\u06FF])(\d)", r"\1 \2", text)       # "عن2" -> "عن 2"
-    text = re.sub(r"(\d)([\u0600-\u06FF])", r"\1 \2", text)
-    return text.replace("\u00a0", " ")
+    """Repair extraction artifacts; the wording (and diacritics) stays as written. See arabic.py."""
+    return arabic.repair(text)
+
+
+ARABIC_WORD = re.compile("[\u0621-\u064a\u064b-\u065f\u0670]+")
+LAM_ALEF = re.compile("[\u0627\u0623\u0625\u0622]\u0644")   # how pdftotext writes the reversed ligature
+SENTENCE_END = re.compile("[.!?:\u061f]$")
+
+
+def restore_ligatures(text, spelled):
+    """Undo pdftotext's reversed lam-alef using words that are spelled correctly in ``spelled``."""
+    bare = lambda word: arabic.DIACRITICS.sub("", word)
+    vocabulary = {bare(word): word for word in ARABIC_WORD.findall(arabic.repair(spelled))}
+
+    def fix(match):
+        word = match[0]
+        spots = [m.start() for m in LAM_ALEF.finditer(word)][:4]
+        for size in range(0, len(spots) + 1):
+            for chosen in itertools.combinations(spots, size):
+                letters = list(word)
+                for at in chosen:
+                    letters[at], letters[at + 1] = letters[at + 1], letters[at]
+                candidate = "".join(letters)
+                if bare(candidate) in vocabulary and bare(candidate) != "\u0627\u0644":
+                    # pdftotext may also misplace diacritics, so take pypdf's spelling for those words.
+                    return vocabulary[bare(candidate)] if candidate != bare(candidate) else candidate
+        return word
+    # A diacritic cannot start a word: drop the space pdftotext puts before one.
+    return ARABIC_WORD.sub(fix, re.sub(" (?=[\u064b-\u065f\u0670])", "", text))
+
+
+def reorder_rtl(line):
+    """Put a mixed Arabic/English line from pdftotext back in reading order.
+
+    pdftotext wraps each right-to-left run in RLE ... PDF but writes the runs left to
+    right. When text sits outside those runs on a mainly Arabic line, reverse the runs.
+    """
+    pieces, current, depth = [], "", 0
+    for char in line:
+        if char == "\u202b" and depth == 0:
+            pieces.append(current)
+            current = ""
+        current += char
+        if char in "\u202a\u202b":
+            depth += 1
+        elif char == "\u202c" and depth:
+            depth -= 1
+            if depth == 0:
+                pieces.append(current)
+                current = ""
+    pieces.append(current)
+    pieces = [p for p in pieces if p.strip()]
+    runs = sum(1 for p in pieces if p.startswith("\u202b"))
+    if not runs or runs == len(pieces):
+        return line
+    if len(re.findall("[\u0621-\u064a]", line)) < len(re.findall("[A-Za-z]", line)):
+        return line
+    return " ".join(p.strip() for p in reversed(pieces))
 
 
 def arabic_page(path, index):
-    """Arabic page text in logical order via pypdf, with paragraphs rebuilt from line lengths.
+    """Arabic page text in logical order, with paragraphs rebuilt from line lengths.
 
-    pdftotext reverses the lam-alef ligature (لا -> ال), which corrupts words such as
-    الاحتفاظ and خلال. pypdf's plain extraction keeps the logical order. Its lines are
-    visual lines, so a line nearly as long as the longest one is treated as wrapped.
+    Neither extractor is right on its own. pdftotext orders words and digits correctly
+    but reverses the lam-alef ligature (لا -> ال). pypdf spells words correctly but, for
+    some producers (e.g. PDFs printed by Chrome) and versions, puts words, digits or
+    punctuation in visual order. So the order comes from pdftotext, the spelling from pypdf.
     """
     try:
         from pypdf import PdfReader
     except ImportError:
         return None
     try:
-        text = PdfReader(str(path)).pages[index].extract_text() or ""
-    except Exception:  # noqa: BLE001 - fall back to pdftotext output
+        spelled = PdfReader(str(path)).pages[index].extract_text() or ""
+        ordered = run(["pdftotext", "-f", str(index + 1), "-l", str(index + 1), "-enc", "UTF-8", str(path), "-"],
+                      LIMITS["extract_timeout_sec"]).stdout.decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 - fall back to the layout text
         return None
+    ordered = arabic.CONTROLS.sub("", "\n".join(reorder_rtl(line) for line in ordered.split("\n")))
+    # Bidi leaves a clause number outside its brackets: "()1" or ")1(" -> "(1)".
+    ordered = re.sub(r"(?:\(\)|\)\()([0-9\u0660-\u0669]+)|\)([0-9\u0660-\u0669]+)\(",
+                     lambda m: f"({m[1] or m[2]})", ordered)
+    text = restore_ligatures(ordered, spelled)
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     if not lines:
         return None
-    longest = max(len(line) for line in lines)
     paragraphs, current = [], ""
-    for line in lines:
+    for position, line in enumerate(lines):
         if heading(line):
             if current:
                 paragraphs.append(current)
@@ -118,7 +177,8 @@ def arabic_page(path, index):
             current = ""
             continue
         current = f"{current} {line}".strip()
-        if len(line) < 0.85 * longest:
+        following = lines[position + 1] if position + 1 < len(lines) else ""
+        if SENTENCE_END.search(line) or not following or heading(following):
             paragraphs.append(current)
             current = ""
     if current:
@@ -150,6 +210,7 @@ def heading(paragraph):
 
 
 def injection_flags(text):
+    text = arabic.clean(text)
     return sorted({label for pattern, label in INJECTION if pattern.search(text)})
 
 
@@ -279,19 +340,21 @@ def ingest(record):
                    "methods": {m: sum(1 for *_, x in pages if x == m) for m in sorted({x for *_, x in pages})}})
 
     clauses, page_report, article = [], [], None
-    for number, content, method in pages:
-        content = normalize(content)
+    for number, raw_content, method in pages:
+        content = normalize(raw_content)
         page_report.append({"page": number, "method": method, "chars": len(content.strip()), "language": language(content)})
-        blocks = []
-        for block in re.split(r"\n\s*\n", content.strip()):
-            part = []
-            for line in block.splitlines():
-                if heading(line.strip()) and part:
-                    blocks.append(" ".join(part))
-                    part = []
-                part.append(line.strip())
-            blocks.append(" ".join(part))
-        for block in blocks:
+        blocks = []                                # (normalized, as extracted)
+        for raw_block in re.split(r"\n\s*\n", raw_content.strip()):
+            part, raw_part = [], []
+            for raw_line in raw_block.splitlines():
+                line = normalize(raw_line).strip()
+                if heading(line) and part:
+                    blocks.append((" ".join(part), "\n".join(raw_part)))
+                    part, raw_part = [], []
+                part.append(line)
+                raw_part.append(raw_line)
+            blocks.append((" ".join(part), "\n".join(raw_part)))
+        for block, raw in blocks:
             paragraph = " ".join(block.split())
             if not paragraph:
                 continue
@@ -304,7 +367,9 @@ def ingest(record):
                 cite = f"{article} (page {number})" if article else f"page {number}, paragraph {len(clauses) + 1}"
                 clause = {"clause_id": clause_id, "page": number, "text": chunk, "article": article,
                           "citation": cite, "language": language(chunk), "extraction": method,
-                          "normative": bool(NORMATIVE.search(chunk)), "untrusted": True}
+                          "normative": bool(NORMATIVE.search(arabic.clean(chunk))), "untrusted": True}
+                if chunk_number == 1 and raw.strip() and " ".join(raw.split()) != paragraph:
+                    clause["original_text"] = raw.strip()     # as extracted, before normalization
                 if chunk_number == 1:
                     first_id = clause_id
                 else:

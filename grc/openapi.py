@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_FILES = {
-    "AssetProfile": ROOT / "contracts/schemas/asset_profile.schema.json",
+    "AssetProfile": ROOT / "grc/schemas/asset_profile.strict.schema.json",
     "Finding": ROOT / "red/schemas/finding.schema.json",
     "Incident": ROOT / "contracts/schemas/incident.schema.json",
     "Treatment": ROOT / "contracts/schemas/treatment.schema.json",
@@ -97,7 +97,7 @@ def convert(schema, prefix):
             if isinstance(node.get("enum"), list) and None in node["enum"]:
                 node["enum"] = [v for v in node["enum"] if v is not None]
                 node["nullable"] = True
-            if "$ref" in node and node["$ref"].startswith("common.schema.json#/definitions/"):
+            if "$ref" in node and "common.schema.json#/definitions/" in node["$ref"]:
                 node["$ref"] = "#/components/schemas/Common_" + node["$ref"].rsplit("/", 1)[-1]
             for value in node.values():
                 walk(value)

@@ -90,6 +90,15 @@ class IngestionTest(GrcFixture):
         cites = [r["clause"]["citation"] for r in report["requirements"]]
         self.assertIn("المادة 3 (page 1)", cites)
 
+    @unittest.skipUnless(has_ocr(), "tesseract with ara+eng is not installed")
+    def test_scanned_english_pdf_uses_ocr(self):
+        status, report = self.call("/api/v1/compliance/map", {
+            "source": "Synthetic scanned circular", "pdf_base64": pdf("synthetic_circular_en_scanned.pdf"),
+            "frameworks": ["PCIDSS", "ISO27001"]})
+        self.assertEqual(status, 201)
+        self.assertEqual(report["pages"][0]["method"], "ocr")
+        self.assertIn("Article 1 (page 1)", [r["clause"]["citation"] for r in report["requirements"]])
+
     def test_unsafe_and_broken_uploads_are_rejected(self):
         cases = {
             "corrupted_pdf": base64.b64encode(b"%PDF-1.4\n%garbage that is not a pdf\n").decode(),

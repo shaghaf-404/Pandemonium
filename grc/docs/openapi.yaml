@@ -37,11 +37,15 @@ components:
       type: string
       pattern: ^T[0-9]{4}(\.[0-9]{3})?$
     AssetProfile:
-      title: Pandemonium asset profile
-      description: What GRC publishes about each lab asset at the start of a round (GRC to Red and Blue, DRAFT).
+      title: GRC asset profile (strict)
+      description: 'What GRC accepts, stores and publishes (SRS M01-01/02). Stricter than contracts/schemas/asset_profile.schema.json:
+        every document valid here is also valid there, so Red and Blue readers are unaffected.'
       type: object
       required:
       - asset_id
+      - hostname
+      - ip_or_url
+      - owner
       - criticality_tier
       - rto_minutes
       - wrt_minutes
@@ -55,12 +59,15 @@ components:
           $ref: '#/components/schemas/Common_exercise_run_id'
         hostname:
           type: string
+          minLength: 1
+          pattern: \S
         ip:
           type: string
         ip_or_url:
           type: string
           minLength: 1
           description: Address Red targets, as named in the handout interface table (p. 13). Must be inside Red's allowlist.
+          pattern: \S
         zone:
           type: string
           enum:
@@ -94,9 +101,13 @@ components:
           type: array
           items:
             type: string
+            pattern: \S
           description: For example ISO27001:2022, NIST-CSF-2.0, PDPL.
+          minItems: 1
         owner:
           type: string
+          minLength: 1
+          pattern: \S
     Finding:
       title: Pandemonium Red Finding
       description: Verified finding Red publishes to Blue and GRC (CNC 418). Owned by Red. Patterns mirror contracts/schemas/common.schema.json.

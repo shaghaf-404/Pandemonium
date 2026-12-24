@@ -22,6 +22,7 @@ from referencing import Registry, Resource
 import llm
 from auth import Directory
 import recovery
+import assets as asset_rules
 from recovery import RecoveryValidationError, validate_objectives, validate_plan
 from compliance import assess_compliance, extract_document, objects, text_field
 from governance import IMPACTS, after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
@@ -97,7 +98,7 @@ def validator(path, registry):
 COMMON = json.loads((SCHEMAS / "common.schema.json").read_text())
 REGISTRY = Registry().with_resource(COMMON["$id"], Resource.from_contents(COMMON))
 RUN = Draft7Validator(COMMON["definitions"]["exercise_run_id"])
-ASSET = validator(SCHEMAS / "asset_profile.schema.json", REGISTRY)
+ASSET = asset_rules.STRICT  # stricter than the shared contract; see assets.py
 FINDING = validator(ROOT / "red/schemas/finding.schema.json", REGISTRY)
 INCIDENT = validator(SCHEMAS / "incident.schema.json", REGISTRY)
 TREATMENT = validator(SCHEMAS / "treatment.schema.json", REGISTRY)
@@ -238,8 +239,10 @@ class UsageMeter:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, database, reviewers=None, users=None, corpus=None, lock=None, **kwargs):
+    def __init__(self, *args, assets, database, reviewers=None, users=None, corpus=None, lock=None,
+                 quarantine=None, **kwargs):
         self.assets = assets
+        self.quarantine = quarantine if quarantine is not None else {}
         self.database = database
         self.reviewers = reviewers if reviewers is not None else {}
         self.users = users if users is not None else {}
@@ -514,9 +517,13 @@ class Handler(BaseHTTPRequestHandler):
             if request.path == "/api/v1/assets/profile":
                 asset_id = params.get("asset_id", [None])[0]
                 if asset_id is None:
-                    self.respond(200, [publish(profile) for profile in self.assets.values()])
+                    self.respond(200, [publish(profile) for profile in list(self.assets.values())
+                                       if not asset_rules.violations(profile)])
+                elif asset_id in self.quarantine:
+                    self.respond(409, {"error": f"Asset {asset_id} is quarantined: its stored profile is incomplete",
+                                       "violations": self.quarantine[asset_id]["violations"]})
                 else:
-                    self.respond(200, publish(self.assets[asset_id]))
+                    self.respond(200, publish(asset_rules.validate(self.assets[asset_id])))
                 return
             if request.path in {"/api/v1/risk", "/api/v1/after-action"}:
                 asset_id = params.get("asset_id", [""])[0]
@@ -951,6 +958,7 @@ class Handler(BaseHTTPRequestHandler):
             "corpus": {"frameworks": len(self.corpus.frameworks), "controls": len(self.corpus.controls),
                        "indexed_document_clauses": len(getattr(self.corpus, "documents", []))},
             "assets": len(self.assets),
+            "assets_quarantined": sorted(self.quarantine),
             "time": now(),
         }
 
@@ -1005,12 +1013,14 @@ class Handler(BaseHTTPRequestHandler):
         level = record.get("criticality_level")
         record = {key: value for key, value in record.items()
                   if key not in ("profile_version", "updated_at", "updated_by", "criticality_level")}
-        ASSET.validate(record)
+        asset_rules.validate(record)
         if level is not None and level != CRITICALITY_LEVEL[record["criticality_tier"]]:
             raise ValueError("criticality_level does not match criticality_tier")
-        validate_objectives(record)
         reviewer = self.authorize("manage_assets")
         with self.lock:
+            duplicates = asset_rules.duplicate_violations(record, self.assets)
+            if duplicates:
+                raise asset_rules.AssetValidationError(record["asset_id"], duplicates)
             current = self.assets.get(record["asset_id"])
             version = (current or {}).get("profile_version", 1 if current else 0) + 1
             profile = {**record, "profile_version": version, "updated_at": now()}
@@ -1020,6 +1030,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("INSERT INTO asset_versions VALUES (?, ?, ?)",
                            (record["asset_id"], version, json.dumps(profile)))
             self.assets[record["asset_id"]] = profile
+            self.quarantine.pop(record["asset_id"], None)
         invalidated = self.revalidate_plans(profile)
         body = publish(profile)
         if invalidated:
@@ -1030,22 +1041,23 @@ class Handler(BaseHTTPRequestHandler):
         """All-or-nothing import of asset profiles. Every profile must pass schema and BIA validation."""
         self.authorize("manage_assets")
         items = objects(record.get("assets"), "assets", limit=500)
-        problems, seen = [], set()
+        items = [{k: v for k, v in item.items() if k not in asset_rules.SERVER_KEYS} for item in items]
+        problems, batch = [], {}
         for index, item in enumerate(items):
-            item = {k: v for k, v in item.items() if k not in ("profile_version", "updated_at", "updated_by", "criticality_level")}
             subject = item.get("asset_id", f"assets[{index}]")
-            try:
-                ASSET.validate(item)
-                validate_objectives(item)
-                if item["asset_id"] in seen:
-                    raise ValueError(f"Duplicate asset_id {item['asset_id']} in import")
-                seen.add(item["asset_id"])
-            except ValidationError as exc:
-                problems.append({"subject": subject, "violations": [{"constraint": "schema", "message": exc.message}]})
-            except RecoveryValidationError as exc:
-                problems.append({"subject": subject, "violations": exc.violations})
-            except ValueError as exc:
-                problems.append({"subject": subject, "violations": [{"constraint": "duplicate", "message": str(exc)}]})
+            found = asset_rules.violations(item)
+            if not found:
+                if item["asset_id"] in batch:
+                    found = [asset_rules.violation("duplicate", "asset_id",
+                                                   f"Duplicate asset_id {item['asset_id']} in import")]
+                else:
+                    incoming = {i.get("asset_id") for i in items if isinstance(i.get("asset_id"), str)}
+                    stored_others = {k: v for k, v in list(self.assets.items()) if k not in incoming}
+                    found = asset_rules.duplicate_violations(item, {**stored_others, **batch})
+            if found:
+                problems.append({"subject": subject, "violations": found})
+            else:
+                batch[item["asset_id"]] = item
         if problems:
             self.respond(422, {"error": f"Import rejected: {len(problems)} invalid asset profile(s); nothing was saved",
                                "invalid": problems})
@@ -1054,12 +1066,12 @@ class Handler(BaseHTTPRequestHandler):
         for item in items:
             current = self.assets.get(item["asset_id"])
             version = (current or {}).get("profile_version", 1 if current else 0) + 1
-            profile = {**{k: v for k, v in item.items() if k not in ("profile_version", "updated_at", "updated_by", "criticality_level")},
-                       "profile_version": version, "updated_at": now()}
+            profile = {**item, "profile_version": version, "updated_at": now()}
             with self.lock:
                 with closing(sqlite3.connect(self.database)) as db, db:
                     db.execute("INSERT INTO asset_versions VALUES (?, ?, ?)", (profile["asset_id"], version, json.dumps(profile)))
                 self.assets[profile["asset_id"]] = profile
+                self.quarantine.pop(profile["asset_id"], None)
             stored.append({"asset_id": profile["asset_id"], "profile_version": version,
                            "recovery_plans_invalidated": self.revalidate_plans(profile)})
         self.respond(200, {"imported": stored})
@@ -1525,13 +1537,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def load_assets(path):
+    """The startup inventory. Any invalid or duplicated profile stops the server."""
+    records = json.loads(path.read_text())
+    if not isinstance(records, list):
+        raise asset_rules.AssetValidationError(path.name, [asset_rules.violation(
+            "type", "assets", "The asset file must contain a JSON list")])
     assets = {}
-    for profile in json.loads(path.read_text()):
-        ASSET.validate(profile)
-        validate_objectives(profile)  # initial configuration must satisfy RTO + WRT <= MTD
+    for record in records:
+        profile = asset_rules.validate(asset_rules.upgrade_legacy(record))
         asset_id = profile["asset_id"]
         if asset_id in assets:
             raise ValueError(f"Duplicate asset_id {asset_id}")
+        duplicates = asset_rules.duplicate_violations(profile, assets)
+        if duplicates:
+            raise asset_rules.AssetValidationError(asset_id, duplicates)
         assets[asset_id] = profile
     return assets
 
@@ -1560,7 +1579,7 @@ def main():
         parser.exit(2, f"error: {args.assets}: {exc}\n")
     init_db(args.db)
     corpus = Corpus()
-    restore_state(args.db, assets, corpus)
+    quarantine = restore_state(args.db, assets, corpus)
     if not args.no_seed:
         seed(args.db)
     users = json.loads(args.users.read_text()) if args.users else {}
@@ -1568,7 +1587,8 @@ def main():
         Directory(users, reviewers)
     except ValueError as exc:
         parser.exit(2, f"error: {args.users}: {exc}\n")
-    handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, users=users, corpus=corpus)
+    handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, users=users, corpus=corpus,
+                      quarantine=quarantine)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:
         print(f"GRC listening on {args.host}:{server.server_port} ({llm.describe()['mode']} mapping)", flush=True)
         server.serve_forever()
@@ -1596,21 +1616,26 @@ def seed(path):
 
 
 def restore_state(path, assets, corpus):
-    """Apply stored asset versions and reviewed crosswalk decisions after a restart."""
+    """Apply stored asset versions and reviewed crosswalk decisions after a restart.
+
+    Returns the quarantined assets: those whose stored data is incomplete or invalid
+    and that have no valid profile to publish. Their rows stay in the database.
+    """
+    quarantine = {}
     with closing(sqlite3.connect(path)) as db:
-        for asset_id, payload in db.execute(
-            "SELECT asset_id, payload FROM asset_versions a WHERE version = (SELECT MAX(version) FROM asset_versions b WHERE b.asset_id = a.asset_id)"
-        ):
-            profile = json.loads(payload)
-            try:
-                validate_objectives(profile)
-            except RecoveryValidationError as exc:
-                # A database written before the invariant existed may hold an invalid version: keep the
-                # last valid one in service and report the rejected version instead of loading it.
-                print(f"warning: ignored stored profile version {profile.get('profile_version')} of {asset_id}: {exc}",
-                      file=sys.stderr, flush=True)
+        for asset_id, payload in db.execute("SELECT asset_id, payload FROM asset_versions ORDER BY asset_id, version"):
+            profile = asset_rules.upgrade_legacy(json.loads(payload))
+            found = asset_rules.violations(profile)
+            if found:
+                # Keep the last valid version in service and report this one instead of loading it.
+                print(f"warning: ignored stored profile version {profile.get('profile_version')} of {asset_id}: "
+                      + "; ".join(v["message"] for v in found), file=sys.stderr, flush=True)
+                quarantine[asset_id] = {"asset_id": asset_id, "profile_version": profile.get("profile_version"),
+                                        "violations": found}
                 continue
             assets[asset_id] = profile
+            quarantine.pop(asset_id, None)
+        quarantine = {key: value for key, value in quarantine.items() if key not in assets}
         superseded = {row[0] for row in db.execute("SELECT report_id FROM documents WHERE status = 'superseded'")}
         for report_id, payload in db.execute("SELECT report_id, payload FROM compliance_reports ORDER BY created_at"):
             if report_id not in superseded:
@@ -1622,6 +1647,7 @@ def restore_state(path, assets, corpus):
                 corpus.links = [l for l in corpus.links if {l["source"], l["target"]} != {source, target}]
             else:
                 corpus.add_link(source, target, relationship, rationale, "human_approved", reviewer)
+    return quarantine
 
 
 def init_db(path):

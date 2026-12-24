@@ -7,6 +7,7 @@ retrieved context; its output is validated against that context before use.
 Every result is a proposal that a human reviewer confirms.
 """
 
+import arabic
 import hashlib
 import json
 import math
@@ -66,11 +67,6 @@ SCOPE_WORDS = {
     "account_data": ["cardholder", "account data", "pan"],
 }
 UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
-AR_UNITS = {"يوم": ("day", 1), "يوما": ("day", 1), "أيام": ("day", 1), "ايام": ("day", 1),
-            "أسبوع": ("week", 7), "أسابيع": ("week", 7), "شهر": ("month", 30), "شهرا": ("month", 30),
-            "أشهر": ("month", 30), "شهور": ("month", 30), "سنة": ("year", 365), "سنوات": ("year", 365),
-            "عام": ("year", 365), "أعوام": ("year", 365), "ساعة": ("hour", 0), "ساعات": ("hour", 0)}
-AR_UNIT = "(" + "|".join(sorted(AR_UNITS, key=len, reverse=True)) + ")"
 CITATION = re.compile(
     r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Rule|Regulation|Chapter|Paragraph|Requirement|§|المادة)\s*"
     r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
@@ -103,12 +99,12 @@ def tokens(text):
 
 
 def concepts_in(text):
-    lowered = " " + text.casefold() + " "
+    lowered = " " + arabic.clean(text).casefold() + " "
     return sorted(name for name, phrases in CONCEPTS.items() if any(phrase in lowered for phrase in phrases))
 
 
 def scopes_in(text):
-    lowered = text.casefold()
+    lowered = arabic.clean(text).casefold()
     found = [scope for scope, words in SCOPE_WORDS.items() if any(word in lowered for word in words)]
     return found or ["records"]
 
@@ -143,6 +139,9 @@ def extract_obligations(text):
     if re.search(r"\bpatch", lowered):
         for match in re.finditer(r"within\s+(\d+)\s+(day|week|month)s?", lowered):
             found.append({"type": "patch_within_days", "days": int(match[1]) * UNIT_DAYS[match[2]], "scope": ["systems"]})
+    if re.search(r"(access request|request(?:s)? (?:for|of) access|right of access)", lowered):
+        for match in re.finditer(r"within\s+(\d+)\s+(day|week|month)s?", lowered):
+            found.append({"type": "access_request_within_days", "days": int(match[1]) * UNIT_DAYS[match[2]], "scope": scope})
     if deletion_words and re.search(r"(on|upon|at the) request|right to (erasure|be forgotten)", lowered):
         found.append({"type": "erase_on_request", "scope": scope})
     if re.search(r"(transfer|send|move)\w*\b.*\b(abroad|outside|cross-border|another country)", lowered) and re.search(
@@ -151,39 +150,12 @@ def extract_obligations(text):
         found.append({"type": "transfer_restricted", "scope": scope})
     if re.search(r"portab|machine-readable format", lowered):
         found.append({"type": "portability_right", "scope": scope})
-    found += arabic_obligations(text, scope)
+    found += arabic.obligations(text, scope)
     unique = []
     for item in found:
         if item not in unique:
             unique.append(item)
     return unique
-
-
-def arabic_obligations(text, scope):
-    """Measurable obligations in Arabic regulatory text (digits already normalized by ingest)."""
-    found = []
-    retain = re.search(r"(الاحتفاظ|يحتفظ|تحتفظ|حفظ)", text)
-    delete = re.search(r"(حذف|محو|إتلاف)", text)
-    notify = re.search(r"(إخطار|إبلاغ|إعلام|يخطر|تخطر|يبلغ)", text)
-    for match in re.finditer(r"(لا تقل عن|لا يقل عن|على الأقل|بحد أدنى)\s*(\d+)\s*" + AR_UNIT, text):
-        unit, days = AR_UNITS[match[3]]
-        if retain and days:
-            found.append({"type": "retention_min_days", "days": int(match[2]) * days, "scope": scope})
-    for match in re.finditer(r"(خلال|في موعد أقصاه|لا تتجاوز|لا يتجاوز|بحد أقصى)\s*(\d+)\s*" + AR_UNIT, text):
-        unit, days = AR_UNITS[match[3]]
-        value = int(match[2])
-        if notify:
-            item = {"type": "notify_within_hours", "hours": value if unit == "hour" else value * days * 24, "scope": scope}
-            if "المركز" in text:
-                item["audience"] = "PDPC"
-            found.append(item)
-        elif delete and days:
-            found.append({"type": "retention_max_days", "days": value * days, "scope": scope})
-    if delete and re.search(r"(بناء على طلب|بناءً على طلب|عند طلب)", text):
-        found.append({"type": "erase_on_request", "scope": scope})
-    if re.search(r"نقل البيانات", text) and re.search(r"(خارج|دولة أجنبية)", text) and re.search(r"(ترخيص|تصريح|لا يجوز|يحظر)", text):
-        found.append({"type": "transfer_restricted", "scope": scope})
-    return found
 
 
 class Corpus:
