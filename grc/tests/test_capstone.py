@@ -306,11 +306,26 @@ class LlmMappingTest(unittest.TestCase):
         self.assertEqual((report["engine"]["ai_clauses"], report["engine"]["ai_skipped_by_time_limit"]), (2, 68))
         self.assertEqual(report["requirements"][-1]["mappings"][0]["method"], "retrieval_heuristic")
 
+    def test_one_failed_call_does_not_hide_that_ai_was_used(self):
+        FakeLLM.reply = {"mappings": []}
+        clauses = [{"clause_id": f"c{i}", "text": f"Audit logs must be retained for a minimum of {i + 2} years."} for i in range(2)]
+        real, calls = llm.complete_json, []
+
+        def second_call_fails(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise llm.LLMError("timeout")
+            return real(*args, **kwargs)
+        with mock.patch.object(llm, "complete_json", second_call_fails):
+            engine = standards_engine.map_document(self.corpus, clauses, "doc", ["PCIDSS"])["engine"]
+        self.assertEqual((engine["used_llm"], engine["ai_clauses"], len(engine["llm_errors"])), (True, 1, 1))
+
     def test_spof_explanations_are_checked_against_the_graph(self):
         FakeLLM.reply = {"threats": [], "spof_explanations": [
             {"asset_id": "DB-01", "explanation": "Both dependent services stop when the database is lost.",
              "mitigation": "Add a tested replica."},
             {"asset_id": "APP-01", "explanation": "An outage would cost 987654 dollars per hour."},
+            {"asset_id": "APP-01", "explanation": "Its loss stops 2 critical services."},
             {"asset_id": "WEB-01", "explanation": "The web server is also a single point of failure."}]}
         model = json.loads((GRC / "examples/threat_model.json").read_text())
         result = resilience.dependency_review({**model, "ai_assist": True})
@@ -321,7 +336,21 @@ class LlmMappingTest(unittest.TestCase):
         self.assertNotIn("ai_explanation", spofs["APP-01"])
         self.assertEqual({r["reason"] for r in result["ai_rejected_output"]},
                          {"explanation contains a figure that is not in the data",
+                          "explanation miscounts the critical services",
                           "asset is not a computed single point of failure"})
+
+    def test_summary_that_contradicts_the_records_is_not_shown(self):
+        """A real local model once gave the tolerable downtime (60) as the measured downtime (6)."""
+        measured = [{"incident_id": "inc-0042", "observed_minutes": 6.0, "mtd_minutes": 60}]
+        facts = {"downtime": server.downtime_sentence(measured), "residual_risk": 8}
+        self.assertIn("down for 6 minutes", facts["downtime"])
+        for text, good in (("The service was down for 6 minutes, within the maximum tolerable downtime of 60 minutes.", True),
+                           ("Observed downtime was 6 minutes. Residual risk is 8.", True),
+                           ("There were 60 minutes of observed downtime.", False),
+                           ("The service was down for 60 minutes.", False),
+                           ("The incident cost 5000 dollars.", False)):
+            with self.subTest(text):
+                self.assertEqual(server.summary_problem(text, facts, measured) is None, good)
 
     def test_unchanged_procedure_steps_stay_template(self):
         cache_off = mock.patch.dict(os.environ, {"GRC_LLM_CACHE": "0"})  # the same prompt gets two answers here

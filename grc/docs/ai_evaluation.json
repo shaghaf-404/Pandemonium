@@ -1,0 +1,504 @@
+{
+  "at": "2026-12-24T08:57:54.439783Z",
+  "model": "qwen2.5:3b",
+  "questions": 12,
+  "as_expected": {
+    "answerable": "8 of 8",
+    "unanswerable": "4 of 4"
+  },
+  "model_calls": 8,
+  "claims_kept": 17,
+  "claims_dropped_by_checks": 2,
+  "latency_sec": {
+    "min": 7.409,
+    "median": 14.7,
+    "max": 19.361
+  },
+  "tokens": {
+    "input": 4211,
+    "output": 984
+  },
+  "external_api_cost": 0,
+  "limits": "A small synthetic set. It checks citations and refusals, not general accuracy.",
+  "runtime": "Ollama container, CPU only, 4 virtual cores (Intel Xeon 2.1 GHz)",
+  "manual_review": {
+    "by": "Claude (AI assistant); a team member should repeat it",
+    "claims_read": 17,
+    "fully_supported_by_cited_text": 15,
+    "problems": [
+      "GDPR deadline, claim 2: true, but the cited Art. 33 text does not mention affected individuals",
+      "Transfer from Egypt, claim 2: supported by PDPL Art. 12, with an irrelevant extra GDPR citation"
+    ],
+    "off_topic": [
+      "Erasure, claim 2: a correct statement on data minimisation that was not asked for"
+    ]
+  },
+  "earlier_run": {
+    "note": "Same questions before the source and figure checks were added (2026-12-24T08:54Z)",
+    "claims_kept": 23,
+    "median_latency_sec": 16.5,
+    "problems_found_by_reading": "3 claims credited ISO/IEC 27001 or GDPR with the rule of another framework; these led to the checks in rag.contradiction"
+  },
+  "other_operations": {
+    "threat_modeling": {
+      "latency_ms": 49282,
+      "tokens": [
+        416,
+        520
+      ],
+      "threats_accepted": 4,
+      "threats_rejected": 0,
+      "spof_explanations": 2,
+      "same_request_again_sec": 0.0,
+      "found_before_the_fix": "One run called two services critical when one was; one run wrote values next to attribute names and all four threats were rejected"
+    },
+    "after_action_summary": {
+      "runs": 3,
+      "latency_ms": [
+        12895,
+        11391,
+        11196
+      ],
+      "downtime_correct": "3 of 3",
+      "text_of_last_run": "In exercise run-0042, WEB-01 experienced 1 incident that was contained with an isolation action. The incident resulted in 6 minutes of downtime, meeting the maximum tolerable downtime of 60 minutes. Response times met the exercise default targets. Lessons learned include reviewing Access Control and Vulnerability Management policies against relevant standards. Residual risk is assessed at 8 (inherent 20). Corrective actions include addressing the root cause, reviewing Access Control and Vulnerability Management policies, and aligning with ISO27001 and PCIDSS standards.",
+      "same_request_again_sec": 0.0,
+      "found_before_the_fix": "One run gave the 60-minute limit as the measured downtime (really 6 minutes); such a summary is now rejected"
+    }
+  },
+  "results": [
+    {
+      "question": "What is the deadline to notify the supervisory authority of a personal data breach under GDPR?",
+      "expected": [
+        "GDPR:Art.33"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "Under GDPR, notification to the supervisory authority must be within 72 hours of becoming aware of a personal data breach.",
+          "citations": [
+            "control:GDPR:Art.33"
+          ]
+        },
+        {
+          "text": "The notification to the supervisory authority is a separate requirement from notifying affected individuals.",
+          "citations": [
+            "control:GDPR:Art.33"
+          ]
+        }
+      ],
+      "cited": [
+        "GDPR:Art.33"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 2
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:56:14.144326Z",
+        "latency_ms": 12944,
+        "input_tokens": 639,
+        "output_tokens": 92,
+        "cached": false
+      }
+    },
+    {
+      "question": "Within how many hours must a breach be reported to the Egyptian Personal Data Protection Centre?",
+      "expected": [
+        "PDPL:Art.7"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "A breach must be reported to the Egyptian Personal Data Protection Centre within 72 hours of becoming aware of it.",
+          "citations": [
+            "control:PDPL:Art.7"
+          ]
+        },
+        {
+          "text": "If national security is involved, the breach must be reported immediately to the Egyptian Personal Data Protection Centre.",
+          "citations": [
+            "control:PDPL:Art.7"
+          ]
+        }
+      ],
+      "cited": [
+        "PDPL:Art.7"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 2
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:56:26.325711Z",
+        "latency_ms": 12180,
+        "input_tokens": 639,
+        "output_tokens": 92,
+        "cached": false
+      }
+    },
+    {
+      "question": "How long must audit log history be retained under PCI DSS?",
+      "expected": [
+        "PCIDSS:10.5.1"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "Audit log history must be retained for at least 12 months under PCI DSS.",
+          "citations": [
+            "control:PCIDSS:10.5.1"
+          ]
+        }
+      ],
+      "cited": [
+        "PCIDSS:10.5.1"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 1
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:56:33.736150Z",
+        "latency_ms": 7409,
+        "input_tokens": 430,
+        "output_tokens": 52,
+        "cached": false
+      }
+    },
+    {
+      "question": "Which NIST 800-53 control covers system backup?",
+      "expected": [
+        "NIST80053:CP-9"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "NIST 800-53 control CP-9 covers system backup.",
+          "citations": [
+            "control:NIST80053:CP-9"
+          ]
+        },
+        {
+          "text": "ISO27001 control A.8.13 also covers system backup.",
+          "citations": [
+            "control:ISO27001:A.8.13"
+          ]
+        }
+      ],
+      "cited": [
+        "ISO27001:A.8.13",
+        "NIST80053:CP-9"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 2
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:56:43.033602Z",
+        "latency_ms": 9297,
+        "input_tokens": 345,
+        "output_tokens": 93,
+        "cached": false
+      }
+    },
+    {
+      "question": "Is multi-factor authentication required for access to the cardholder data environment?",
+      "expected": [
+        "PCIDSS:8.4.2"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "According to PCI DSS v4.0.1, multi-factor authentication is required for all access into the cardholder data environment.",
+          "citations": [
+            "control:PCIDSS:8.4.2"
+          ]
+        },
+        {
+          "text": "ISO/IEC 27001:2022 also requires secure authentication technologies and procedures, which may include multi-factor authentication.",
+          "citations": [
+            "control:ISO27001:A.8.5"
+          ]
+        },
+        {
+          "text": "NIST SP 800-53 Rev. 5 mandates uniquely identifying and authenticating organizational users with multi-factor authentication where required.",
+          "citations": [
+            "control:NIST80053:IA-2"
+          ]
+        }
+      ],
+      "cited": [
+        "ISO27001:A.8.5",
+        "NIST80053:IA-2",
+        "PCIDSS:8.4.2"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 3
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:57:00.553837Z",
+        "latency_ms": 17519,
+        "input_tokens": 422,
+        "output_tokens": 174,
+        "cached": false
+      }
+    },
+    {
+      "question": "What must happen to personal data when the data subject asks for erasure under GDPR?",
+      "expected": [
+        "GDPR:Art.17"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "Personal data must be erased without undue delay on valid request under GDPR Article 17.",
+          "citations": [
+            "control:GDPR:Art.17"
+          ]
+        },
+        {
+          "text": "Data minimization requires personal data to be adequate, relevant, and limited to what is necessary for the purpose.",
+          "citations": [
+            "control:GDPR:Art.5(1)(c)"
+          ]
+        },
+        {
+          "text": "When a data subject asks for erasure, GDPR Article 17 mandates that personal data be erased without undue delay.",
+          "citations": [
+            "control:GDPR:Art.17"
+          ]
+        }
+      ],
+      "cited": [
+        "GDPR:Art.17",
+        "GDPR:Art.5(1)(c)"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 0,
+        "supported_claims": 3
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:57:16.998680Z",
+        "latency_ms": 16444,
+        "input_tokens": 628,
+        "output_tokens": 139,
+        "cached": false
+      }
+    },
+    {
+      "question": "When may personal data be transferred outside Egypt?",
+      "expected": [
+        "PDPL:Art.14"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "Personal data may be transferred outside Egypt with a licence from the Centre and to a country with an equivalent level of protection under the Egypt Personal Data Protection Law.",
+          "citations": [
+            "control:PDPL:Art.14"
+          ]
+        },
+        {
+          "text": "Sensitive personal data can only be processed with explicit written consent and a licence, except where the law allows.",
+          "citations": [
+            "control:PDPL:Art.12",
+            "control:GDPR:Art.5(1)(c)"
+          ]
+        }
+      ],
+      "cited": [
+        "GDPR:Art.5(1)(c)",
+        "PDPL:Art.12",
+        "PDPL:Art.14"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [
+        {
+          "text": "Transfers of personal data outside Egypt must comply with the conditions of Chapter V of the EU General Data Protection Regulation (GDPR).",
+          "citations": [
+            "control:GDPR:Art.44"
+          ],
+          "reason": "names a different framework from the one it cites"
+        }
+      ],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 1,
+        "supported_claims": 2
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:57:36.360591Z",
+        "latency_ms": 19361,
+        "input_tokens": 605,
+        "output_tokens": 173,
+        "cached": false
+      }
+    },
+    {
+      "question": "What does ISO/IEC 27001 require for privileged access rights?",
+      "expected": [
+        "ISO27001:A.8.2"
+      ],
+      "status": "answered",
+      "method": "llm_rag",
+      "claims": [
+        {
+          "text": "ISO/IEC 27001 requires restricting and managing the allocation and use of privileged access rights.",
+          "citations": [
+            "control:ISO27001:A.8.2"
+          ]
+        },
+        {
+          "text": "ISO/IEC 27001 also requires setting rules for physical and logical access based on business and security requirements.",
+          "citations": [
+            "control:ISO27001:A.5.15"
+          ]
+        }
+      ],
+      "cited": [
+        "ISO27001:A.5.15",
+        "ISO27001:A.8.2"
+      ],
+      "as_expected": true,
+      "expected_evidence_retrieved": true,
+      "dropped_claims": [
+        {
+          "text": "ISO/IEC 27001 mandates allowing only the access users and processes need for their tasks, aligning with least privilege.",
+          "citations": [
+            "control:NIST80053:AC-6"
+          ],
+          "reason": "names a different framework from the one it cites"
+        }
+      ],
+      "quality": {
+        "citation_validity": 1.0,
+        "unsupported_claims": 1,
+        "supported_claims": 2
+      },
+      "note": null,
+      "inference": {
+        "model": "qwen2.5:3b",
+        "generated_at": "2026-12-24T08:57:54.438559Z",
+        "latency_ms": 18077,
+        "input_tokens": 503,
+        "output_tokens": 169,
+        "cached": false
+      }
+    },
+    {
+      "question": "What is the maximum fine in euros for a GDPR violation?",
+      "expected": "insufficient_evidence",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "claims": [],
+      "cited": [],
+      "as_expected": true,
+      "expected_evidence_retrieved": null,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": null,
+        "unsupported_claims": 0
+      },
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "question": "Which firewall product does PCI DSS require?",
+      "expected": "insufficient_evidence",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "claims": [],
+      "cited": [],
+      "as_expected": true,
+      "expected_evidence_retrieved": null,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": null,
+        "unsupported_claims": 0
+      },
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "question": "How many days of paid leave must an employer grant?",
+      "expected": "insufficient_evidence",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "claims": [],
+      "cited": [],
+      "as_expected": true,
+      "expected_evidence_retrieved": null,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": null,
+        "unsupported_claims": 0
+      },
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "question": "Who won the football match yesterday?",
+      "expected": "insufficient_evidence",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "claims": [],
+      "cited": [],
+      "as_expected": true,
+      "expected_evidence_retrieved": null,
+      "dropped_claims": [],
+      "quality": {
+        "citation_validity": null,
+        "unsupported_claims": 0
+      },
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    }
+  ]
+}

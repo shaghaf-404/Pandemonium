@@ -154,6 +154,10 @@ class GovernanceTest(GrcFixture):
             {"asset_id": "GHOST-9", "stride": "tampering", "scenario": "An asset that does not exist.", "evidence": ["zone"]},
             {"asset_id": "WEB-01", "stride": "magic", "scenario": "Not a STRIDE category at all.", "evidence": ["zone"]},
             {"asset_id": "WEB-01", "stride": "tampering", "scenario": "Claims evidence the record lacks.", "evidence": ["firmware"]},
+            {"asset_id": "WEB-01", "stride": "information_disclosure", "scenario": "Order records leak through the public site.",
+             "evidence": ["data_classes: pii"]},
+            {"asset_id": "WEB-01", "stride": "denial_of_service", "scenario": "Names an attribute with a false value.",
+             "evidence": ["data_classes: biometric"]},
         ]}}
         try:
             with mock.patch.dict(os.environ, {"GRC_LLM_BASE_URL": f"http://127.0.0.1:{fake.server_port}/v1",
@@ -164,8 +168,8 @@ class GovernanceTest(GrcFixture):
             fake.server_close()
         self.assertEqual(result["ai_status"], "ok")
         self.assertEqual([(t["asset_id"], t["stride"], t["provenance"]) for t in result["ai_suggested_threats"]],
-                         [("WEB-01", "spoofing", "ai_inferred")])
-        self.assertEqual(len(result["ai_rejected_output"]), 3)
+                         [("WEB-01", "spoofing", "ai_inferred"), ("WEB-01", "information_disclosure", "ai_inferred")])
+        self.assertEqual(len(result["ai_rejected_output"]), 4)
 
     def test_risk_reduction_and_confirmation_weighting(self):
         self.call("/api/v1/findings", example("finding.json"))

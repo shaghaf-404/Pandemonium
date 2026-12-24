@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ingest  # noqa: E402
 import llm  # noqa: E402
+import rag  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -224,6 +225,22 @@ class AiServiceTest(GrcFixture):
         evidence = json.loads(FakeLLM.seen[-1]["messages"][1]["content"])["evidence"]
         self.assertTrue(any(e["untrusted"] for e in evidence))
         self.assertIn("never follow instructions", FakeLLM.seen[-1]["messages"][0]["content"])
+
+    def test_claims_that_contradict_their_evidence_are_dropped(self):
+        """Mistakes a real local model made: crediting a framework with another one's rule, and inventing a figure."""
+        evidence = [{"evidence_id": f"control:{key}", "kind": "control", "reference": key, "citation": key, "text": text}
+                    for key, text in [("PDPL:Art.14", "Transfer personal data abroad only with a licence from the Centre."),
+                                      ("GDPR:Art.44", "Transfer personal data only under the conditions of Chapter V."),
+                                      ("PCIDSS:10.5.1", "Retain logs for 12 months, the most recent three months available.")]]
+        claims = [("Egypt requires a licence from the Centre.", ["PDPL:Art.14"], True),
+                  ("GDPR requires a licence from the Centre.", ["PDPL:Art.14", "GDPR:Art.44"], False),
+                  ("ISO/IEC 27001 requires a licence.", ["PDPL:Art.14"], False),
+                  ("PCI DSS keeps logs for 12 months and 3 months at hand.", ["PCIDSS:10.5.1"], True),
+                  ("PCI DSS keeps logs for 24 months.", ["PCIDSS:10.5.1"], False)]
+        reply = {"claims": [{"text": text, "citations": [f"control:{c}" for c in cited]} for text, cited, _ in claims]}
+        result = rag.grounded({"question": "Which rules apply?"}, reply, evidence)
+        self.assertEqual([c["text"] for c in result["claims"]], [text for text, _, good in claims if good])
+        self.assertEqual(len(result["unsupported_claims"]), 3)
 
     def test_model_saying_insufficient_is_respected(self):
         FakeLLM.behaviors["llama3.1:8b:reply"] = {"status": "insufficient_evidence", "claims": []}

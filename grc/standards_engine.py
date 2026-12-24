@@ -638,7 +638,7 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
     return {
         "source": source,
         "frameworks": frameworks,
-        "engine": {**llm.describe(), "used_llm": ai_clauses > 0 and not llm_errors, "llm_errors": llm_errors,
+        "engine": {**llm.describe(), "used_llm": ai_clauses > 0, "llm_errors": llm_errors,
                    "ai_clauses": ai_clauses, "ai_cached_clauses": ai_cached, "ai_skipped_by_time_limit": ai_skipped, "ai_time_limit_sec": ai_limit,
                    "retrieval": "tf-idf + concept vocabulary over pre-loaded catalogs"},
         "summary": {"clauses": len(requirements), **summary,

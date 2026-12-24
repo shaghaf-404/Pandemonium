@@ -17,6 +17,7 @@ is added to the server without being documented, or if the YAML file is out of d
 | Conflicts | `409` when a resubmission changes an immutable record or a decided policy is decided again. |
 | Idempotency | Re-sending an identical finding, incident or treatment returns the stored record (200) and changes nothing. |
 | Server errors | `503 {"error": "Storage temporarily unavailable; retry later", "reference": "…"}` or `500 {"error": "Internal error", "reference": "…"}`. No stack traces. |
+| Slow clients | A connection silent for 30 seconds is closed (408 if the body is incomplete). |
 | Limits | Body ≤ `GRC_MAX_BODY_MB` (1 MB); `/compliance/map` and `/sla/audit` ≤ `GRC_MAX_UPLOAD_MB` (40 MB). Larger or empty bodies get 422. |
 | Audit | Every write is appended to a hash-chained audit log (`GET /audit-log`) before the response is sent. |
 
@@ -27,7 +28,7 @@ Returns every asset profile, or one with `?asset_id=WEB-01`. Fields include `ass
 `criticality_tier` (`critical|high|medium|low`), `criticality_level` (1 = most critical), `rto_minutes`,
 `wrt_minutes`, `mtd_minutes`, `rpo_minutes`, `applicable_standards`, `owner`, `profile_version`.
 Every profile satisfies RTO + WRT ≤ MTD. Measured response time: see `benchmark_results.json`
-(n = 1000, average 2.5 ms, p95 3.2 ms, loopback).
+(n = 1000, average 1.9 ms, p95 2.1 ms, loopback).
 
 ### API-03 `POST /findings`
 A verified Red finding (`red/schemas/finding.schema.json`) or a SARIF 2.1.0 log. Rules:
@@ -40,7 +41,24 @@ curl -s -H "Content-Type: application/json" -d @grc/examples/finding.json http:/
 
 ### API-04 `POST /incidents`
 A Blue incident (`contracts/schemas/incident.schema.json`) with timeline and containment status. An incident may
-arrive before its finding; it is linked when the finding arrives. Timestamps out of order are rejected with 422.
+arrive before its finding; it is linked when the finding arrives. Timestamps out of order or without a time zone are rejected with 422.
+
+The optional field `xai_explanation` carries why Blue raised the incident. Every part is optional; plain text is accepted too.
+
+| Field | Meaning |
+|---|---|
+| `summary` | One or two sentences |
+| `kind`, `detector`, `rule_title`, `matched` | `rule`, `correlation`, `ml` or `deception`; what fired and on which conditions |
+| `model`, `score`, `threshold`, `confidence` | For a model: result against its threshold; confidence as low/medium/high or 0 to 1 |
+| `top_features` | List of `{feature, value, shap}` |
+| `playbook`, `containment_rationale` | Chosen response and why |
+
+```json
+"xai_explanation": {"kind": "rule", "summary": "One session read 40 object IDs in 30 seconds.", "confidence": "high"}
+```
+
+`GET /incidents?asset_id=WEB-01` returns incidents with `explanation: {provided, text, ...}`. Without one, `provided` is false and `text`
+is "Explanation not provided by the source system." The explanation never changes risk. A malformed one is 422.
 
 ## Asset profile validation
 
@@ -84,7 +102,7 @@ treatment with `status: "approved"`, `provenance: "human_approved"`, an `approva
 The approver must differ from the requester. Rejection uses `status: "rejected"` and `rejection_reason`.
 `GET /treatments?exercise_run_id=…` returns each treatment with its history, `workflow_state` and `signature_valid`.
 
-## All operations (53)
+## All operations (54)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -93,6 +111,7 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | POST | `/api/v1/assets/import` | All-or-nothing import of asset profiles |
 | POST | `/api/v1/findings` | API-03: verified finding (JSON) or Red SARIF 2.1.0 log; unverified findings get 422 |
 | POST | `/api/v1/incidents` | API-04: Blue incident with timeline and containment status |
+| GET | `/api/v1/incidents` | Blue incidents with their explanation, or a note that none was provided |
 | GET | `/api/v1/whoami` | Current user, roles and permissions |
 | GET | `/api/v1/audit-log` | Hash-chained audit log with integrity check |
 | GET | `/api/v1/health` | Storage, LLM, corpus and auth health |
@@ -163,8 +182,9 @@ Set them in the shell or in `grc/.env` (copy `.env.example`); the shell wins.
 | `GRC_LLM_FALLBACK_MODEL` | unset | Second model tried once after an error or timeout |
 | `GRC_LLM_API_KEY` | unset | Only for endpoints that need one; never commit it |
 | `GRC_LLM_ALLOW_REMOTE` | 0 | Non-loopback endpoints are refused unless 1 |
-| `GRC_LLM_TIMEOUT_SEC` | 30 | Per-call timeout |
+| `GRC_LLM_TIMEOUT_SEC` | 120 | Per-call timeout |
 | `GRC_LLM_DOCUMENT_SEC` | 90 | AI time for one uploaded document; later clauses are mapped with rules |
+| `GRC_LLM_CACHE` | 1 | Reuse an answer while model, prompt and data are unchanged; 0 = always ask |
 | `GRC_LLM_MONTHLY_TOKEN_BUDGET` | 0 (no cap) | Calls are refused (deterministic fallback) once the month's tokens reach it |
 | `GRC_LLM_MONTHLY_COST_LIMIT` | unset | Cap on estimated external API cost per month |
 | `GRC_LLM_INFRA_COST_PER_HOUR` | unset | Operator's rate for local inference; unset = infrastructure cost unknown |

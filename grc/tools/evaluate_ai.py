@@ -9,6 +9,7 @@ Twelve questions show how the feature behaves. They do not measure general accur
 
 import argparse
 import json
+import os
 import statistics
 import sys
 from pathlib import Path
@@ -46,7 +47,6 @@ def main():
         raise SystemExit("Set GRC_LLM_MODEL first (see grc/.env.example).")
     llm.CACHE_SIZE = 0
     llm.CACHE.clear()
-    import os
     os.environ["GRC_LLM_CACHE"] = "0"
     corpus, rows = Corpus(), []
     for question, expected, word in QUESTIONS:
@@ -59,14 +59,14 @@ def main():
         else:
             good = answer["status"] == "insufficient_evidence"
         rows.append({"question": question, "expected": expected or "insufficient_evidence", "status": answer["status"],
-                     "method": answer["method"], "answer": text, "cited": cited, "as_expected": good,
+                     "method": answer["method"], "claims": [{"text": c["text"], "citations": c["citations"]} for c in answer["claims"]], "cited": cited, "as_expected": good,
                      "expected_evidence_retrieved": set(expected) <= {e["reference"] for e in answer["evidence"]} if expected else None,
                      "dropped_claims": answer.get("unsupported_claims", []), "quality": answer["quality"],
                      "note": answer["status_note"], "inference": run})
         print(f"{'as expected ' if good else 'NOT expected'} {answer['method']:21} {(run or {}).get('latency_ms', 0) / 1000:6.1f} s  {question}", flush=True)
     runs = [r["inference"] for r in rows if r["inference"]]
     seconds = [r["latency_ms"] / 1000 for r in runs]
-    kept = sum(len(r["quality"] and [1] * (r["quality"].get("supported_claims") or 0)) for r in rows if r["inference"])
+    kept = sum(r["quality"].get("supported_claims", 0) for r in rows if r["inference"])
     dropped = sum(len(r["dropped_claims"]) for r in rows)
     result = {
         "at": now(), "model": llm.settings()[1], "questions": len(rows),
@@ -74,7 +74,7 @@ def main():
                                       f"{sum(r['expected'] != 'insufficient_evidence' for r in rows)}",
                         "unanswerable": f"{sum(r['as_expected'] for r in rows if r['expected'] == 'insufficient_evidence')} of "
                                         f"{sum(r['expected'] == 'insufficient_evidence' for r in rows)}"},
-        "model_calls": len(runs), "claims_kept": kept, "claims_dropped_for_bad_citations": dropped,
+        "model_calls": len(runs), "claims_kept": kept, "claims_dropped_by_checks": dropped,
         "latency_sec": {"min": min(seconds), "median": round(statistics.median(seconds), 1), "max": max(seconds)} if seconds else None,
         "tokens": {"input": sum(r["input_tokens"] for r in runs), "output": sum(r["output_tokens"] for r in runs)},
         "external_api_cost": 0 if llm.is_local(llm.settings()[0]) else "see /api/v1/finops",

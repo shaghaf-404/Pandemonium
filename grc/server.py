@@ -154,13 +154,32 @@ def normalize_incident(record):
     return record
 
 
+def downtime_sentence(incidents):
+    """Downtime in words: a small model confuses the measured minutes with the limit when it sees bare numbers."""
+    return " ".join(f"In {d['incident_id']} the service was down for {d['observed_minutes']:g} minutes; the maximum tolerable downtime "
+                    f"is {d['mtd_minutes']:g} minutes." for d in incidents) or "Service downtime was not measured."
+
+
+def summary_problem(text, facts, incidents):
+    """Why an AI summary contradicts the records, or None: an unknown figure, or the wrong downtime."""
+    invented = rag.numbers(text) - rag.numbers(json.dumps(facts))
+    if invented:
+        return f"the summary states a figure that is not in the records: {', '.join(sorted(invented))}"
+    stated = re.findall(r"down for (\d+(?:\.\d+)?) min|(\d+(?:\.\d+)?)[ -]minutes? (?:of |observed |service |total )*downtime|"
+                        r"(?<!tolerable )downtime (?:was|of|lasted|totall?ed) (\d+(?:\.\d+)?) min", text, re.I)
+    if any(float("".join(groups)) not in [d["observed_minutes"] for d in incidents] for groups in stated):
+        return "the summary states a downtime that differs from the records"
+    return None
+
+
 def narrate(review):
     """Optional plain-language AAR summary from the LLM. Never replaces the evidence."""
     if not llm.configured():
         return {"status": "not_configured"}
     # Only what an executive summary needs: a shorter prompt is answered much sooner on a small local model.
     facts = {**{key: review[key] for key in ("exercise_run_id", "asset_id", "summary", "containment_outcome",
-                                             "lessons_learned", "observed_downtime")},
+                                             "lessons_learned")},
+             "downtime": downtime_sentence(review["observed_downtime"]),
              "response_times": review["sla_comparison"],
              "supplier_sla": review["supplier_sla_comparison"]["comparisons"],
              "corrective_actions": [c["action"] for c in review["corrective_actions"][:5]],
@@ -168,6 +187,7 @@ def narrate(review):
     try:
         reply = llm.complete_json(
             "Summarize this after-action review for executives in at most 120 words. Use only facts in the JSON. "
+            "MTD means maximum tolerable downtime, MTTD mean time to detect, MTTC to contain, MTTR to recover. "
             'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary",
             refs={"exercise_run_id": review.get("exercise_run_id"),
                   "incident": ",".join(i["incident_id"] for i in review.get("incidents", []))})
@@ -176,6 +196,9 @@ def narrate(review):
     summary = reply.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         return {"status": "the model returned no summary"}
+    problem = summary_problem(summary, facts, review["observed_downtime"])
+    if problem:
+        return {"status": f"rejected: {problem}"}
     return {"status": "ok", "text": summary.strip()[:1500], "provenance": "ai_inferred", "inference": reply.run}
 
 

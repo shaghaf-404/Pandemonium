@@ -14,23 +14,60 @@ GRC needs Python 3.10 or newer. Everything else is optional.
 Without poppler, text uploads still work and PDF uploads return a clear error. Without Tesseract, scanned pages are
 reported as having no text. Without an LLM, every feature runs in deterministic mode.
 
-## 1. Get the code
+## 1. Windows: every command
+
+PowerShell, from the project folder. `C:\Users\hp\Pandemonium-GRC` is the team's folder; use your own path if it differs.
 
 ```powershell
-git clone https://github.com/shaghaf-404/Pandemonium.git
-cd Pandemonium
-git checkout feature/grc-srs-completion   # until it is merged
-```
+cd C:\Users\hp\Pandemonium-GRC
 
-## 2. Install (Windows PowerShell)
+# 1. Check the branch: it must print feature/grc-srs-completion
+git branch --show-current
+git status --short
 
-```powershell
+# 2-3. Create the virtual environment, activate it and install the packages
 py -3 -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
-pip install -r grc\requirements-dev.txt
-python -m unittest discover -s grc\tests       # expect: Ran 175 tests ... OK (OCR tests skip without Tesseract)
+python -m pip install -r grc\requirements-dev.txt
+
+# 4. Start GRC with Python (stop it with Ctrl+C; the data stays in grc\var)
 python grc\server.py --db grc\var\grc.sqlite3
+
+# 5. Or start it with Docker Compose. Use one of the two, not both: they share port 8765
+docker compose -f grc/docker-compose.yml up --build -d
+
+# 6. Optional AI with Ollama
+ollama pull qwen2.5:3b
+if (-not (Test-Path grc\.env)) { Copy-Item grc\.env.example grc\.env }
+notepad grc\.env          # set GRC_LLM_MODEL=qwen2.5:3b, save, restart GRC
+
+# 7. Health
+Invoke-RestMethod http://127.0.0.1:8765/api/v1/health
+
+# 8. Demonstration users and database, separate from your own data; existing tokens are kept
+python grc\tools\demo.py serve
+
+# 9. Dashboard (new terminal)
+Start-Process http://127.0.0.1:8765/
+
+# 10. Demonstration data (new terminal, while "serve" runs)
+python grc\tools\demo.py load
+
+# 11. All tests: "Ran 199 tests ... OK". OCR tests are skipped without Tesseract
+python -m unittest discover -s grc/tests -v
+
+# 12. Rehearse the complete demonstration on a temporary database
+python grc\tools\demo.py check
+
+# 13. Stop without deleting data: Ctrl+C for Python; for Docker
+docker compose -f grc/docker-compose.yml down
 ```
+
+If PowerShell refuses to run `Activate.ps1`, use `grc\.venv\Scripts\python` instead of `python`. If port 8765 is in use (Blue's console
+uses it too), add `--port 8780` and point Red's gateway at `http://127.0.0.1:8780`.
+
+To get the code the first time: `git clone https://github.com/shaghaf-404/Pandemonium.git`, then
+`git switch feature/grc-srs-completion`.
 
 ## 2. Install (Linux or macOS)
 
@@ -46,9 +83,6 @@ Open <http://127.0.0.1:8765/> for the dashboard. The database directory is creat
 asset inventory (`grc/examples/assets.json`) is loaded and checked (an invalid file stops start-up with exit code 2),
 and synthetic organisational controls and the AI register are seeded once.
 
-If port 8765 is taken (for example by another team's console), start GRC with `--port 8780` and point Red's gateway at
-`http://127.0.0.1:8780`.
-
 ## 3. Enforced roles (optional)
 
 ```powershell
@@ -56,7 +90,7 @@ python grc\tools\make_users.py grc\var\users.json ciso-01:ciso owner-web:risk_ow
 python grc\server.py --db grc\var\grc.sqlite3 --users grc\var\users.json
 ```
 
-The tool prints each token once and stores only SHA-256 digests. `grc/var/` is git-ignored; never commit tokens.
+The tool prints each token once and stores only SHA-256 digests. Users that already exist keep their token. `grc/var/` is git-ignored; never commit tokens.
 Paste a token into the dashboard's "Bearer token" box and press *Sign in*.
 
 ## 4. Optional local AI model
@@ -72,7 +106,7 @@ notepad grc\.env          # set GRC_LLM_MODEL=qwen2.5:3b
 Restart GRC. Docker Compose and `python grc/server.py` both read `grc/.env`, and `GRC_LLM_PROVIDER=ollama` finds Ollama on this
 computer in both cases. Check it at <http://127.0.0.1:8765/api/v1/ai/status?probe=1> or on the *AI governance* page. If a
 container cannot reach Ollama on Linux, start Ollama with `OLLAMA_HOST=0.0.0.0`. On a computer without a GPU an answer takes
-10 to 80 seconds.
+7 to 40 seconds; the button counts the seconds. An unchanged question reuses the earlier answer (`GRC_LLM_CACHE=0` turns that off).
 
 Remote endpoints are refused unless `GRC_LLM_ALLOW_REMOTE=1`; use that only with synthetic data, and add the
 provider's published prices to `grc/config/llm_pricing.json` first so cost estimates are not "unpriced".
@@ -90,7 +124,7 @@ The image installs poppler and Tesseract (English), runs as a non-root user, kee
 ```powershell
 docker compose -f grc/docker-compose.yml ps        # STATUS must show (healthy)
 docker compose -f grc/docker-compose.yml restart   # data is kept
-docker compose -f grc/docker-compose.yml down      # add -v to delete the data too
+docker compose -f grc/docker-compose.yml down      # the data stays in the grc-data volume
 ```
 
 What was verified and what was not is in `GRC_Test_Report.md`, section Docker.

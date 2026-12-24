@@ -23,7 +23,9 @@ All organisational data is synthetic.
 ![Figure 1. The exercise loop between Red, Blue and GRC. Scores are from the synthetic WEB-01 exercise](workflow.svg){width=88%}
 
 Red reads asset criticality from GRC, attacks, and sends verified findings. Blue sends the incident with its timeline.
-GRC links them by asset and exercise run, updates the risk, and feeds approved lessons into the next exercise.
+GRC links them by asset and exercise run, updates the risk, and feeds approved lessons into the next exercise. An incident may also
+carry Blue's explanation of the alert (M01-05): the rule or model, matched evidence, confidence and the reason for containment. GRC
+shows it as received and never uses it in a score or approval. If it is missing, GRC says so and does not write one.
 
 # 2. Architecture
 
@@ -58,27 +60,29 @@ article and page. Files are versioned and duplicates detected. Documents in othe
 covered by English summaries that need legal verification.
 
 **Answers.** Retrieval (TF-IDF and a concept vocabulary) finds evidence first. If the evidence is weak, the answer is
-`insufficient_evidence` and no model is called. Otherwise the model must return claims with citations, and a claim without
-a valid citation is dropped. Uploaded text is treated as data; no endpoint acts on model output.
+`insufficient_evidence` and no model is called. Otherwise the model must return claims with citations, and a claim is dropped
+when its citation is invalid, when it names a framework it does not cite, or when it states a figure that the evidence lacks. Uploaded text is treated as data; no endpoint acts on model output.
 
-**Measured with a real model.** qwen2.5:3b (4-bit) ran in Ollama on four CPU cores with synthetic data. Seven calls used 4,170
-input and 1,445 output tokens.
+**Measured with a real model.** qwen2.5:3b (4-bit) ran in Ollama on four CPU cores with synthetic data.
 
 | Task | Time | Result |
 |---|---|---|
-| Question: deadline to notify a personal data breach | 17 s | "72 hours", cites GDPR Art. 33; 1 of 1 claims supported |
-| STRIDE threats and single points of failure | 80 s | 3 threats accepted, 3 rejected by the checks; 2 explanations |
-| After-action summary | 44 s | Agrees with the stored records |
-| Mapping of three clauses | 22 to 24 s each | 2 mappings accepted, 1 rejected |
-| Policy procedure wording | 11 s | Template returned unchanged |
+| 8 questions the records can answer | 7 to 19 s, median 15 s | 8 of 8 with the expected fact and reference; 17 claims shown, 2 dropped |
+| 4 questions they cannot answer | under 0.1 s | 4 of 4 refused without calling the model |
+| STRIDE threats and single points of failure | 49 s | 4 threats and 2 explanations accepted for review |
+| After-action summary, 3 runs | 11 to 13 s | Figures agree with the records |
+| Scanned regulation, 12 clauses | 91 s | 5 clauses by AI, one timeout, rules did the rest |
 
-The run also showed why review matters: one explanation passed the checks but called two services critical when one was.
-If a model fails, GRC tries a fallback model and then its rules. Tokens, latency and estimated cost are recorded per call,
-with an optional monthly limit.
+Reading the 17 claims against their sources found 15 fully supported, one with a citation that does not state it and one with an
+extra irrelevant citation. Earlier runs were worse: some answers credited ISO 27001 with a NIST rule, and one summary gave the downtime
+limit as the measured downtime. The present checks come from those errors. Twelve questions do not measure general accuracy.
+
+If a model fails, GRC tries a fallback model and then its rules. An unchanged request reuses the earlier answer and is labelled as
+reused. Tokens, latency and estimated cost are recorded per call, with optional monthly limits.
 
 # 4. Regulatory mapping
 
-The knowledge base holds 111 team-written summaries of selected requirements from ISO/IEC 27001:2022, ISO/IEC 42001:2023,
+The knowledge base holds 118 team-written summaries of selected requirements from ISO/IEC 27001:2022, ISO/IEC 42001:2023,
 PCI DSS 4.0.1, GDPR, NIST SP 800-53, NIST SP 800-30 and Egypt's PDPL (Law 151 of 2020). For each clause of an unseen
 document, the engine compares obligations, deadlines, scope and parties with the candidate controls. It labels each link
 equivalent, overlapping, partial or framework-specific, with the common and missing obligations and a confidence.
@@ -101,15 +105,16 @@ references and never resolves a conflict itself.
 
 Impact comes from asset criticality and likelihood from evidence: a proven attack chain scores higher than a single step or
 a configuration check. Verified containment lowers the residual likelihood. In the synthetic exercise WEB-01 goes from 20 to
-8, a 60 % reduction. Repeated records do not move the score, and unverified or AI-inferred findings are rejected.
+8, a 60 % reduction. A verified Red finding raises inherent risk (M10-03); a Blue
+incident recalculates residual risk (M10-04). Repeated records do not move the score, and unverified or AI-inferred findings are rejected.
 
 Seven methods can be selected: likelihood × impact, NIST SP 800-30, ISO 27005, OCTAVE Allegro, CRAMM, MEHARI and EBIOS RM.
 They are simplified adaptations with published weights. Dependency analysis finds single points of failure, and STRIDE
 suggestions wait for an analyst's confirmation.
 
 <figure>
-<img src="screenshots/risk_trend.png" style="width:62%" alt="risk trend"> <img src="screenshots/risk_register.png" style="width:88%" alt="risk register">
-<figcaption>Figure 5. Top: risk after Red's finding and after Blue's containment. Bottom: the live risk register</figcaption>
+<img src="screenshots/risk_trend.png" style="width:62%" alt="risk trend"> <img src="screenshots/risk_register.png" style="width:88%" alt="risk register"> <img src="screenshots/incident.png" style="width:62%" alt="incident">
+<figcaption>Figure 5. Risk after Red's finding and Blue's containment; the live risk register; the incident with Blue's explanation (synthetic)</figcaption>
 </figure>
 
 # 6. Budget optimization
@@ -159,7 +164,8 @@ signature. All writes go to a hash-chained audit log.
 A breach clock starts only when a verified finding on an asset with personal data matches a Blue detection. GRC prepares a
 draft for GDPR Art. 33 or the Egyptian PDPL (72 hours each), leaves unknown facts marked, and sends nothing. The after-action
 review is built from the stored evidence: timeline, detection and containment times, root cause or "unknown", lessons,
-corrective actions with owners and policy updates.
+corrective actions with owners and policy updates. Times are compared with exercise targets and, separately, with what the audited
+supplier contract states for that severity; if it states nothing, GRC says so.
 
 <figure>
 <img src="screenshots/breach.png" style="width:52%" alt="breach"> <img src="screenshots/aar.png" style="width:47%" alt="aar">
@@ -169,13 +175,15 @@ corrective actions with owners and policy updates.
 # 9. Integration
 
 `GET /api/v1/assets/profile`, `POST /api/v1/findings` (JSON or SARIF 2.1.0) and `POST /api/v1/incidents` follow the shared
-contracts. Repeats answer 200, changed repeats 409, invalid data 422; an incident may arrive before its finding. All 53
+contracts. Repeats answer 200, changed repeats 409, invalid data 422; an incident may arrive before its finding. All 54
 operations are described in OpenAPI 3.0. Red's unchanged gateway read six profiles from the running service. The full
-lifecycle is tested with Blue's incident builder; Blue's live service was not connected. A shortened incident payload:
+lifecycle is tested with Blue's incident builder, which is a simulation; Blue's live service was not connected and its builder does not send
+the explanation yet. A shortened incident payload:
 
 ```json
 {"incident_id": "inc-0042", "exercise_run_id": "run-0042", "asset_id": "WEB-01", "finding_ids": ["find-0042"],
- "t_detect": "2026-12-05T10:00:30Z", "t_contain": "2026-12-05T10:02:00Z", "residual_status": "contained"}
+ "t_detect": "2026-12-05T10:00:30Z", "t_contain": "2026-12-05T10:02:00Z", "residual_status": "contained",
+ "xai_explanation": {"kind": "correlation", "summary": "One session read 40 object IDs in 30 seconds.", "confidence": "high"}}
 ```
 
 # 10. Testing
@@ -184,10 +192,11 @@ lifecycle is tested with Blue's incident builder; Blue's live service was not co
 |---|---|---|---|---|
 | Before the GRC work | 53 | 53 | 0 | 0 |
 | Before the final cleanup | 157 | 157 | 0 | 0 |
-| Final | 175 | 175 | 0 | 0 |
+| After the cleanup | 175 | 175 | 0 | 0 |
+| Final | 199 | 199 | 0 | 0 |
 
-A browser run covered uploads, reviews, approvals and error messages on all 22 pages with no script error. The asset profile
-API answered 1,000 requests with a p95 of 3.2 ms and a maximum of 3.7 ms; the limit is 500 ms.
+A browser run covered uploads, reviews, approvals and error messages on all 23 pages with no script error. The asset profile
+API answered 1,000 requests with a p95 of 2.1 ms and a maximum of 4.2 ms; the limit is 500 ms.
 
 # 11. Deployment
 
@@ -196,17 +205,21 @@ API answered 1,000 requests with a p95 of 3.2 ms and a maximum of 3.7 ms; the li
 user, publishes only on this computer and keeps data in a volume. A model is enabled by naming it in `grc/.env`; remote
 models are refused by default.
 
-The shipped image was built and started with this Compose file. The container became healthy, accepted an SLA PDF and a scanned regulation, kept its data after a restart and a re-creation, and reached the local model.
+The shipped image was built and started with this Compose file. The container became healthy, accepted an incident with an
+explanation, an SLA PDF and a scanned regulation, kept its data after a restart and a re-creation, and answered a question through the local
+model. `python grc/tools/demo.py serve` starts a separate demonstration database, so a rehearsal never touches real data.
 
 # 12. Limitations
 
 - Framework records are summaries of selected controls, not full texts. PDPL timing needs a lawyer.
-- One small model was tried on a few inputs; this is not a quality measurement.
+- One small model was tried on twelve questions and a few tasks; this is not a general quality measurement.
 - The SLA audit reads wording with rules and can miss unusual phrasing. PDF tables and two columns are untested.
 - Risk methods are simplified. Signatures are not PKI, and there is no single sign-on.
-- Windows and Blue's live service were not tested in this phase.
+- Windows and Blue's live service were not tested. Shared sign-in and a live Red against Blue round need the other two parts.
 
 # 13. Business model canvas, GRC contribution
+
+The one-page canvas for the whole platform is a separate file, `Pandemonium_Business_Model_Canvas.pdf`.
 
 | Box | Content |
 |---|---|
@@ -214,7 +227,7 @@ The shipped image was built and started with this Compose file. The container be
 | Customers | CISO and risk committee (buyers); compliance officers, analysts, auditors (users) |
 | Value | Verified evidence updates risk, compliance and budget, with signed decisions |
 | Advantage | A closed loop with Red and Blue; citations for every compliance claim |
-| Metrics | *Measured:* 60 % residual reduction in the exercise; p95 3.2 ms; about 510 tokens per mapped clause |
+| Metrics | *Measured:* 60 % residual reduction in the exercise; p95 2.1 ms; about 650 tokens per answered question |
 | Costs | *Measured:* no external AI spend. *Estimates, not quotes:* small server 20 to 40 USD a month; the SRS estimates 0.30 USD of AI per document |
 | Revenue | *Hypothesis:* yearly subscription by monitored assets; not market-tested |
 | Trust | Synthetic data, local model, human approval, audit log |

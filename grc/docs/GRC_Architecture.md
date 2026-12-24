@@ -12,7 +12,7 @@ The diagram shows where each GRC module sits. Arrows are calls or data flow.
 ```mermaid
 flowchart TB
   subgraph L1["1. User Experience Layer"]
-    DASH["dashboard.html<br/>8 sections, 22 pages,<br/>role workspaces"]
+    DASH["dashboard.html<br/>8 sections, 23 pages,<br/>role workspaces"]
   end
   subgraph L2["2. Business Services Layer"]
     COMP["Cross-framework compliance engine<br/>standards_engine.py (M09, E03)"]
@@ -30,7 +30,7 @@ flowchart TB
     RAG["Clause-level RAG with grounding<br/>rag.py (M08-02, E06)"]
     ING["PDF ingestion, English OCR<br/>ingest.py (M08-02)"]
     LLM["Optional local LLM, fallback model,<br/>FinOps meter: llm.py, finops.py (E05, E06)"]
-    CORPUS["Knowledge base: 7 frameworks,<br/>111 records — standards/*.json"]
+    CORPUS["Knowledge base: 7 frameworks,<br/>118 records — standards/*.json"]
     MATH["Deterministic calculators:<br/>risk scores, RTO+WRT≤MTD, knapsack"]
   end
   subgraph L5["5. Integration & Data Persistence Layer"]
@@ -48,14 +48,15 @@ flowchart TB
   RISK --> MATH
   OPT --> MATH
   BIA --> MATH
+  API --> XAI["Blue explanations, read-only<br/>xai.py (M01-05)"] --> DB
   POL --> AIREG
   RISK & BIA & COMP & POL --> DB
 ```
 
 | SRS layer | GRC components | Modules |
 |---|---|---|
-| 1. User Experience | `dashboard.html` (8 sections, 22 pages, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
-| 2. Business Services | `standards_engine.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `sla.py`, `policies.py` | M09, M10, M11, M12, E03 |
+| 1. User Experience | `dashboard.html` (8 sections, 23 pages, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
+| 2. Business Services | `standards_engine.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `sla.py`, `policies.py`, `xai.py` | M01-05, M09, M10, M11, M12, E03 |
 | 3. Identity, Safety & Governance | `auth.py`, CISO sign-off in `server.py`, AI register checks in `policies.py`, audit chain | M08, M11-03, M12, E04 |
 | 4. Intelligence & Assets | `assets.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `finops.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
 | 5. Integration & Persistence | `server.py` (route tables), `openapi.py`, `storage.py`, `contracts/schemas`, SQLite | M01, E08 |
@@ -93,6 +94,13 @@ flowchart TB
 `assets.py` is the only place an asset profile is judged valid; the API, import, start-up and stored versions call it
 (ADR-005). The platform is English only: `ingest.py` refuses documents that contain another script, so stored evidence, citations
 and answers are always English. The text as extracted is kept next to the repaired text.
+
+## Blue's explanations (M01-05)
+
+`POST /incidents` accepts an optional `xai_explanation` (`grc/schemas/xai_explanation.schema.json`). The shared contract in
+`contracts/` is unchanged and incidents without it are still accepted. `xai.py` checks its shape, stores what Blue sent and
+shows it in incident details, risk evidence, the timeline and the after-action review. No risk, treatment or approval code reads
+it. A missing explanation is reported as missing; GRC never writes one.
 
 ## Provenance
 

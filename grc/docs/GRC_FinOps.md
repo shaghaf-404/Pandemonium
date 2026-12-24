@@ -7,7 +7,7 @@ with no LLM configured, every number is zero.
 
 One row per call in the `ai_usage` table: time, month, operation (`compliance_ask`, `compliance_mapping`,
 `threat_modeling`, `policy_procedures`, `after_action_summary`), model, document reference, incident reference, input and output tokens, token source,
-latency, status (`ok`, `ok_fallback_model`, `timeout`, `error`, `blocked_budget`), cost and cost basis.
+latency, status (`ok`, `ok_fallback_model`, `timeout`, `error`, `blocked_budget`, `cached`), cost and cost basis.
 
 | Field | Rule |
 |---|---|
@@ -17,6 +17,12 @@ latency, status (`ok`, `ok_fallback_model`, `timeout`, `error`, `blocked_budget`
 
 The shipped pricing file lists three local Ollama models at price 0, with a note that hardware and power are not
 modelled. Before using a hosted model, add the provider's current published prices; GRC does not look them up.
+
+## Reused answers
+
+When the model, prompt and data are unchanged, GRC reuses its earlier answer from memory instead of asking again. The call is
+recorded as `cached` with zero tokens and is counted in `cached_calls`, never as a new inference; the page says that the answer was
+reused and when it was produced. A restart empties the cache; `GRC_LLM_CACHE=0` turns it off.
 
 ## Reports
 
@@ -41,6 +47,6 @@ deterministic path. Tested by `test_token_budget_blocks_and_falls_back`.
 
 The automated tests use a fake model that returns a known `usage` block (measured) or none (estimated).
 
-A separate run with a real local model (qwen2.5:3b, CPU) recorded 7 successful calls: 4,170 input and 1,445 output tokens, all
-measured by the provider, and 3.7 minutes of inference. External cost was 0; infrastructure cost is shown as unknown because no
-hourly rate was set. Details: `ai_inference_results.json`.
+A run with a real local model (qwen2.5:3b, CPU) answered 8 questions with 4,211 input and 984 output tokens, all measured by the provider.
+External cost was 0; infrastructure cost is shown as unknown because no hourly rate was set. Details: `ai_evaluation.json`; the
+earlier seven calls are in `ai_inference_results.json`.

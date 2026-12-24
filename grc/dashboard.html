@@ -290,7 +290,7 @@ function explanationBox(x) {
     ["Matched fields", x.matched ? JSON.stringify(x.matched) : null], ["Evidence", x.evidence_refs.join(", ")],
     ["Recommended response", response ? `${response.name}${response.reason ? ": " + response.reason : ""}` : null],
     ["Containment rationale", x.containment_rationale], ["Other fields", Object.keys(x.other_fields).length ? JSON.stringify(x.other_fields) : null]];
-  return kids(el("div"), el("p", x.text, { class: "quote" }), x.provenance ? badge(x.provenance) : el("span", "Provenance not stated by the source", { class: "sub" }),
+  return kids(el("div"), el("p", x.text, { class: "quote" }), el("span", x.provenance ? `Reported by the source as "${x.provenance.replaceAll("_", " ")}"; shown for reading, not used in the score` : "Provenance not stated by the source", { class: "sub" }),
     table(["Part", "Value"], rows.filter(([, v]) => v !== null && v !== undefined && v !== "")));
 }
 function reviewer() { return (state.me && state.me.user) || "dashboard-user"; }
@@ -522,9 +522,10 @@ const PAGES = {
   incidents: { title: "Incident details", group: "Incidents and After-Action Reviews", filters: true, render: async () => {
     const list = await api(`/api/v1/incidents?asset_id=${encodeURIComponent(state.asset)}${state.run ? "&exercise_run_id=" + encodeURIComponent(state.run) : ""}`);
     if (!list.length) return [stateBox("No incident for this asset and run yet.")];
+    const clock = (v) => (v ? ts(v).slice(11) : "–");
     const seconds = (v) => v === null || v === undefined ? "–" : `${v} s`;
-    return list.map((i) => wideCard(i.incident_id, i.summary || "", table(["Severity", "Layers", "ATT&CK", "Detected", "Contained", "MTTD", "MTTC", "MTTR", "Outcome", "Action", "Approved by"],
-      [[i.severity, (i.detection_layers || []).join(", "), (i.mitre_techniques || []).join(", "), ts(i.t_detect), ts(i.t_contain), seconds(i.mttd_sec), seconds(i.mttc_sec), seconds(i.mttr_sec), i.residual_status, i.containment_action, (i.approved_by || []).join(", ")]]),
+    return list.map((i) => wideCard(`${i.incident_id}, ${(i.t_detect || "").slice(0, 10)}`, i.summary || "", table(["Severity", "Layers", "ATT&CK", "Detected (UTC)", "Contained (UTC)", "MTTD", "MTTC", "MTTR", "Outcome", "Action", "Approved by"],
+      [[i.severity, (i.detection_layers || []).join(", "), (i.mitre_techniques || []).join(", "), clock(i.t_detect), clock(i.t_contain), seconds(i.mttd_sec), seconds(i.mttc_sec), seconds(i.mttr_sec), i.residual_status, i.containment_action, (i.approved_by || []).join(", ")]]),
       el("h3", "Why Blue detected it"), explanationBox(i.explanation)));
   } },
   timeline: { title: "Incident timeline", group: "Incidents and After-Action Reviews", filters: true, render: async () => {

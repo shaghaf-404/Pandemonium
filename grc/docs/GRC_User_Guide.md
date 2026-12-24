@@ -1,7 +1,7 @@
 # GRC user guide
 
 Open <http://127.0.0.1:8765/>. The left menu has eight sections; tabs at the top of a section open its
-pages (22 in all). *Workspace* in the header narrows the menu to one role's work. It does not change permissions, which the
+pages (23 in all). *Workspace* in the header narrows the menu to one role's work. It does not change permissions, which the
 server enforces from your token.
 
 The header shows live service health (storage, LLM, authorization mode) and who you are signed in as.
@@ -29,7 +29,7 @@ the number of drifting controls. Exportable.
 
 **Risk assessment.** Choose asset, exercise run and method (likelihood × impact, NIST SP 800-30, ISO 27005, OCTAVE
 Allegro, CRAMM, MEHARI, EBIOS RM). The trend chart plots inherent (dashed) and residual risk after each finding,
-incident and treatment. The breakdown shows baseline → inherent → residual and every parameter; *Raw JSON* shows the
+incident and treatment. *Incident evidence* lists the Blue incidents behind the score with their explanation. The breakdown shows baseline → inherent → residual and every parameter; *Raw JSON* shows the
 method's weights. Adapted methods are labelled as adaptations.
 
 **Threat modeling.** Paste a services graph (an example is pre-filled) and press *Analyze*. You get single points of
@@ -45,13 +45,15 @@ permission when roles are enforced.
 ## 3. Compliance and Regulatory Intelligence
 
 **Compliance frameworks.** The seven pre-loaded frameworks with version, coverage and review status. *Controls* lists each
-record's objective, required evidence and source reference. These are team-written summaries, not official texts.
+record's objective, required evidence and source reference. Each record
+also says how its reference was checked. These are team-written summaries, not official texts.
 
 **Regulatory document upload.** Choose a PDF (English; scanned pages use English OCR) or paste text, give it a title,
 and press *Ingest and map*. The result shows each processing stage, warnings (for example possible prompt-injection text),
 and every clause with its citation and mappings. Uploading the same file again reports a duplicate; uploading a new
 file with the same title creates a new version and retires the old one from search. *Grounded question answering*
-answers only from cited evidence; if the evidence is weak it says `insufficient_evidence`.
+answers only from cited evidence; if the evidence is weak it says `insufficient_evidence`. While a model
+works, the button shows the seconds; an unchanged question reuses the earlier answer and the page says so.
 
 A scanned page that English OCR cannot read is reported as unsupported. Documents in other languages are refused.
 
@@ -75,7 +77,8 @@ implements. A CISO who did not create the draft approves it.
 total risk reduction, the selected options with ROI, and each rejected option with its reason. Every run is stored and
 appears in the utilization history.
 
-**CISO approvals.** *Request a risk decision* asks to accept, transfer or avoid a risk from the register. Treatments waiting for a decision. Open one, write a rationale and press *Approve* or *Reject*
+**CISO approvals.** *Request a risk decision* asks to accept, transfer or avoid a risk from the register. The table lists treatments
+waiting for a decision. Open one, write a rationale and press *Approve* or *Reject*
 (signed in as a CISO or the asset's risk owner, and not as the requester). The history table shows who decided,
 when, and whether the stored signature still verifies.
 
@@ -95,6 +98,10 @@ RPO. Record *confirmed*, *raised with supplier* or *dismissed* with a reason. Th
 
 ## 6. Incidents and After-Action Reviews
 
+**Incident details.** For one Blue incident: times, containment, and Blue's explanation (rule or model, matched conditions,
+confidence, main features, playbook and the reason for containment). If Blue sent none, the page says "Explanation not provided
+by the source system." The explanation is for people to read; it never changes a score or approves anything.
+
 **Incident timeline.** For the chosen asset and run: every event from finding to after-action review, the requirement →
 control → policy → evidence chain, and the treatment decisions with signature status.
 
@@ -103,7 +110,8 @@ the PDPC). A clock starts only for a verified finding on a personal-data asset w
 by GRC. Each clock has a draft notice; facts GRC does not know stay marked UNKNOWN. *Approve notice*, *Record as sent* and
 *Not reportable* each need a rationale.
 
-**After-action reviews.** Summary, MTTD/MTTC/MTTR against targets, containment outcome, residual risk, lessons,
+**After-action reviews.** Summary, MTTD/MTTC/MTTR against exercise targets, comparison with the times the supplier's SLA states for
+that severity (or a note that it states none), why Blue detected it, containment outcome, residual risk, lessons,
 corrective actions with owners, proposed policy updates and root cause (or "unknown" when the evidence does not show it).
 The review is a draft for human sign-off.
 

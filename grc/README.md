@@ -26,6 +26,15 @@ Open <http://127.0.0.1:8765/>. PDF upload without Docker also needs Poppler, and
 **AI is optional.** Install Ollama, run `ollama pull qwen2.5:3b`, copy `grc/.env.example` to `grc/.env`, set
 `GRC_LLM_MODEL=qwen2.5:3b` and restart. Without a model, rules and retrieval keep every feature working.
 
+## Demonstration
+
+```powershell
+grc\.venv\Scripts\python grc\tools\demo.py check   # rehearses every step on a temporary database
+grc\.venv\Scripts\python grc\tools\demo.py serve   # own database and users in grc\var\demo; never deletes anything
+```
+
+Script: [`docs/GRC_Demo_Script.md`](docs/GRC_Demo_Script.md).
+
 ## Try it with synthetic data
 
 ```powershell
@@ -50,7 +59,9 @@ Risk on WEB-01 rises from 8 to 20 with the finding and falls back to 8 after con
 | `policies.py` | Policy drafts and the ISO/IEC 42001 AI register | M08-03, M08-04 |
 | `governance.py` | Seven risk methods, recovery sites, after-action review | M10, M12-02, M12-04 |
 | `resilience.py` | Dependencies, STRIDE, single points of failure, breach deadlines | M10-02, M12-03 |
-| `sla.py` | Supplier SLA analysis | M12-02 |
+| `sla.py` | Supplier SLA analysis, comparison with incident times | M12-02, M12-04 |
+| `xai.py` | Shows Blue's explanation of an incident; never changes risk | M01-05 |
+| `tools/demo.py` | Separate demonstration environment and rehearsal | |
 | `optimizer.py` | Budget knapsack | M11-02 |
 | `auth.py` | Roles, tokens, signatures | M11-03, E04 |
 | `llm.py`, `finops.py` | Local model client with fallback; tokens, cost, budget | E05, E06 |
@@ -65,7 +76,8 @@ Risk on WEB-01 rises from 8 to 20 with the finding and falls back to 8 after con
 | `POST /api/v1/incidents` | Blue | Incident with UTC timeline and containment status |
 
 Both POST calls answer 201 for a new record, 200 for an identical repeat, 409 for a changed repeat and 422 for invalid
-data. Use the same `exercise_run_id` and `asset_id` on both sides. All operations: [`docs/openapi.yaml`](docs/openapi.yaml).
+data. Use the same `exercise_run_id` and `asset_id` on both sides. Blue may add `xai_explanation`
+(`schemas/xai_explanation.schema.json`); without it GRC shows that no explanation was provided. All operations: [`docs/openapi.yaml`](docs/openapi.yaml).
 
 ## Tests
 
@@ -81,6 +93,6 @@ grc\.venv\Scripts\python -m unittest discover -s grc/tests -v
 [Installation](docs/GRC_Installation_Guide.md) · [User guide](docs/GRC_User_Guide.md) ·
 [AI governance](docs/GRC_AI_Governance.md) · [FinOps](docs/GRC_FinOps.md) · [Test report](docs/GRC_Test_Report.md) ·
 [Limitations](docs/GRC_Limitations.md) · [Demo script](docs/GRC_Demo_Script.md) ·
-[Report and presentation](docs/deliverables/)
+[Report, canvas and presentation](docs/deliverables/)
 
 All supplied data is synthetic. Framework records are team-written summaries, not the official texts.

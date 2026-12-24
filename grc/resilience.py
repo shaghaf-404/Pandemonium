@@ -25,13 +25,21 @@ RECOMMEND = {
 THREAT_SYSTEM = (
     "You are a defensive threat modeler. Using ONLY the asset graph provided, propose the 4 most important STRIDE threats. "
     "For each threat give asset_id, stride (spoofing, tampering, repudiation, information_disclosure, "
-    "denial_of_service, elevation_of_privilege), a one-sentence scenario, the evidence attribute names from "
-    "that asset's record that support it, and a defensive recommendation. Never propose attack steps. "
+    "denial_of_service, elevation_of_privilege), a one-sentence scenario, evidence (only names of attributes of "
+    "that asset's record that support it, without their values, for example [\"data_classes\"]), and a defensive recommendation. Never propose attack steps. "
     "Also explain each listed single point of failure: why its loss matters, in one or two sentences, using only "
     "the figures given, and one mitigation. "
     'Reply as JSON: {"threats": [{"asset_id", "stride", "scenario", "evidence", "recommendation"}], '
     '"spof_explanations": [{"asset_id", "explanation", "mitigation"}]}'
 )
+
+
+def attribute(name, record):
+    """The attribute a model meant: "data_classes" or "data_classes: pii", but only when the value is the real one."""
+    found = re.fullmatch(r"(\w+)[\s:=]+(.+)", name) if isinstance(name, str) else None
+    if found and found[1] in record and found[2].strip(" []\"'").casefold() in json.dumps(record[found[1]]).casefold():
+        return found[1]
+    return name
 
 
 def ai_threats(services, dependents, spofs):
@@ -46,7 +54,9 @@ def ai_threats(services, dependents, spofs):
                      "dependents": sorted(dependents[asset])} for asset, service in services.items()}
     try:
         facts = json.dumps({"assets": graph, "single_points_of_failure": [
-            {"asset_id": s["asset_id"], "business_impact": s["business_impact"]} for s in spofs]})
+            {"asset_id": s["asset_id"], "services_lost": s["business_impact"]["services_lost"],
+             "critical_or_high_services_lost": len(s["business_impact"]["critical_or_high"]),
+             "critical_or_high": s["business_impact"]["critical_or_high"]} for s in spofs]})
         reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling")
     except llm.LLMError as exc:
         return [], [], f"unavailable: {exc}", None
@@ -56,7 +66,8 @@ def ai_threats(services, dependents, spofs):
             continue
         asset, category = item.get("asset_id"), item.get("stride")
         evidence = item.get("evidence") if isinstance(item.get("evidence"), list) else []
-        known = set(graph.get(asset, {}))
+        known = graph.get(asset, {}) if isinstance(asset, str) else {}
+        evidence = [attribute(e, known) for e in evidence]
         reason = None
         if asset not in services:
             reason = "asset is not in the graph"
@@ -64,7 +75,7 @@ def ai_threats(services, dependents, spofs):
             reason = "not a STRIDE category"
         elif not isinstance(item.get("scenario"), str) or len(item["scenario"].strip()) < 10:
             reason = "scenario missing"
-        elif not evidence or any(e not in known for e in evidence):
+        elif not evidence or any(not isinstance(e, str) or e not in known for e in evidence):
             reason = "evidence must name attributes of the asset record"
         if reason:
             rejected.append({"output": item, "reason": reason})
@@ -85,6 +96,9 @@ def ai_threats(services, dependents, spofs):
             reason = "explanation missing"
         elif set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", facts)):
             reason = "explanation contains a figure that is not in the data"
+        elif any(int(n) != len(by_asset[item["asset_id"]]["business_impact"]["critical_or_high"])
+                 for n in re.findall(r"(\d+) (?:[a-z]+ )?critical", text, re.I)):
+            reason = "explanation miscounts the critical services"
         else:
             mitigation = item.get("mitigation")
             by_asset[item["asset_id"]]["ai_explanation"] = {

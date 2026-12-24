@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 import threading
 import unittest
@@ -103,6 +104,23 @@ class OperationsTest(GrcFixture):
         self.assertTrue(report["ocr_available"])
         self.assertEqual(report["ocr_languages_missing"], [])
         self.assertEqual(diagnostics.ingest.LIMITS["ocr_langs"], "eng")
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_code_compose_and_example_file_share_defaults(self):
+        """One value per setting: the example file, Docker Compose and the code must not disagree."""
+        root = Path(__file__).resolve().parents[1]
+        example = dict(line.split("=", 1) for line in (root / ".env.example").read_text(encoding="utf-8").splitlines()
+                       if line.startswith("GRC_"))
+        compose = dict(re.findall(r"^\s+(GRC_\w+): \$\{\1:-(.*)\}$",
+                                  (root / "docker-compose.yml").read_text(encoding="utf-8"), re.M))
+        self.assertEqual(set(example), set(compose))
+        for name, value in compose.items():
+            if name != "GRC_LLM_BASE_URL":  # inside a container the host has another name
+                self.assertEqual(example[name], value, name)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(llm.timeout_seconds(), float(example["GRC_LLM_TIMEOUT_SEC"]))
+            self.assertEqual(llm.document_seconds(), float(example["GRC_LLM_DOCUMENT_SEC"]))
 
 
 if __name__ == "__main__":
