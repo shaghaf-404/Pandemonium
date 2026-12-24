@@ -48,3 +48,9 @@ Open <http://127.0.0.1:8765/> in a browser. Keep `grc\tests\fixtures\synthetic_a
 - No data on the overview: the finding or incident POST failed; check the terminal output.
 - Upload returns `no_text`: Tesseract is missing; use `synthetic_circular_en.pdf` instead.
 - "Not authorized": wrong token for that action; that is the RBAC working.
+
+## Optional checks if asked (not in the 4 minutes)
+
+- *Asset inventory*: clear the host name and press *Save asset* → field-level errors, nothing saved.
+- *AI governance*: model status and document-processing (OCR) status.
+- <http://127.0.0.1:8765/api/v1/diagnostics> for OCR languages and versions.

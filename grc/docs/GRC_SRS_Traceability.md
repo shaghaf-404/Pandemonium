@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0*, plus the extra GRC items in *Integrated Cybersecurity Capstone Projects*.
-Branch: `feature/grc-srs-completion` (from `main` at `8d6abeb`). Last full run: **119 tests, all passing** (see `GRC_Test_Report.md`).
+Branch: `feature/grc-srs-completion` (from `main` at `8d6abeb`). Last full run: **154 tests, all passing** (see `GRC_Test_Report.md`).
 
 Status labels:
 
@@ -88,3 +88,32 @@ Status labels:
 | UI | 21 sections, real data only, heatmap, inherent vs residual, trend, coverage, budget, recovery, approvals, conflicts, health, exports, states | 4 role tabs | Most sections and charts | `dashboard.html` | `test_openapi.DashboardContractTest` (21 sections, only documented endpoints, no literal KPI numbers); Playwright run over all 21 sections with no script errors | IMPLEMENTED AND TESTED |
 | INST | Fresh install and database initialization | Crashed when `grc/var/` did not exist (bug found during verification) | Create the parent directory | `server.py` (`init_db`) | `test_install` (3 tests; failed before the fix, pass after) | IMPLEMENTED AND TESTED |
 | DOCK | Docker build and compose | Dockerfile and compose existed, never built | OCR packages, health check, new env vars | `Dockerfile`, `docker-compose.yml` | `docker compose config` passes; `docker build` fails: no Docker daemon in the build environment | BLOCKED BY EXTERNAL DEPENDENCY |
+
+## Current matrix after the second review (M01, M08–M12)
+
+This table supersedes the status columns above where they differ.
+
+| Feature ID | Requirement | Status | Implementation File | Automated Test | Actual Evidence | Remaining Work |
+|---|---|---|---|---|---|---|
+| M01-01 | Mandatory asset profile fields, 422, no partial writes | IMPLEMENTED AND TESTED | `assets.py`, strict schema | `test_assets` | Screenshot `asset_validation.png` | Shared contract still looser (team decision) |
+| M01-02 | Asset profile API < 500 ms | IMPLEMENTED AND TESTED | `tools/benchmark.py` | benchmark run, n = 1000 | `benchmark_results.json`: p95 1.98 ms, 0 errors | Re-measure on the demo laptop |
+| M01-03/04 | Finding and incident APIs, Blue and Red integration | IMPLEMENTED AND TESTED | `server.py` | `test_server`, `test_integration_blue`, `test_srs` | Synthetic lifecycle, 201 responses | Blue's live service does not post yet |
+| M08-01 | Pre-loaded standards knowledge base | PARTIALLY IMPLEMENTED | `standards/*.json` | `test_capstone` | 111 records, 7 frameworks | Selected controls as team summaries; legal review |
+| M08-02 | PDF ingestion, Arabic and English, OCR | IMPLEMENTED AND TESTED | `ingest.py`, `arabic.py`, `diagnostics.py` | `test_arabic`, `test_ingest_rag` | 154 tests on pypdf 6.17.0 and 6.21.4; `upload_arabic.png` | Tables and two-column layouts untested |
+| M08-02 | Grounded question answering | PARTIALLY IMPLEMENTED | `rag.py` | `test_ingest_rag` | Citations, insufficient-evidence state | Arabic free-text retrieval is weak |
+| M08-02 | Real local model (Ollama) | BLOCKED BY EXTERNAL DEPENDENCY | `llm.py`, `.env.example` | fake model only (`test_operations`) | None with a real model | Run acceptance with Ollama |
+| M08-03 | Policy, standard, SOP with approval | IMPLEMENTED AND TESTED | `policies.py` | `test_governance_srs`, `test_rbac` | Test run | - |
+| M08-04 | AI register and governance | IMPLEMENTED AND TESTED | `policies.py`, `server.py` | `test_governance_srs`, `test_operations` | AI governance page | Confirm Blue triage entry |
+| M09-01/02/03 | Cross-framework mapping, gaps | IMPLEMENTED AND TESTED | `standards_engine.py`, `compliance.py` | `test_capstone`, `test_governance_srs` | Mapping report on synthetic directive | Human review of mappings |
+| M09/E03 | Conflict review | IMPLEMENTED AND TESTED | `standards_engine.py`, `server.py` | `test_governance_srs` | `conflict.png` | Legal confirmation |
+| M10-01 | Risk methods | IMPLEMENTED AND TESTED | `governance.py` | `test_srs`, `test_capstone` | Method breakdowns | Simplified adaptations |
+| M10-02 | STRIDE and SPOF | PARTIALLY IMPLEMENTED | `resilience.py` | `test_governance_srs` | Graph and rule output | LLM SPOF explanation missing; real model untested |
+| M10-03/04 | Inherent, residual, trend | IMPLEMENTED AND TESTED | `governance.py` | `test_integration_blue`, `test_governance_srs` | 20 to 8 in `risk_register.png` | - |
+| M11-01 | Mitigate, transfer, avoid, accept | IMPLEMENTED AND TESTED | `server.py` | `test_server`, `test_capstone` | Test run | - |
+| M11-02 | Budget optimizer | IMPLEMENTED AND TESTED | `optimizer.py` | `test_server`, `test_governance_srs` | `optimizer.png` | - |
+| M11-03 | CISO approval, separation of duties | IMPLEMENTED AND TESTED | `auth.py`, `server.py` | `test_rbac` | `sod_refused.png`, `approved.png` | SSO not implemented (optional) |
+| M12-01 | RTO + WRT <= MTD | IMPLEMENTED AND TESTED | `recovery.py` | `test_bia` | `bia_422.png` | - |
+| M12-02 | Recovery sites and SLA audit | IMPLEMENTED AND TESTED | `governance.py`, `resilience.py` | `test_governance_srs`, `test_server` | Test run | - |
+| M12-03 | Breach clocks and human approval | IMPLEMENTED AND TESTED | `resilience.py` | `test_srs` | `breach.png` | Legal confirmation of PDPL timing |
+| M12-04 | After-action review | IMPLEMENTED AND TESTED | `governance.py` | `test_governance_srs` | `aar.png` | - |
+| DOCK | Container build and start | BLOCKED BY EXTERNAL DEPENDENCY | `Dockerfile`, `docker-compose.yml` | `docker compose config` | Image pull refused | Run on a normal machine |

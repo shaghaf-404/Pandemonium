@@ -39,16 +39,26 @@ followed by what this branch closed and what remains. Per-requirement detail is 
 
 ## Closed on this branch
 
-All P0 and P1 gaps above, and the P2 items E04–E07, the dashboard and the fresh-install crash. Each closure has an
-automated test; the suite grew from 53 to 119 tests, all passing. See the traceability matrix for files and tests.
+All P0 and P1 gaps above, the P2 items E04–E07, the dashboard and the fresh-install crash. A second review then found
+two more gaps, also closed:
+
+| Gap | Fix | Test |
+|---|---|---|
+| Arabic obligations misread with pypdf 6.21.4 (`خلال48. ساعة`), one test erroring | Hybrid extraction and two-level normalization | `test_arabic.py`, `test_ingest_rag.py` |
+| Incomplete asset profiles accepted | Central strict validation, quarantine, migration tool (ADR-005) | `test_assets.py` |
+
+Also added: OCR diagnostics, AI status, clearer FinOps cost kinds, Blue integration lifecycle and failure tests, role
+checks for upload and policy drafting, token expiry. The suite is now 154 tests.
 
 ## Still open
 
 | Item | Status | Reason |
 |---|---|---|
-| Docker image build and compose start-up | BLOCKED BY EXTERNAL DEPENDENCY | No Docker daemon in the build environment; compose file validated with `docker compose config` |
-| Behaviour with a real LLM | IMPLEMENTED BUT NOT VERIFIED | Tested only with a local fake model |
-| Background ingestion queue with progress polling | NOT IMPLEMENTED | Processing is synchronous within limits; out of scope for the stdlib server (ADR-001) |
-| Blue posting incidents automatically | Outside GRC | GRC's endpoint and schema are ready; Blue integration is Blue's work |
-| SSO / identity provider, multi-tenancy | NOT IMPLEMENTED | E04 stretch items beyond roles; noted in `GRC_Limitations.md` |
-| Legal confirmation of PDPL timing | Needs a lawyer | Records flagged `needs_legal_verification` |
+| Docker image build and compose start-up | BLOCKED BY EXTERNAL DEPENDENCY | Docker Hub refused by the build environment's network policy |
+| Behaviour with a real LLM | BLOCKED BY EXTERNAL DEPENDENCY | No model could be installed; tested with a fake model |
+| Arabic free-text question answering | PARTIALLY IMPLEMENTED | Retrieval is built around English tokens |
+| LLM-written SPOF explanations | NOT IMPLEMENTED | Graph and rule explanations only |
+| Background ingestion queue | NOT IMPLEMENTED | Synchronous within limits (ADR-001) |
+| Blue's running service posting incidents | Outside GRC | GRC side tested with Blue's incident builder |
+| SSO / identity provider, multi-tenancy | NOT IMPLEMENTED | Optional stretch items |
+| Legal confirmation of PDPL timing; re-check of ISO, PCI DSS and NIST references | Needs human review | Records are flagged; summaries are team-written |

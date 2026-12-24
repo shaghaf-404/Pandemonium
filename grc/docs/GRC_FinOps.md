@@ -24,6 +24,13 @@ modelled. Before using a hosted model, add the provider's current published pric
 by operation, document, incident, month and model; p50 and p95 latency of successful calls; the monthly token budget,
 tokens used this month, percent used and a warning above 80 % and when exhausted; and the call history.
 
+## Cost kinds
+
+The report keeps these apart: provider-reported cost (none of the supported endpoints return it, so it is empty), estimated
+external API cost, unpriced external calls, local inference calls and hours, and an infrastructure estimate. The last one is
+*unknown* unless the operator sets `GRC_LLM_INFRA_COST_PER_HOUR`; local inference is not reported as free of cost.
+Failed and blocked calls are counted separately. `GRC_LLM_MONTHLY_COST_LIMIT` caps estimated external spend per month.
+
 ## Budget
 
 `GRC_LLM_MONTHLY_TOKEN_BUDGET` sets a cap in tokens per calendar month (unset or 0 = no cap). Once the month's tokens

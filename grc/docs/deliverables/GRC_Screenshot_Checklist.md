@@ -1,5 +1,9 @@
 # Screenshot checklist
 
+`screenshots/` holds captures made from a running server with synthetic data (used in the report): overview, risk register,
+asset validation, BIA 422, Arabic upload, conflict, optimizer, separation-of-duties refusal, approval, breach clocks,
+after-action review and audit log. Retake them on the team's demo machine if the layout differs.
+
 Take every screenshot yourself from a running system with synthetic data. Do not edit numbers into images and do
 not reuse screenshots from other teams. File names suggested in brackets; store them outside the repository unless
 the team decides otherwise.
@@ -24,6 +28,8 @@ then upload `grc/tests/fixtures/synthetic_arabic_regulation.pdf`). Browser windo
 | 13 | Incident timeline [13-timeline.png] | Events from finding to AAR, requirement → control → policy → evidence | Report §Integration |
 | 14 | AI FinOps [14-finops.png] | Zero calls with "no LLM configured" (or real calls if a local model was used) | Report §AI |
 | 15 | Audit logs [15-audit.png] | Entries with authenticated actors and "hash chain intact" | Report §Approval |
-| 16 | Terminal: test run [16-tests.png] | `Ran 119 tests … OK` | Report §Testing, slide 7 |
+| 16 | Terminal: test run [16-tests.png] | `Ran 154 tests … OK` | Report §Testing, slide 7 |
 | 17 | Terminal: benchmark [17-benchmark.png] | JSON with avg, median, p95, max, samples | Report §Testing |
+| 19 | Asset form with a blank host name [19-asset-422.png] | Field-level errors | Report §Asset validation |
+| 20 | AI governance [20-ai-status.png] | Model status and OCR status | Report §AI |
 | 18 | Terminal: `docker compose up` [18-docker.png] | Only if run on a machine with Docker; otherwise leave out and keep the limitation | Report §Deployment |

@@ -53,3 +53,16 @@ The ISO 42001 and privacy notes are prompts for a human reviewer, not a conformi
 - Retrieval is lexical with a hand-made concept vocabulary, not embedding-based.
 - Injection detection is pattern-based and will miss novel phrasings. The main defence is architectural: model output
   cannot trigger actions and is validated against evidence.
+
+## Local model boundary and status
+
+- By default only this computer can serve a model: loopback addresses and `host.docker.internal`. Other hosts are refused
+  unless `GRC_LLM_ALLOW_REMOTE=1`. Redirects are not followed and local calls bypass HTTP proxies.
+- `GET /api/v1/ai/status` (with `?probe=1` to ask the endpoint which models it has) reports online or offline, model,
+  provider, deployment type, last successful request, latency, fallback state, tokens and estimated cost. The AI
+  governance page shows the same values.
+- Deterministic fallback output is labelled as such and is never presented as a model result.
+- Uploading documents and drafting policies need a permitted role when users are configured; tokens can carry `expires_at`.
+- The real-model acceptance test is **blocked**: no model could be installed in the build environment.
+- To confirm before submission: the seeded AI register describes Blue's alert triage as an external hosted LLM, while
+  Blue's code calls a local Ollama. The team should confirm which is right and correct the register.

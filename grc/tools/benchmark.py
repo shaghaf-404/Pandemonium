@@ -30,17 +30,21 @@ def free_port():
 
 
 def measure(url, count):
-    samples = []
+    samples, errors = [], 0
     for _ in range(count):
         started = time.perf_counter()
-        with urllib.request.urlopen(url) as response:
-            response.read()
-            if response.status != 200:
-                raise SystemExit(f"{url} answered {response.status}")
+        try:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                response.read()
+                errors += response.status != 200
+        except OSError:
+            errors += 1
         samples.append((time.perf_counter() - started) * 1000)
     samples.sort()
     return {
         "samples": count,
+        "errors": errors,
+        "error_rate_percent": round(100 * errors / count, 2),
         "average_ms": round(statistics.fmean(samples), 3),
         "median_ms": round(statistics.median(samples), 3),
         "p95_ms": round(samples[min(count - 1, int(round(0.95 * (count - 1))))], 3),

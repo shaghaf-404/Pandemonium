@@ -63,11 +63,14 @@ Paste a token into the dashboard's "Bearer token" box and press *Sign in*.
 
 ```powershell
 $env:GRC_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
-$env:GRC_LLM_MODEL = "llama3.1:8b"
-$env:GRC_LLM_FALLBACK_MODEL = "qwen2.5:3b"     # optional
+$env:GRC_LLM_MODEL = "qwen2.5:3b"        # after: ollama pull qwen2.5:3b
+$env:GRC_LLM_FALLBACK_MODEL = ""               # optional second model
 $env:GRC_LLM_MONTHLY_TOKEN_BUDGET = "2000000"  # optional cap
 python grc\server.py --db grc\var\grc.sqlite3
 ```
+
+Check the connection at <http://127.0.0.1:8765/api/v1/ai/status?probe=1>. With Docker, copy `grc/.env.example` to
+`grc/.env` and add `--env-file grc/.env` to the compose command.
 
 Remote endpoints are refused unless `GRC_LLM_ALLOW_REMOTE=1`; use that only with synthetic data, and add the
 provider's published prices to `grc/config/llm_pricing.json` first so cost estimates are not "unpriced".
@@ -83,9 +86,23 @@ The image installs poppler and Tesseract (Arabic and English), runs as a non-roo
 `command` lines in `grc/docker-compose.yml`. With Ollama on the host, set
 `GRC_LLM_BASE_URL=http://host.docker.internal:11434/v1`.
 
-> Verification status: `docker compose config` was run and passes. The image build could not be run in the build
-> environment because no Docker daemon was available. Run the command above once on a machine with Docker and
-> record the result in `GRC_Test_Report.md`.
+> Verification status: `docker compose config` passes. The image build could not be completed in the build environment
+> because Docker Hub was blocked by its network policy. Run the command above on a normal machine and record the result.
+
+## Check OCR and Arabic support
+
+`python grc/diagnostics.py` (or `GET /api/v1/diagnostics`) lists PDF and OCR availability, installed languages, versions
+and what to install. It exits with code 1 if Arabic extraction or Arabic and English OCR is missing; the Docker build runs it.
+On Windows, install Poppler and Tesseract (with `ara` and `eng`) and add both to `PATH`.
+
+## Upgrading an existing database
+
+Assets that lack mandatory fields are quarantined (see ADR-005). Stop the server, then:
+
+```bash
+python grc/tools/migrate_assets.py --db grc/var/grc.sqlite3                                # report only
+python grc/tools/migrate_assets.py --db grc/var/grc.sqlite3 --values values.json --apply  # confirmed values
+```
 
 ## 6. Benchmark
 

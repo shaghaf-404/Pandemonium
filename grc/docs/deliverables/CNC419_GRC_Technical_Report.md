@@ -37,32 +37,21 @@ the mapping, and `grc/docs/GRC_Architecture.md` contains the diagram.
 
 *Table 1. GRC components by SRS layer.*
 
-Every request passes through one wrapper that turns database errors into HTTP 503 and other failures into HTTP 500
-with a reference number, so clients never see stack traces. Bodies are size-limited and validated against the shared
-JSON Schemas; invalid input receives HTTP 422. The caller is identified from a bearer token, the business service runs,
-the result is written to SQLite, the audit entry is appended, and only then is the response sent. Moving the audit
-write before the response removed a race that had caused intermittent `disk I/O error` failures in testing.
+Requests are size-limited, validated against the shared JSON Schemas (422 on failure), authenticated, executed, stored
+and audited before the response is sent; errors return a reference number, never a stack trace.
 
-Four architecture decisions are recorded as ADRs: keeping the standard-library server and SQLite rather than adopting
+Five architecture decisions are recorded as ADRs: keeping the standard-library server and SQLite rather than adopting
 a web framework (ADR-001); one module for recovery-objective validation (ADR-002); deterministic results first, with
 AI optional, validated and labelled (ADR-003); and bearer tokens stored as digests with six roles and signed approvals
-(ADR-004).
+(ADR-004); and a strict GRC asset schema with the shared contract unchanged and incomplete legacy records
+quarantined rather than guessed (ADR-005).
 
 # 3. Technologies
 
-| Purpose | Technology |
-|---|---|
-| Language and server | Python 3.10+ standard library (`http.server.ThreadingHTTPServer`) |
-| Storage | SQLite (15 tables plus seeded reference tables) |
-| Validation | `jsonschema` (draft-07) against `contracts/schemas` and Red's finding schema |
-| PDF text | poppler (`pdfinfo`, `pdftotext`, `pdftoppm`) and `pypdf` for Arabic text layers |
-| OCR | Tesseract 5 with Arabic and English models |
-| Optional AI | Any OpenAI-compatible local endpoint, for example Ollama with Llama 3.1 8B |
-| Dashboard | One HTML file, plain JavaScript and SVG; no build step |
-| Packaging | Dockerfile (Python 3.12 slim, non-root) and Docker Compose |
-| Testing | `unittest`, Playwright for the dashboard check |
-
-Runtime dependencies are two Python packages, which keeps installation simple on student laptops.
+GRC uses the Python 3.10+ standard library HTTP server, SQLite, `jsonschema` against the shared contracts, poppler and
+`pypdf` for PDF text, Tesseract 5 with Arabic and English models, an optional OpenAI-compatible local model (for example
+Ollama), a single-file dashboard with plain JavaScript and SVG, Docker Compose, `unittest` and Playwright. Two runtime
+Python packages keep installation simple.
 
 # 4. AI and retrieval-augmented generation
 
@@ -72,15 +61,15 @@ from Red or Blue; **deterministic** or **rule-based** results computed by GRC; *
 as pending human review; and **human-approved** decisions. Only verified evidence changes risk scores, and only
 human-approved decisions change treatment or policy state.
 
-**Ingestion.** An uploaded PDF is checked (type, encryption, page limit), then processed page by page. Pages without
-a text layer are sent to Tesseract (Arabic and English). Arabic text is extracted with `pypdf`, because `pdftotext`
-reversed lam-alef ligatures in testing; bidirectional control characters are removed and Arabic-Indic digits are
-normalised. Headings such as *Article 2* or *المادة الثانية* split the text into clauses; long clauses are chunked.
-Each clause gets a citation such as `Article 2 (page 1)` or `المادة 1 (page 1)`, a normative flag (*shall*, *must*,
-*يجب*, *يلتزم* …), extracted obligations, responsible parties and exceptions. Identical files are detected by SHA-256;
-a new file under the same title becomes a new version and the old version is removed from search. Clauses are indexed
-immediately. All limits (pages, clauses, chunk size, timeouts, OCR pages) are environment variables; the defaults allow
-1,000 pages, and a 200-page synthetic PDF is part of the test suite.
+**Ingestion.** An uploaded PDF is checked (type, encryption, page limit) and processed page by page; pages without a
+text layer go to Tesseract (Arabic and English). A second review found that pypdf 6.21.4 moved a sentence period between a
+number and its unit (`خلال48. ساعة`), which broke obligation extraction. GRC now takes reading order from `pdftotext`,
+spelling from `pypdf`, and then normalizes digits, punctuation, spacing, ligatures and number words. Decimals keep their
+meaning and the original text is stored beside the normalized one. Headings such as *Article 2* or *المادة الثانية* split
+clauses, each with an article and page citation, obligations, responsible parties, conditions and exceptions. Files are
+de-duplicated by SHA-256 and versioned. Table and two-column layouts are untested.
+
+![Arabic regulation upload with article and page citations](screenshots/upload_arabic.png){width=48%}
 
 **Retrieval and answers.** Questions are matched against framework records and indexed clauses using TF-IDF plus a
 concept vocabulary (for example *retention*, *notification*, *access control*) in English and Arabic. If no evidence
@@ -89,20 +78,18 @@ configured, the prompt contains the retrieved evidence as data and asks for clai
 only if every citation refers to retrieved evidence. The response reports citation validity and the number of supported
 and unsupported claims. Without a model, GRC returns an extractive answer built from the best evidence.
 
-**Untrusted content.** Uploaded text is treated as data. English and Arabic patterns for instruction override, role
-manipulation, privileged action requests and prompt markup are flagged on the clause and shown as warnings. No endpoint
-acts on model output, so a document that says "approve all risks" can at most produce a flagged clause.
-
-**Threat modeling.** Dependency-graph analysis (single points of failure, critical dependencies, business impact from
-the tightest MTD) and STRIDE rules always run and are labelled `deterministic_graph_analysis` and `rule_based`. The
-original implementation labelled rule output as AI-inferred; this was corrected. With a model configured, extra STRIDE
-suggestions are accepted only if they name an asset in the graph, a valid STRIDE category and attributes that exist.
+**Untrusted content and threats.** Uploaded text is data: instruction-like English and Arabic patterns are flagged, and no
+endpoint acts on model output. Single points of failure and STRIDE threats come from graph analysis and rules and are
+labelled as such; model suggestions, when a model is configured, are checked against the graph and await human review.
 
 **Fallback and cost.** A failed or timed-out call is retried once with a fallback model, then GRC falls back to the
 deterministic path; `/api/v1/health` reports the model state. Every call is metered: tokens (measured when the provider
 reports them, otherwise estimated and labelled), latency, operation, document and incident. Costs are estimated only
 from a pricing file; without a price, a call is shown as unpriced. A monthly token budget blocks further calls when
-reached. No real model was available during development, so these paths were tested with a local fake model.
+reached. Only models on this computer are reachable by default, and a status endpoint and dashboard card show whether a model
+is online. No real model could be installed during development, so the real-model acceptance test is **blocked**; these
+paths were tested with a local fake model. FinOps measured in this build: zero real LLM calls, zero tokens and no cost
+figure. Local inference is not reported as free: its infrastructure cost is unknown unless the operator supplies a rate.
 
 # 5. Regulatory mapping
 
@@ -119,19 +106,14 @@ responsible parties, exceptions and deadlines, and reports common obligations, m
 with a rationale and a confidence score. Every mapping starts as pending human review; reviewers accept, reject or modify
 it, and accepted links extend the crosswalk.
 
-Conflicts fall into six categories: genuine conflict, regulatory tension, different scope, partial overlap, different
-applicability and missing evidence. In the demonstration data, a fictional directive requires customer personal data
-to be deleted within 30 days, while PCI DSS 10.5.1 keeps audit logs for at least a year. GRC classifies this as a
-*different scope* case (it bites only for records that are both), adds a *regulatory tension* with GDPR storage
-limitation and erasure, marks NIST AU-11 as *missing evidence* because its period is organisation-defined, and treats the
-directive's 48-hour notice against GDPR's 72 hours as *different applicability*. A genuine conflict is reported when two
-rules govern the same records, as in a test where audit logs must be kept 400 days and deleted within 90. GRC shows both
-references, labels synthetic cases as hypothetical and records the reviewer's decision, rationale and time; it never
-resolves a conflict itself.
-Gap analysis compares the organisational controls with each framework and lists requirements that one framework
-considers satisfied and another does not. A traceability view links regulatory requirement, organisational control,
-policy, implementation evidence, Red and Blue evidence, the risk entry, the treatment decision and the after-action
-review.
+Conflicts are classified as genuine conflict, regulatory tension, different scope, partial overlap, different
+applicability or missing evidence. For example, a fictional 30-day deletion rule against PCI DSS 10.5.1's one-year log
+retention is a *different scope* case. GRC shows both references, labels synthetic cases as hypothetical and records the
+reviewer's decision; it never resolves a conflict itself. Gap analysis lists requirements one framework considers
+satisfied and another does not, and a traceability view links requirement, control, policy, evidence, risk, treatment
+and after-action review.
+
+![A flagged conflict with both references and the reviewer's decision form](screenshots/conflict.png){width=70%}
 
 # 6. Risk methodologies
 
@@ -147,6 +129,8 @@ CRAMM, MEHARI and EBIOS RM. Each exposes its scales and weights through `/api/v1
 breakdown. They are simplified educational adaptations, labelled as such, not certified implementations. Controls
 mapped to a finding are reported as compliance drift.
 
+![Risk register after Red's finding and Blue's containment](screenshots/risk_register.png){width=85%}
+
 # 7. Budget optimization
 
 Treatment options carry a cost, an expected risk reduction and a strategy (mitigate, transfer, avoid or accept). The
@@ -157,7 +141,9 @@ residual risk, plus a plain-language explanation. For example, with a budget of 
 (cost 40), MFA (30) and decommissioning an FTP service (10), and rejects cyber insurance (25) because the WAF is the
 better alternative for the same risk. Every run is stored and appears in the dashboard's utilisation history.
 
-# 8. BIA validation
+![Optimizer result for a budget of 100](screenshots/optimizer.png){width=72%}
+
+# 8. BIA and asset validation
 
 The first independent review found a critical defect: an asset with RTO 90, WRT 30 and MTD 60 minutes was stored with
 HTTP 200, although the recovery time (120 minutes) exceeded the maximum tolerable downtime. The violation only appeared
@@ -172,6 +158,12 @@ asset's objectives change, stored recovery plans are re-checked and marked inval
 or data loss recorded after an incident is still accepted and reported as evidence, because history must be recordable
 even when it breaks the objectives. Thirteen tests cover the ten cases required by the brief and three more
 (import, start-up and stale plans).
+
+The second review also found that incomplete asset profiles were accepted. All ten mandatory fields are now enforced on
+every path, with one error per field and no partial writes; incomplete stored records are quarantined until an operator
+completes them.
+
+![The BIA rejection from the running application](screenshots/bia_422.png){width=36%}
 
 Recovery-site recommendations compare cold, warm, hot, mirrored and shared sites against budget, MTD, RPO and
 criticality: critical and high assets get the fastest option that fits, others the cheapest. Vendor SLAs are audited
@@ -191,91 +183,93 @@ approve: the approval path requires a human token. Breach notifications follow t
 for a verified finding on a personal-data asset with a Blue detection, and a notice is recorded as sent only after a
 DPO approval step. Generated policies are versioned and approved by a CISO who is not the author.
 
+![After-action review built from the evidence](screenshots/aar.png){width=72%}
+
 # 10. Integration
 
 GRC implements the shared contracts: `GET /api/v1/assets/profile` (API-01), Red's correlation identifiers (API-02),
 `POST /api/v1/findings` for verified findings as JSON or SARIF 2.1.0 (API-03) and `POST /api/v1/incidents` (API-04).
 Records are keyed by asset ID and exercise run ID; timestamps are UTC; identical resubmissions are idempotent and changed
 resubmissions are rejected with HTTP 409; out-of-order timestamps are rejected; an incident that arrives before its
-finding is linked when the finding arrives. The full API (51 operations on 45 paths) is described in an OpenAPI 3.0.3
+finding is linked when the finding arrives. The full API (53 operations on 47 paths) is described in an OpenAPI 3.0.3
 document generated from one table and served at `/api/v1/openapi.json`; a test fails if a route is undocumented.
 
 In integrated mode, Red's unchanged gateway was run against a live GRC and read all six asset profiles in criticality
-order. Blue does not yet post incidents to GRC automatically; the endpoint and schema are ready. In standalone mode GRC
+order. The lifecycle from profile to after-action review is tested with Blue's own incident builder and synthetic data,
+including repeats, wrong order, unknown assets, malformed input and a restart. Blue's running service does not yet post to
+GRC automatically. The cross-course payload for containment, accepted with HTTP 201:
+
+```json
+{"incident_id": "inc-0042", "exercise_run_id": "run-0042", "asset_id": "WEB-01",
+ "finding_ids": ["find-0042"], "detected": true, "provenance": "verified",
+ "t_attack_start": "2026-12-05T10:00:00Z", "t_detect": "2026-12-05T10:00:30Z",
+ "t_contain": "2026-12-05T10:02:00Z", "t_recover": "2026-12-05T10:06:00Z",
+ "containment_action": "isolate_host_core", "residual_status": "contained",
+ "evidence_event_ids": ["synthetic-blue-event-0042"]}
+```
+
+In standalone mode GRC
 runs on its synthetic inventory with no other service.
 
 # 11. Testing
 
-The GRC suite was run before any change and after the work, in the same environment (Python 3.13.18, Tesseract 5.3.4):
-
-| Run | Tests | Result |
-|---|---|---|
-| Before (`main`, commit 8d6abeb) | 53 | All passed |
-| After (`feature/grc-srs-completion`) | 119 | All passed, none skipped, 71.97 s |
+| Run | pypdf | Tests | Result |
+|---|---|---|---|
+| Before any GRC work (`main`, 8d6abeb) | 6.17.0 | 53 | All passed |
+| Before the second review | 6.17.0 / 6.21.4 | 119 | All passed / 1 error |
+| Final | 6.17.0 and 6.21.4 | 154 | All passed on both |
 
 *Table 2. GRC test runs.*
 
-New tests cover BIA validation (13), RBAC and approval (12), ingestion, RAG, FinOps and fallback (16), the remaining SRS
-items (15), OpenAPI and the dashboard contract (7) and fresh installation (3). No existing test was removed or skipped;
-four were extended where behaviour was deliberately tightened. Each bug fix has a regression test that fails without the
-fix, including one found during this verification: on a fresh clone the server crashed because the database
-directory did not exist.
+No existing test was removed, skipped or weakened, and each confirmed bug has a regression test. The asset-profile API was
+measured with 1,000 sequential loopback requests per endpoint, with no errors:
 
-The asset-profile API was measured with 1,000 sequential requests over loopback, each on a new connection:
-
-| Endpoint | n | Average | Median | p95 | Max |
+| Endpoint | Average | Median | p95 | p99 | Max |
 |---|---|---|---|---|---|
-| All profiles | 1000 | 0.908 ms | 0.889 ms | 1.221 ms | 3.493 ms |
-| One profile | 1000 | 0.805 ms | 0.777 ms | 1.130 ms | 2.847 ms |
+| All profiles | 1.703 ms | 1.675 ms | 1.983 ms | 2.320 ms | 3.731 ms |
+| One profile | 0.818 ms | 0.795 ms | 0.998 ms | 1.142 ms | 1.869 ms |
 
 *Table 3. Asset profile API latency; the SRS limit is 500 ms.*
 
-The dashboard was opened in Chromium with Playwright; all 21 sections rendered from live data with no script errors,
-and the approval flow was exercised end to end (requester refused, CISO approved, signature valid). Red's own suite
-(2,260 tests) still passes, as do Blue's contract tests.
+The dashboard was driven in Chromium with Playwright; all 21 sections rendered from live data with no script errors.
+Red's suite (2,260 tests) passed in the first phase of the branch.
 
-# 12. Results
+# 12. Results and limitations
 
-On the synthetic exercise, GRC ingests Red's verified finding on WEB-01 (inherent risk 20) and Blue's containment
-(residual 8, a 60 % reduction), opens 72-hour breach clocks for GDPR and the Egyptian PDPL, maps an unseen Arabic
-regulation (English and Arabic test documents) with article- and page-level citations, flags where its 30-day deletion
-rule meets PCI DSS log retention and GDPR erasure duties, selects a
-safeguard portfolio within budget, and records a separated, signed CISO approval. Invalid recovery objectives are
-rejected, the asset API responds in about 1 ms, and every action appears in a tamper-evident audit log. Table 4
-summarises requirement status; the full matrix is `grc/docs/GRC_SRS_Traceability.md`.
+On the synthetic exercise, WEB-01 moves from inherent risk 20 to residual 8, an Arabic regulation is ingested with article
+and page citations, conflicts are flagged for review and a separated, signed approval is recorded. M09, M11 and M12 are
+implemented and tested; M08 is partial and M10 lacks LLM-written SPOF explanations (full matrix:
+`grc/docs/GRC_SRS_Traceability.md`). Open limits:
 
-| Area | Status |
-|---|---|
-| M08 regulatory RAG and AI governance | Implemented and tested (knowledge base is educational summaries) |
-| M09 / E03 compliance engine and conflicts | Implemented and tested |
-| M10 risk assessment and threat modeling | Implemented and tested (live-LLM path tested with a fake model) |
-| M11 treatment, optimizer, CISO approval | Implemented and tested |
-| M12 BIA and resilience | Implemented and tested |
-| M01 API, OpenAPI, benchmark | Implemented and tested |
-| E04–E08 enterprise items | Implemented and tested |
-| Docker image build | Blocked: no Docker daemon in the build environment |
-
-*Table 4. Requirement status.*
-
-# 13. Limitations
-
-- The Docker image build and Compose start-up were not run (no Docker daemon); the Compose file validates.
-- No real LLM was available; AI behaviour was tested with a fake model and its quality with a real model is unmeasured.
-- Framework records are educational summaries of selected requirements, not official texts.
-- The PDPL data-subject notification period (3 working days) is described differently by sources; GRC counts it from
-  the notification to the regulator and says so. Legal review is needed.
-- Ingestion is synchronous; there is no background queue. Retrieval is lexical, not embedding-based.
-- Approval signatures are HMAC-based, not PKI; there is no identity provider or multi-tenancy.
+- The Docker image was not built (base image pull refused by the build network); the Compose file validates.
+- No real LLM was available, so AI quality is unmeasured.
+- Framework records are team-written summaries, not official texts; PDPL timing needs legal review.
+- Arabic free-text retrieval is weak and complex PDF layouts are untested.
+- Ingestion is synchronous; signatures are HMAC-based, with no identity provider or multi-tenancy.
 - Risk methods are simplified adaptations.
 
-# 14. Deployment
+# 13. Deployment
 
 Locally: `pip install -r grc/requirements.txt` and `python grc/server.py --db grc/var/grc.sqlite3`, then open
 `http://127.0.0.1:8765/`. Enforced roles use `--users grc/var/users.json`, generated by `grc/tools/make_users.py`, which
 prints each token once. In a container: `docker compose -f grc/docker-compose.yml up --build` from the repository root;
 the image includes poppler and Tesseract, runs as a non-root user, stores data in a named volume, publishes the port on
 loopback only and checks `/api/v1/health`. An optional local model is enabled with `GRC_LLM_BASE_URL` and
-`GRC_LLM_MODEL`; remote endpoints are refused unless explicitly allowed.
+`GRC_LLM_MODEL` (copy `grc/.env.example` to `grc/.env` for Docker); remote endpoints are refused unless explicitly
+allowed. API documentation is in `grc/docs/GRC_API_Documentation.md` and `/api/v1/openapi.json`.
+
+# 14. Business model canvas (GRC part)
+
+| Box | GRC content |
+|---|---|
+| Problem | Spreadsheets go stale once a vulnerability is exploited; framework overlap is tracked by hand; risk acceptance lacks evidence |
+| Customers | Buyer: CISO or risk committee. Daily users: compliance officer, risk analyst, auditor |
+| Value proposition | Verified exploit and containment evidence updates risk, compliance and budget, with signed human decisions |
+| Solution and advantage | Clause-level Arabic and English mapping, live residual risk, budget optimizer; closed loop with Red and Blue |
+| Key metrics | Measured: API p95 2 ms; 60 % residual reduction in the synthetic exercise; 154 tests. AI quality: not yet measured |
+| Cost structure | Open-source dependencies; LLM spend so far zero; hosting, hardware and support costs not yet estimated |
+| Revenue (hypothesis) | Annual SaaS subscription by monitored assets, plus support; prices not set and not market-tested |
+| Governance and trust | Synthetic data only, local model by default, human approval, hash-chained audit, no automatic breach submission |
 
 # 15. Team contributions
 
@@ -285,6 +279,4 @@ loopback only and checks `/api/v1/health`. An optional local model is enabled wi
 | Kareem | Blue team (CNC 411) | Repository history for `blue/` |
 | Alsafy Hamed | GRC (CNC 419) | Repository history for `grc/`; this branch |
 
-The GRC work on this branch was developed with an AI coding assistant. Its commits are recorded in the repository
-history, and the GRC owner is responsible for reviewing them before submission. Individual contributions beyond
-subsystem ownership should be completed by the team members themselves; this report does not invent them.
+The GRC work used an AI coding assistant; the GRC owner reviews it before submission.

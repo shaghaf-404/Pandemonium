@@ -7,11 +7,11 @@ or the defense.
 
 | Item | Why | What to do |
 |---|---|---|
-| Docker image build and `docker compose up` | No Docker daemon was available. `docker compose config` passes. | Run `docker compose -f grc/docker-compose.yml up --build` on a machine with Docker; open `/api/v1/health` |
-| Clean `pip install` from PyPI | No network | `pip install -r grc/requirements-dev.txt` in a new virtual environment |
-| A real LLM | None available. AI paths were tested with a local fake model | Configure Ollama and run the demo's AI steps; record latency and FinOps numbers |
-| OpenAPI validation with an external validator | Offline | Run any OpenAPI 3.0 validator on `grc/docs/openapi.yaml` |
-| Blue → GRC incident flow | Blue does not yet POST incidents to GRC | Blue can post to `/api/v1/incidents` using the shared schema |
+| Docker image build and `docker compose up` | The Docker daemon started, but pulling `python:3.12-slim` from Docker Hub was refused by the network policy. `docker compose config` passes. | Run `docker compose -f grc/docker-compose.yml up --build` on a normal machine; open `/api/v1/health` and `/api/v1/diagnostics` |
+| A real LLM | Ollama's model registry was blocked and no model was installed. AI paths were tested with a local fake model | Install Ollama, pull a model, check `/api/v1/ai/status?probe=1`, run the demo's AI steps, record latency and FinOps figures |
+| OpenAPI validation with an external validator | None was run | Run any OpenAPI 3.0 validator on `grc/docs/openapi.yaml` |
+| Blue's live pipeline posting to GRC | Tested with Blue's incident builder and synthetic data, not with a running Blue service | Blue posts to `/api/v1/incidents` using the shared schema |
+| Windows run | All runs were on Linux | Run the test suite on the team laptops |
 
 ## Content
 
@@ -36,8 +36,14 @@ or the defense.
   configured limits). There is no background queue or progress polling; the response reports the stages afterwards.
 - **Retrieval is lexical** (TF-IDF plus a concept vocabulary), not embedding-based. Arabic retrieval relies on the
   Arabic concept phrases in `standards_engine.py`.
-- **Arabic extraction** works on the synthetic fixtures (text layer via pypdf, scanned via Tesseract). Complex layouts
-  (tables, two columns, footnotes) have not been tested.
+- **Arabic extraction** takes word order from `pdftotext` and spelling from `pypdf`, then normalizes digits, spacing and
+  number words; the original text is kept beside the normalized text. It is tested with pypdf 6.17.0 and 6.21.4 on
+  synthetic layouts. Tables, two-column pages and footnotes have not been tested.
+- **Arabic questions** get weak retrieval: free-text matching is still built around English tokens and a small concept list.
+- **Obligation extraction is rule-based** and covers retention, notification, deletion and access-request periods;
+  other wordings can be missed, so mappings stay pending human review.
+- **Single points of failure** are explained by graph analysis and rules, not written by an LLM.
+- **Asset records** that predate the strict schema are quarantined until an operator completes them (ADR-005).
 - **Prompt-injection detection is pattern-based** (English and Arabic). The real protection is that model output
   cannot trigger actions and is validated against evidence.
 - **Signatures are HMAC-SHA256 keyed by the approver's token digest.** They prove which configured user approved and

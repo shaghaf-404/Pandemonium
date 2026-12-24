@@ -43,6 +43,10 @@ failure with business impact, critical dependencies and STRIDE suggestions. Each
 (`rule based`, `deterministic graph analysis`, or `ai inferred` when an LLM is configured and *AI assistance* is on) and
 stays *pending human review* until someone presses *Confirm*.
 
+**Adding or updating an asset.** On *Asset inventory*, fill every field of *Add or update an asset* and press *Save
+asset*. Problems are listed per field and nothing is saved until all are fixed. Saving needs the `manage_assets`
+permission when roles are enforced.
+
 ## Compliance
 
 **Compliance frameworks.** The seven pre-loaded frameworks with version, coverage and review status. *Controls* lists each
@@ -100,6 +104,9 @@ corrective actions with owners, proposed policy updates and root cause (or "unkn
 The review is a draft for human sign-off.
 
 ## AI
+
+*AI governance* also shows whether a model is online and whether PDF extraction and OCR are available. *AI FinOps* shows
+failed calls, tokens, cost kinds and limits.
 
 **AI governance.** The AI register with model and version, deployment (local or external), autonomy, risk, whether it
 may be deployed, prompt-injection controls and the main issue found.

@@ -42,6 +42,17 @@ curl -s -H "Content-Type: application/json" -d @grc/examples/finding.json http:/
 A Blue incident (`contracts/schemas/incident.schema.json`) with timeline and containment status. An incident may
 arrive before its finding; it is linked when the finding arrives. Timestamps out of order are rejected with 422.
 
+## Asset profile validation
+
+`POST /assets/profile` and `POST /assets/import` require `asset_id`, `hostname`, `ip_or_url`, `owner`,
+`criticality_tier`, `rto_minutes`, `wrt_minutes`, `mtd_minutes`, `rpo_minutes` and `applicable_standards`
+(`schemas/asset_profile.strict.schema.json`). A failure is HTTP 422 with a `violations` list, one entry per field, and
+nothing is stored. A quarantined legacy asset answers 409 on `GET /assets/profile?asset_id=…`.
+
+## Operations
+
+`GET /api/v1/ai/status?probe=1` reports the model state; `GET /api/v1/diagnostics` reports PDF, OCR and dependency status.
+
 ## BIA validation error (example)
 
 ```json
@@ -62,7 +73,7 @@ treatment with `status: "approved"`, `provenance: "human_approved"`, an `approva
 The approver must differ from the requester. Rejection uses `status: "rejected"` and `rejection_reason`.
 `GET /treatments?exercise_run_id=…` returns each treatment with its history, `workflow_state` and `signature_valid`.
 
-## All operations (51)
+## All operations (53)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -118,6 +129,9 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/after-action` | Structured after-action review |
 | GET | `/api/v1/openapi.json` | This document |
 
+| GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens |
+| GET | `/api/v1/diagnostics` | PDF, OCR, languages and versions |
+
 ## Configuration (environment variables)
 
 | Variable | Default | Effect |
@@ -138,4 +152,6 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | `GRC_LLM_ALLOW_REMOTE` | 0 | Non-loopback endpoints are refused unless 1 |
 | `GRC_LLM_TIMEOUT_SEC` | 30 | Per-call timeout |
 | `GRC_LLM_MONTHLY_TOKEN_BUDGET` | 0 (no cap) | Calls are refused (deterministic fallback) once the month's tokens reach it |
+| `GRC_LLM_MONTHLY_COST_LIMIT` | unset | Cap on estimated external API cost per month |
+| `GRC_LLM_INFRA_COST_PER_HOUR` | unset | Operator's rate for local inference; unset = infrastructure cost unknown |
 | `GRC_LLM_PRICING` | `grc/config/llm_pricing.json` | Per-1k-token prices for cost estimates |
