@@ -46,7 +46,7 @@ the containment lab in `docker/soarlab/`. Test names refer to `blue/tests/`.
 
 | ID | Blue's part | Code | Evidence | Status | Missing |
 |---|---|---|---|---|---|
-| E02-01 | Flag drift and wait for a human | `detect/ml/drift.py`, `soar/autonomy.py` | `test_autonomy`; `experiments/e4-cross-dataset` | Done | |
+| E02-01 | Flag drift and wait for a human | `detect/ml/drift.py`, `soar/autonomy.py` | `test_autonomy`; `experiments/e4-cross-dataset` | Partial | The guard does not mark every flow the model gets wrong as uncertain |
 | E04-01 | Roles and tamper-evident audit log | `console/roles.py`, `soar/store.py` | `test_console`, `test_soar` | Partial | One sign-in shared with Red and GRC |
 | E05-01 | Tokens, latency and cost per run | `triage/ollama.py`, `triage/evaluate.py` | Median 162.5 s, 3,098 prompt and 574 output tokens on average (`experiments/e6-llm-triage/summary.json`); local model, so no API fee | Partial | Token budgets and a FinOps page |
 | E06-01 | Quality gate and fallback | `triage/validate.py`, `soar/watch.py` | `test_triage`; cases still open when the LLM is down (`test_watch`) | Partial | A queue that retries triage later |
