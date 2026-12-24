@@ -2,34 +2,36 @@
 
 Course rule (Dr. Hataba, Dec 2026): EVE-NG is only the network and the victim
 endpoints. Every Blue AI/SOAR service runs from `blue/docker-compose.yml`.
-So Kareem's share of the lab (`lab/eve-ng/image-downloads.md`) splits in two:
+So Kareem's share of the lab (`lab/eve-ng/image-downloads.md`) splits in two.
+
+Status: this is the build plan. The nodes have not been run end to end yet.
 
 | Node in the team list | Where it runs | Image to download |
 |---|---|---|
-| `CORE-SW` | EVE-NG | Cisco **vIOS-L2** (needed for SPAN) |
-| `CTRL-BLUE` | EVE-NG | Cisco **vIOS** |
-| `FW-CORE` | EVE-NG | **OPNsense** (Blue's SOAR adapter speaks the OPNsense API; pfSense would need a new adapter) |
-| `DC-01` | EVE-NG | **Windows Server 2019 or 2022** (Server Core saves about 2 GB of RAM) |
-| `IDS` | EVE-NG, sensors only | **Ubuntu Server 22.04/24.04** running `docker compose up -d suricata zeek` on the SPAN NIC |
+| `CORE-SW` | EVE-NG | **VyOS Stream 2026.11** (bridge, port mirror, syslog, SSH) |
+| `CTRL-BLUE` | EVE-NG | **VyOS Stream 2026.11**, the same image |
+| `FW-CORE` | EVE-NG | **OPNsense 26.7** (Blue's SOAR adapter speaks the OPNsense API; pfSense would need a new adapter) |
+| `DC-01` | EVE-NG | **Windows Server 2022** evaluation |
+| `IDS` | Docker | none: the Suricata and Zeek containers, listening on the lab bridge that gets CORE-SW's mirror |
 | `SIEM` | Docker on kim | none: `docker compose up -d` (Wazuh) |
 | `SOAR` | Docker on kim | none: `docker compose --profile soc up -d` (console, watcher, Ollama) |
 | `BLUE-SOC-01` | Docker on kim | none: the Blue console at http://127.0.0.1:8766 |
 
-The IDS is the one Blue piece inside EVE, because the SPAN mirror only exists
-inside the lab. It still runs the same pinned containers from the compose file.
+VyOS replaces the Cisco images: Cisco licenses its free CML images for use
+inside CML only, and VyOS is free. Blue's `quarantine_switchport` playbook
+speaks Cisco IOS only, so against a VyOS CORE-SW it stays dry-run. Isolate
+hosts at `FW-CORE` (OPNsense) instead.
 
 ## EVE-NG image folders
 
-Copy each image to the EVE VM, rename the disk to `virtioa.qcow2`, then run
+Copy each image to the EVE VM, name the disk as below, then run
 `/opt/unetlab/wrappers/unl_wrapper -a fixpermissions`.
 
 | Image | Folder |
 |---|---|
-| vIOS-L2 | `/opt/unetlab/addons/qemu/viosl2-<version>/virtioa.qcow2` |
-| vIOS | `/opt/unetlab/addons/qemu/vios-<version>/virtioa.qcow2` |
+| VyOS | `/opt/unetlab/addons/qemu/vyos-<version>/virtioa.qcow2` |
 | OPNsense | `/opt/unetlab/addons/qemu/linux-opnsense-<version>/virtioa.qcow2` |
-| Windows Server | `/opt/unetlab/addons/qemu/winserver-<version>/virtioa.qcow2` |
-| Ubuntu (IDS) | `/opt/unetlab/addons/qemu/linux-ubuntu-server-<version>/virtioa.qcow2` |
+| Windows Server | `/opt/unetlab/addons/qemu/winserver-<version>/sataa.qcow2` (SATA, so Windows boots without virtio drivers) |
 
 ## FortiGate (not on the Blue machine)
 
@@ -58,8 +60,11 @@ Kareem's downloaded images:
    514/udp, 55000) listens where the lab expects the SIEM.
 4. Link `CORE-SW Gi0/2` (the SIEM port) to Cloud1. Lab hosts' Wazuh agents
    and firewall syslog now reach the Docker SIEM.
-5. The IDS VM gets the SPAN port (`CORE-SW Gi0/3`) and a SOC NIC. Its Wazuh
-   agent ships Suricata and Zeek logs to 10.10.40.10 (see `eve-ng-telemetry.md`).
+5. Mirror CORE-SW's internal ports to a second Cloud network. The sensors need
+   an interface on that network: set `SENSOR_NETWORK_MODE=host` and
+   `SENSOR_IFACE` to it. This works where Docker runs on Linux next to the lab
+   (Docker Engine on the EVE host). Docker Desktop cannot sniff a Windows
+   adapter, so there use pcap replay (`telemetry.md`).
 
 ## RAM on a 16 GB PC
 
@@ -68,9 +73,10 @@ Kareem's downloaded images:
 | Windows host | ~3 GB |
 | Docker Desktop: Wazuh (indexer heap 1 GB) + console + watcher | ~4 GB |
 | Ollama qwen2.5:3b (only while triaging) | ~2.5 GB |
-| EVE VM: CORE-SW 1 + CTRL-BLUE 0.5 + FW-CORE 1 + IDS 1.5 + DC-01 2-4 | 6-8 GB |
+| EVE VM: CORE-SW 0.5 + CTRL-BLUE 0.5 + FW-CORE 1 + DC-01 2.5 | about 4.5 GB, plus EVE itself |
 
 That is over 16 GB with everything on. Cap WSL in `%UserProfile%\.wslconfig`
-(`[wsl2]` then `memory=6GB`), use Server Core for DC-01, and power on only the
-nodes the current scenario needs. Without Ollama the watcher still opens cases
+(`[wsl2]` then `memory=6GB`), and power on only the
+nodes the current scenario needs. Docker Desktop needs Hyper-V and EVE's
+nested KVM needs it off, so on one PC they are two different boots. Without Ollama the watcher still opens cases
 and SOAR still proposes playbooks; only the LLM triage note is missing.
