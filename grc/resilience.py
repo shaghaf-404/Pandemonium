@@ -214,6 +214,8 @@ NOTIFICATION_PRESETS = {
     "PDPL": {"authority": "Personal Data Protection Centre (PDPC)", "rule_ref": "Egypt PDPL Art. 7; Executive Regulations Art. 5",
              "window_hours": 72, "starts": "when the controller or processor becomes aware of the breach",
              "applies_when": "any breach or violation of personal data held by the controller or processor",
+             "urgent": "Notify the PDPC immediately, without waiting for the 72 hours, if national security is involved.",
+             "in_force": "The one-year grace period under the Executive Regulations ended on 31 October 2026.",
              "source": "Law No. 151 of 2020; Executive Regulations, Ministerial Decision No. 816 of 2025",
              "subjects": {"rule_ref": "PDPL Executive Regulations", "working_days_after_authority": 3,
                           "note": "Secondary sources differ on whether the three days are working days counted from "
