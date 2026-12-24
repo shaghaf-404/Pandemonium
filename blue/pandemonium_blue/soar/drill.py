@@ -263,15 +263,19 @@ def run_drill(soar: Soar, drill: Drill, run_no: int = 1, approvers: tuple[str, .
     iid = "inc-" + hashlib.sha256(f"{drill.name}|{run_no}|{t_detect}".encode()).hexdigest()[:12]
     used = {e for d in dets for e in d["event_ids"]}
     evidence = [e for e in ev if e["event_id"] in used]
-    incident = {"incident_id": iid, "exercise_run_id": run_id, "dataset": f"drill/{drill.name}", "source_ip": dets[0]["source"]["ip"],
-                "t_first": evidence[0]["timestamp"] if evidence else t_detect, "t_detect": t_detect, "t_attack_start": t_attack,
-                "severity": dets[0]["severity"], "detection_layers": ["rule"],
-                "mitre_techniques": dets[0]["mitre_techniques"], "detectors": {dets[0]["rule_title"]: 1},
+    incident = {"incident_id": iid, "exercise_run_id": run_id, "dataset": f"drill/{drill.name}", "source_ip": (dets[0].get("source") or {}).get("ip"),
+                "t_first": evidence[0]["timestamp"] if evidence else t_detect, "t_detect": t_detect, "t_attack_start": drill.facts.get("t_attack_start", t_attack),
+                "severity": max((d["severity"] for d in dets), key=("low", "medium", "high", "critical").index),
+                "detection_layers": ["rule"],
+                "mitre_techniques": list(dict.fromkeys(t for d in dets for t in d["mitre_techniques"])),
+                "detectors": {d["rule_title"]: 1 for d in dets},
                 "detection_ids": [d["detection_id"] for d in dets], "evidence_event_ids": sorted(used),
                 "summary": f"{drill.title}: {len(evidence)} evidence events.", "provenance": "verified"}
     facts = facts_from(incident, dets, evidence, env)
-    facts.update(drill.facts)
     facts["t_attack_start"] = t_attack
+    facts.update(drill.facts)
+    for d in dets if len(dets) > 1 else []:
+        log(f"[{drill.name} #{run_no}] detected {', '.join(d['mitre_techniques'])}: {d['rule_title']}")
     if drill.playbook == "kill_process_isolate_endpoint":
         facts.update(host_ip=WS01, process="beacon")
     soar.open_case(incident, facts, "docker", events=evidence, detections=dets, dataset=f"drill/{drill.name}",

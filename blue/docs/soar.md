@@ -27,6 +27,7 @@ pandemonium-blue soar lab up                           # Docker containment lab 
 pandemonium-blue soar lab status                       # paths that must work, paths that must be cut, no internet
 pandemonium-blue soar drill                            # all six playbooks end to end, scripted approvals
 pandemonium-blue soar drill s4-password-spray --wait-ui   # waits for two analysts in the UI
+pandemonium-blue soar drill chain-network chain-linux chain-windows   # three multi-stage attacks, one incident each
 pandemonium-blue soar serve                            # http://127.0.0.1:8765
 
 pandemonium-blue soar ingest datasets --propose        # Phase 3 incidents, dry-run proposals
@@ -45,6 +46,25 @@ pandemonium-blue soar halt                             # kill switch; resume lif
 State lives in `var/soar/` (gitignored): `soar.db` (cases, actions, approvals,
 audit), `vault/`, `reports/`, `outbox/` (bus messages), `feedback/`
 (false positives for rule tuning), `analysts.json` (PBKDF2 hashes).
+
+## Attack chains
+
+`soar/chains.py` holds three multi-stage attacks. Each opens one incident with
+one explained detection per stage, then goes through the same approval,
+containment, check and rollback as a drill. Results go to
+`experiments/p5-soar/chains.csv`.
+
+| Chain | Stages | Where it runs | Response |
+|---|---|---|---|
+| `chain-network` | T1046, T1595.003, T1190 | live, Docker lab | block the address at the edge |
+| `chain-linux` | T1059.004, T1071.001, T1046 | live, Docker lab | kill the process and isolate WS-01 |
+| `chain-windows` | T1047, T1003.001, T1003.006 | replay of recorded Windows logs | disable the lab account, two approvals |
+
+The network and Linux stages use small pattern checks. `chain-windows` uses the
+Sigma rules on two public recordings, because the Docker lab has no Windows
+machine. It reports no detection time, and its response acts on the lab's Linux
+stand-in for DC-01, not on Active Directory. It needs the recordings and
+`python-evtx` (in the `[ml]` extra); `--samples FOLDER` points to another copy.
 
 ## Playbooks
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -187,19 +188,36 @@ def cmd_rollback(args) -> int:
 
 
 def cmd_drill(args) -> int:
-    from .soar import drill, lab, results
+    from .soar import chains, drill, lab, results
+    known = {**drill.DRILLS, **chains.CHAINS}
+    names = args.names or list(drill.DRILLS)
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        print(f"unknown drill {', '.join(unknown)}; choose from: {', '.join(known)}")
+        return 2
+    if args.samples:
+        os.environ[chains.SAMPLES_ENV] = args.samples
+    if "chain-windows" in names:
+        try:
+            chains.recordings()
+        except FileNotFoundError as exc:
+            print(exc)
+            return 2
     lab.export_env()
     soar = _soar(args)
-    names = args.names or list(drill.DRILLS)
     rows = []
     n = 0
     for r in range(1, args.runs + 1):
         for name in names:
             n += 1
             run_id = f"run-{args.run_base + n - 1:04d}"
-            rows.append(drill.run_drill(soar, drill.DRILLS[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
+            rows.append(drill.run_drill(soar, known[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
                                         rollback=not args.no_rollback, run_id=run_id))
-    out = results.save_drills(rows, soar)
+    # chains get their own file, so the drill totals keep meaning one attack step each
+    out = results.save_drills([x for x in rows if x["drill"] in drill.DRILLS], soar)
+    in_chains = [x for x in rows if x["drill"] in chains.CHAINS]
+    if in_chains:
+        out = results.save_drills(in_chains, soar, "chains.csv")
     print(f"\n{sum(1 for x in rows if x.get('state') == 'contained')}/{len(rows)} contained and verified; results in {out}")
     return 0
 
@@ -403,12 +421,14 @@ def add_parsers(sub) -> None:
         x.set_defaults(func=fn)
 
     dr = s.add_parser("drill", help="attack, detect, approve, contain, verify, roll back in the Docker lab")
-    dr.add_argument("names", nargs="*", help="drills (default: all six)")
+    dr.add_argument("names", nargs="*", help="drills (default: all six), or chain-network, chain-linux, chain-windows")
     dr.add_argument("--runs", type=int, default=1)
     dr.add_argument("--think", type=float, default=0.0, help="seconds each scripted analyst waits before approving")
     dr.add_argument("--wait-ui", action="store_true", help="wait for approvals in the UI instead of scripting them")
     dr.add_argument("--no-rollback", action="store_true")
     dr.add_argument("--run-base", type=int, default=9001, help="first exercise run number (drills use run-9001 up)")
+    dr.add_argument("--samples", help="folder of EVTX-ATTACK-SAMPLES for chain-windows "
+                                      "(default var/datasets/evtx-attack-samples/repo)")
     dr.set_defaults(func=cmd_drill)
 
     sv = s.add_parser("serve", help="the Blue console (approval UI and every Blue stage)")

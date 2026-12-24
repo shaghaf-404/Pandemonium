@@ -323,3 +323,52 @@ def test_contract_durations_match_microsecond_timestamps(soar):
     inc = report.contract_incident(report.build(soar, cid))
     t = {k: datetime.fromisoformat(inc[k].replace("Z", "+00:00")) for k in ("t_detect", "t_contain")}
     assert abs(inc["mttc_sec"] - (t["t_contain"] - t["t_detect"]).total_seconds()) < 1e-6
+
+
+# ---------------------------------------------------------------------- attack chains (one incident, several stages)
+
+def _chain_event(category, src, dst, port, **details):
+    from pandemonium_blue.soar import drill
+    return drill.event(f"{category}{src}{dst}{port}{details}", "app", category, "2026-12-24T20:00:00.000Z", kind="event",
+                       source={"ip": src}, destination={"ip": dst, "port": port}, details=details)
+
+
+def test_network_chain_gives_one_explained_detection_per_stage():
+    from pandemonium_blue.soar import chains
+    scan = [_chain_event("flow", chains.ATTACKER, chains.WEB, p) for p in (22, 80, 139, 445, 3389, 8080)]
+    web = [_chain_event("web", chains.ATTACKER, chains.WEB, 80, url=u) for u in ("/", "/.git/config", "/?id=1%27%20OR%201=1")]
+    dets = chains._d_network(scan + web)
+    assert [d["mitre_techniques"] for d in dets] == [["T1046"], ["T1595.003"], ["T1190"]]
+    assert all(d["explanation"]["matched"]["summary"] for d in dets)
+
+
+def test_chains_stay_quiet_on_normal_traffic():
+    from pandemonium_blue.soar import chains
+    assert chains._d_network([_chain_event("web", chains.ATTACKER, chains.WEB, 80, url="/")]) == []
+    assert chains._d_linux([_chain_event("flow", chains.WS01, chains.WEB, 80) for _ in range(5)]) == []
+
+
+def test_linux_chain_stages():
+    from pandemonium_blue.soar import chains
+    proc = [_chain_event("process", chains.WS01, None, None, process="beacon")]
+    home = [_chain_event("flow", chains.WS01, chains.WEB, 80, n=i) for i in range(3)]
+    scan = [_chain_event("flow", chains.WS01, chains.DC, p) for p in (22, 139, 445, 3389, 8080)]
+    assert [d["mitre_techniques"][0] for d in chains._d_linux(proc + home + scan)] == ["T1059.004", "T1071.001", "T1046"]
+
+
+def test_windows_chain_says_how_to_get_the_recordings(tmp_path):
+    from pandemonium_blue.soar import chains
+    with pytest.raises(FileNotFoundError, match="git clone"):
+        chains.recordings(tmp_path)
+
+
+def test_windows_chain_replays_through_the_sigma_rules():
+    from pandemonium_blue.soar import chains
+    pytest.importorskip("Evtx")
+    try:
+        chains.recordings()
+    except FileNotFoundError:
+        pytest.skip("EVTX-ATTACK-SAMPLES is not downloaded")
+    dets = chains._d_windows(chains._ev_windows(""))
+    assert [d["mitre_techniques"][0] for d in dets] == ["T1047", "T1003.001", "T1003.006"]
+    assert chains.CHAINS["chain-windows"].facts["t_attack_start"] is None

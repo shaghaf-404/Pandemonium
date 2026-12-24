@@ -40,16 +40,16 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def save_drills(rows: list[dict[str, Any]], soar) -> Path:
+def save_drills(rows: list[dict[str, Any]], soar, filename: str = "drills.csv") -> Path:
     from . import report
     for r in rows:
         if r.get("incident_id"):
             case = soar.store.case(r["incident_id"])
             r["exercise_run_id"] = (case or {}).get("incident", {}).get("exercise_run_id")
             report.write(soar, r["incident_id"], send=False)
-    prev = _read_csv(OUT / "drills.csv")
-    _write_csv(OUT / "drills.csv", prev + rows, DRILL_COLS)
-    return OUT / "drills.csv"
+    if rows:
+        _write_csv(OUT / filename, _read_csv(OUT / filename) + rows, DRILL_COLS)
+    return OUT / filename
 
 
 def _median(xs):
