@@ -302,8 +302,29 @@ const PAGES = {
     const headers = ["Asset", "Hostname", "Type", "Tier", "Level", "RTO+WRT / MTD", "RPO", "Owner", "Version"];
     const rows = state.assets.map((a) => [el("span", a.asset_id, { class: "mono" }), a.hostname, a.asset_type, a.criticality_tier, a.criticality_level,
       badge(a.rto_minutes + a.wrt_minutes <= a.mtd_minutes ? "valid" : "invalid", `${a.rto_minutes + a.wrt_minutes} / ${a.mtd_minutes} min`), `${a.rpo_minutes} min`, a.owner, a.profile_version]);
+    const current = state.assets.find((a) => a.asset_id === state.asset) || {};
+    const add = form([["asset_id", "Asset ID", "text", current.asset_id || ""], ["hostname", "Hostname", "text", current.hostname || ""], ["ip_or_url", "IP address or URL", "text", current.ip_or_url || ""], ["owner", "Owner", "text", current.owner || ""],
+      ["criticality_tier", "Criticality tier", "select", ["low", "medium", "high", "critical"]], ["rto_minutes", "RTO (minutes)", "number", current.rto_minutes], ["wrt_minutes", "WRT (minutes)", "number", current.wrt_minutes], ["mtd_minutes", "MTD (minutes)", "number", current.mtd_minutes], ["rpo_minutes", "RPO (minutes)", "number", current.rpo_minutes],
+      ["applicable_standards", "Applicable standards (comma separated)", "text", (current.applicable_standards || []).join(", ")]], "Save asset", async (i) => {
+      const base = state.assets.find((a) => a.asset_id === i.asset_id.value) || {};
+      const body = { ...base };
+      for (const k of ["profile_version", "updated_at", "updated_by", "criticality_level"]) delete body[k];
+      for (const k of ["asset_id", "hostname", "ip_or_url", "owner", "criticality_tier"]) body[k] = i[k].value;
+      for (const k of ["rto_minutes", "wrt_minutes", "mtd_minutes", "rpo_minutes"]) body[k] = i[k].value === "" ? null : Number(i[k].value);
+      body.applicable_standards = i.applicable_standards.value.split(",").map((v) => v.trim()).filter(Boolean);
+      try {
+        const saved = await api("/api/v1/assets/profile", body);
+        state.assets = await api("/api/v1/assets/profile");
+        return stateBox(`Saved ${saved.asset_id}, version ${saved.profile_version}. Open the page again to refresh the table.`);
+      } catch (e) {
+        if (!e.body || !e.body.violations) throw e;
+        return table(["Field", "Problem"], e.body.violations.map((v) => [v.field, v.message]));
+      }
+    });
+    if (current.criticality_tier) add.querySelector("select").value = current.criticality_tier;
     return [wideCard("Synthetic asset register (API-01)", "Level 1 is the most critical. Every stored profile satisfies RTO + WRT ≤ MTD or it is rejected.", table(headers, rows, "No assets loaded."),
-      exportButtons("assets", ["asset_id", "hostname", "type", "tier", "level", "rto", "wrt", "mtd", "rpo", "owner"], state.assets.map((a) => [a.asset_id, a.hostname, a.asset_type, a.criticality_tier, a.criticality_level, a.rto_minutes, a.wrt_minutes, a.mtd_minutes, a.rpo_minutes, a.owner]), state.assets))];
+      exportButtons("assets", ["asset_id", "hostname", "type", "tier", "level", "rto", "wrt", "mtd", "rpo", "owner"], state.assets.map((a) => [a.asset_id, a.hostname, a.asset_type, a.criticality_tier, a.criticality_level, a.rto_minutes, a.wrt_minutes, a.mtd_minutes, a.rpo_minutes, a.owner]), state.assets)),
+      wideCard("Add or update an asset", "All fields are required; the server validates them and lists every problem. Needs the manage_assets permission when roles are enforced.", add)];
   } },
   register: { title: "Risk register", group: "Assets & risk", render: async () => {
     const reg = await api("/api/v1/risk-register"); const headers = ["Risk", "Asset", "Owner", "Inherent", "Residual", "Reduction", "Status", "Basis", "Drift controls"];
@@ -462,15 +483,22 @@ const PAGES = {
       card("Root cause", null, Array.isArray(r.root_cause) ? table(["Finding", "Basis", "Controls in question"], r.root_cause.map((x) => [x.finding_id, x.basis, (x.controls_in_question || []).join(", ")])) : stateBox("Root cause unknown: " + ((r.root_cause && r.root_cause.note) || "not enough evidence"))))];
   } },
   ai: { title: "AI governance", group: "AI", render: async () => {
-    const r = await api("/api/v1/ai-systems");
-    return [wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)", "The assessment is rule-based; reviews are recorded by people", table(["System", "Model / version", "Deployment", "Autonomy", "Risk", "Deployable", "Prompt-injection controls", "Top issue"], (r.systems || []).map((s) => [s.name, `${(s.model && s.model.name) || "–"} / ${(s.model && s.model.version) || "–"}`, s.model && s.model.deployment, s.autonomy, badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk), s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues && s.issues[0] ? s.issues[0].finding : ""]), "No AI systems registered."))];
+    const [r, st, d] = await Promise.all([api("/api/v1/ai-systems"), api("/api/v1/ai/status?probe=1"), api("/api/v1/diagnostics")]);
+    const status = wideCard("AI status", st.fallback_note || "A model answered the endpoint check", table(["Item", "Value"], [["State", badge(st.state === "online" ? "ok" : "warning", st.state)], ["Active model", st.active_model || "none configured"], ["Provider", st.provider || "–"], ["Deployment", st.deployment || "–"], ["Endpoint check", st.probe ? st.probe.detail : "–"], ["Last successful request", st.last_successful_request ? ts(st.last_successful_request) : "never"], ["Latency (ms)", st.last_latency_ms ?? "–"], ["Deterministic fallback in use", st.fallback_active ? "yes" : "no"], ["Tokens consumed", st.total_tokens], ["Estimated external cost", st.estimated_external_cost]]));
+    const docs = wideCard("Document processing", (d.actions || []).join(" · ") || "All document dependencies are installed", table(["Capability", "State"], [["PDF text extraction", badge(d.pdf_text_extraction ? "ok" : "critical", d.pdf_text_extraction ? "available" : "missing")], ["Arabic text extraction", badge(d.arabic_text_extraction ? "ok" : "critical", d.arabic_text_extraction ? "available" : "missing")], ["OCR (Arabic + English)", badge(d.ocr_available ? "ok" : "critical", d.ocr_available ? "available" : "missing")], ["Tesseract", d.tools.tesseract.version || "not installed"], ["Poppler", d.tools.pdftotext.version || "not installed"], ["pypdf", d.packages.pypdf || "not installed"]]));
+    return [status, docs, wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)", "The assessment is rule-based; reviews are recorded by people", table(["System", "Model / version", "Deployment", "Autonomy", "Risk", "Deployable", "Prompt-injection controls", "Top issue"], (r.systems || []).map((s) => [s.name, `${(s.model && s.model.name) || "–"} / ${(s.model && s.model.version) || "–"}`, s.model && s.model.deployment, s.autonomy, badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk), s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues && s.issues[0] ? s.issues[0].finding : ""]), "No AI systems registered."))];
   } },
   finops: { title: "AI FinOps", group: "AI", render: async () => {
     const f = await api("/api/v1/finops");
     const ops = Object.entries(f.by_operation || {});
-    return [tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"]]),
+    const s = f.spending;
+    return [tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.failed_calls, "failed"], [f.input_tokens, "input tokens"], [f.output_tokens, "output tokens"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"]]),
       f.budget.warning ? stateBox(f.budget.warning, "error") : null,
-      kids(el("div", null, { class: "grid" }), card("By operation", f.notes, table(["Operation", "Calls", "Input", "Output", "Measured", "Estimated cost", "Unpriced"], ops.map(([k, v]) => [k, v.calls, v.input_tokens, v.output_tokens, v.measured_token_calls, v.estimated_cost, v.cost_unpriced_calls]), "No LLM calls recorded. Without a configured LLM, GRC runs deterministic logic and uses no tokens.")),
+      kids(el("div", null, { class: "grid" }), card("Cost and limits", "No provider-reported billing is available; figures below are estimates or unknown", table(["Item", "Value"], [["External API (estimated from configured prices)", s.external_api_estimated_cost], ["External calls without a price", s.external_unpriced_calls], ["Local inference calls / hours", `${s.local_inference_calls} / ${s.local_inference_hours}`], ["Infrastructure estimate", s.infrastructure_estimate ?? "unknown"], ["Basis", s.infrastructure_basis], ["Monthly spending limit", s.monthly_cost_limit ? `${s.estimated_spend_this_month} of ${s.monthly_cost_limit} (${s.limit_percent_used}%)` : "not set"]])),
+        card("By model", null, table(["Model", "Calls", "Tokens"], Object.entries(f.by_model || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No model usage.")),
+        card("By incident", null, table(["Incident", "Calls", "Tokens"], Object.entries(f.by_incident || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No incident-level usage.")),
+        card("By month", null, table(["Month", "Calls", "Tokens"], Object.entries(f.by_month || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No usage yet.")),
+        card("By operation", f.notes, table(["Operation", "Calls", "Input", "Output", "Measured", "Estimated cost", "Unpriced"], ops.map(([k, v]) => [k, v.calls, v.input_tokens, v.output_tokens, v.measured_token_calls, v.estimated_cost, v.cost_unpriced_calls]), "No LLM calls recorded. Without a configured LLM, GRC runs deterministic logic and uses no tokens.")),
         card("By document", null, table(["Document", "Calls", "Tokens"], Object.entries(f.by_document || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No document-level usage.")),
         wideCard("History", "Only real calls are listed; estimated token counts are labelled", table(["At", "Operation", "Model", "Tokens in/out", "Source", "Latency (ms)", "Status", "Cost"], (f.history || []).slice().reverse().map((h) => [ts(h.at), h.operation, h.model, `${h.input_tokens}/${h.output_tokens}`, h.token_source, h.latency_ms, h.status, h.cost === null ? "unpriced" : h.cost]), "No history.")))];
   } },

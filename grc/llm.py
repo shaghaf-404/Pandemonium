@@ -34,6 +34,57 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# Names that stay on this machine: loopback, and the Docker alias for the host running the container.
+LOCAL_HOSTS = LOOPBACK | {"host.docker.internal"}
+LOCAL_COST = "local inference: no per-token charge; infrastructure cost not included"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A model endpoint may not bounce the request (and its key) somewhere else."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def is_local(base):
+    return (urlsplit(base).hostname or "") in LOCAL_HOSTS
+
+
+def opener(base):
+    handlers = [NoRedirect()]
+    if is_local(base):
+        handlers.append(urllib.request.ProxyHandler({}))     # never send local traffic to a proxy
+    return urllib.request.build_opener(*handlers)
+
+
+def provider(base):
+    return "ollama (inferred from port 11434)" if urlsplit(base).port == 11434 else "openai-compatible"
+
+
+def cost_limit():
+    try:
+        return max(0.0, float(os.environ.get("GRC_LLM_MONTHLY_COST_LIMIT", "0") or 0))
+    except ValueError:
+        return 0.0
+
+
+def probe(timeout=3.0):
+    """Ask the endpoint which models it has. Uses no tokens."""
+    base, model = settings()
+    if not (base and model):
+        return {"reachable": None, "detail": "not configured"}
+    if not is_local(base) and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
+        return {"reachable": None, "detail": "remote endpoint blocked (GRC_LLM_ALLOW_REMOTE is not 1)"}
+    headers = {}
+    if os.environ.get("GRC_LLM_API_KEY"):
+        headers["Authorization"] = "Bearer " + os.environ["GRC_LLM_API_KEY"]
+    try:
+        with opener(base).open(urllib.request.Request(base + "/models", headers=headers), timeout=timeout) as response:
+            listed = [m.get("id") for m in json.loads(response.read()).get("data", [])]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, AttributeError) as exc:
+        return {"reachable": False, "detail": f"{type(exc).__name__}: {exc}"[:200]}
+    return {"reachable": True, "models": listed, "model_installed": model in listed,
+            "detail": "model available" if model in listed else f"model {model} is not listed by the endpoint"}
 PRICING_FILE = Path(__file__).resolve().parent / "config" / "llm_pricing.json"
 DEFAULT_METER = None
 HEALTH = {"last_ok_at": None, "last_error": None, "last_error_at": None, "consecutive_failures": 0,
@@ -123,7 +174,7 @@ def call(base, model, system, user, timeout):
     if os.environ.get("GRC_LLM_API_KEY"):
         headers["Authorization"] = "Bearer " + os.environ["GRC_LLM_API_KEY"]
     request = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(), headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with opener(base).open(request, timeout=timeout) as response:
         reply = json.loads(response.read())
     content = reply["choices"][0]["message"]["content"]
     return content, reply.get("usage") or {}
@@ -133,15 +184,19 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
     base, model = settings()
     if not (base and model):
         raise LLMError("LLM is not configured")
-    host = urlsplit(base).hostname or ""
-    if host not in LOOPBACK and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
+    if not is_local(base) and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
         raise LLMError("Remote LLM endpoints need GRC_LLM_ALLOW_REMOTE=1 (synthetic data only)")
     meter = meter or DEFAULT_METER
     cap = budget()
     try:
         used = meter.month_tokens() if (cap and meter is not None) else 0
+        spent = meter.month_cost() if (cost_limit() and meter is not None and not is_local(base)) else 0
     except Exception:  # noqa: BLE001
-        used = 0
+        used, spent = 0, 0
+    if cost_limit() and not is_local(base) and spent >= cost_limit():
+        safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
+                    token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
+        raise LLMError(f"Monthly spending limit of {cost_limit()} reached; using deterministic fallback")
     if cap and used >= cap:
         safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
                     token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
@@ -168,6 +223,8 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
         else:
             input_tokens, output_tokens, source = (len(system) + len(user)) // 4, len(content) // 4, "estimated"
         cost, cost_kind = estimate_cost(current, input_tokens, output_tokens)
+        if is_local(base) and not cost:      # an operator-configured price still wins
+            cost, cost_kind = 0, LOCAL_COST
         HEALTH.update(last_ok_at=now(), consecutive_failures=0, last_latency_ms=latency, last_model=current)
         safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=input_tokens,
                     output_tokens=output_tokens, token_source=source, latency_ms=latency,

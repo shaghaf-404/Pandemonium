@@ -32,6 +32,8 @@ OPERATIONS = [
     ("get", "/api/v1/whoami", "Identity", "Current user, roles and permissions", None, None, []),
     ("get", "/api/v1/audit-log", "Identity", "Hash-chained audit log with integrity check", "read_audit (when users are configured)", None, []),
     ("get", "/api/v1/health", "Operations", "Storage, LLM, corpus and auth health", None, None, []),
+    ("get", "/api/v1/ai/status", "E06 AI", "AI state, model, latency, fallback, tokens (probe=1 checks the endpoint)", None, None, ["probe"]),
+    ("get", "/api/v1/diagnostics", "Operations", "PDF and OCR availability, installed languages, dependency versions", None, None, []),
     ("get", "/api/v1/engine", "Operations", "Mapping engine, frameworks and risk methods", None, None, []),
     ("get", "/api/v1/finops", "E05 FinOps", "LLM usage, estimated costs, latency and budget", None, None, []),
     ("get", "/api/v1/frameworks", "M08 Knowledge base", "Pre-loaded frameworks with version, coverage and source", None, None, []),

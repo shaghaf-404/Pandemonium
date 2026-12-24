@@ -23,6 +23,7 @@ import llm
 from auth import Directory
 import recovery
 import assets as asset_rules
+import diagnostics
 from recovery import RecoveryValidationError, validate_objectives, validate_plan
 from compliance import assess_compliance, extract_document, objects, text_field
 from governance import IMPACTS, after_action, bia, describe_methods, incident_metrics, nonnegative_number, recovery_options, risk_report
@@ -189,6 +190,35 @@ class UsageMeter:
                              (month or now()[:7],)).fetchone()
         return row[0]
 
+    def month_cost(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            row = db.execute("SELECT COALESCE(SUM(cost), 0) FROM ai_usage WHERE month = ?", (now()[:7],)).fetchone()
+        return row[0]
+
+    def spending(self, calls):
+        """Where money could go, keeping estimates, local use and unknowns apart."""
+        answered = [c for c in calls if c["status"].startswith("ok")]
+        local = [c for c in answered if c["cost_kind"] == llm.LOCAL_COST]
+        external = [c for c in answered if c["cost_kind"] != llm.LOCAL_COST]
+        hours = sum(c["latency_ms"] for c in local) / 3_600_000
+        try:
+            rate = float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR") or "")
+        except ValueError:
+            rate = None
+        limit = llm.cost_limit()
+        spent = self.month_cost()
+        return {
+            "provider_reported_cost": None,
+            "external_api_estimated_cost": round(sum(c["cost"] or 0 for c in external), 6),
+            "external_unpriced_calls": sum(1 for c in external if c["cost"] is None),
+            "local_inference_calls": len(local), "local_inference_hours": round(hours, 6),
+            "infrastructure_estimate": None if rate is None else round(rate * hours, 6),
+            "infrastructure_basis": ("unknown: set GRC_LLM_INFRA_COST_PER_HOUR to estimate it; local inference is not free"
+                                     if rate is None else f"{rate} per inference hour (operator-supplied rate)"),
+            "monthly_cost_limit": limit or None, "estimated_spend_this_month": spent,
+            "limit_percent_used": round(100 * spent / limit, 1) if limit else None,
+        }
+
     def report(self):
         with closing(sqlite3.connect(self.database)) as db:
             rows = db.execute("SELECT at, month, operation, model, document, incident, input_tokens, output_tokens, "
@@ -224,6 +254,11 @@ class UsageMeter:
         cap = llm.budget()
         return {
             "calls": len(calls), "successful_calls": sum(1 for c in calls if c["status"].startswith("ok")),
+            "failed_calls": sum(1 for c in calls if c["status"] in ("error", "timeout")),
+            "blocked_calls": sum(1 for c in calls if c["status"] == "blocked_budget"),
+            "input_tokens": sum(c["input_tokens"] for c in calls), "output_tokens": sum(c["output_tokens"] for c in calls),
+            "total_tokens": sum(c["input_tokens"] + c["output_tokens"] for c in calls),
+            "spending": self.spending(calls),
             "by_operation": group("operation"), "by_document": group("document"), "by_incident": group("incident"),
             "by_month": group("month"), "by_model": group("model"),
             "latency_ms": {"p50": pct(0.5), "p95": pct(0.95), "max": latencies[-1] if latencies else None,
@@ -410,6 +445,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if request.path == "/api/v1/finops":
                 self.respond(200, UsageMeter(self.database).report())
+                return
+            if request.path == "/api/v1/ai/status":
+                self.respond(200, self.ai_status(params.get("probe") == ["1"]))
+                return
+            if request.path == "/api/v1/diagnostics":
+                self.respond(200, diagnostics.report())
                 return
             if request.path == "/api/v1/health":
                 self.respond(200, self.health())
@@ -960,6 +1001,34 @@ class Handler(BaseHTTPRequestHandler):
             "assets": len(self.assets),
             "assets_quarantined": sorted(self.quarantine),
             "time": now(),
+        }
+
+    def ai_status(self, probe=False):
+        """What the AI indicator shows. Fallback output is never counted as model output."""
+        base, model = llm.settings()
+        usage = UsageMeter(self.database).report()
+        answered = [c for c in usage["history"] if c["status"].startswith("ok")]
+        last = answered[-1] if answered else None
+        reach = llm.probe() if probe else None
+        engine = llm.describe()
+        if not llm.configured():
+            state = "offline"
+        elif reach is not None:
+            state = "online" if reach.get("reachable") and reach.get("model_installed") else "offline"
+        else:
+            state = {"ok": "online", "configured_untested": "unknown"}.get(engine["status"], "offline")
+        return {
+            "state": state, "configured": llm.configured(), "active_model": model or None,
+            "provider": llm.provider(base) if llm.configured() else None,
+            "deployment": ("local" if llm.is_local(base) else "remote") if llm.configured() else None,
+            "last_successful_request": last["at"] if last else None,
+            "last_latency_ms": last["latency_ms"] if last else None,
+            "fallback_active": state != "online",
+            "fallback_note": None if state == "online" else
+            "Answers come from deterministic rules and retrieval, not from a language model",
+            "total_tokens": usage["total_tokens"], "failed_calls": usage["failed_calls"],
+            "estimated_external_cost": usage["spending"]["external_api_estimated_cost"],
+            "probe": reach,
         }
 
     def store_review(self, record):
@@ -1589,6 +1658,12 @@ def main():
         parser.exit(2, f"error: {args.users}: {exc}\n")
     handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, users=users, corpus=corpus,
                       quarantine=quarantine)
+    check = diagnostics.report()
+    print(f"documents: pdf={'ok' if check['pdf_text_extraction'] else 'MISSING'} "
+          f"arabic={'ok' if check['arabic_text_extraction'] else 'MISSING'} "
+          f"ocr={'ok' if check['ocr_available'] else 'MISSING'}", flush=True)
+    for action in check["actions"]:
+        print(f"  action: {action}", file=sys.stderr, flush=True)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:
         print(f"GRC listening on {args.host}:{server.server_port} ({llm.describe()['mode']} mapping)", flush=True)
         server.serve_forever()

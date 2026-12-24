@@ -780,6 +780,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/ai/status:
+    get:
+      tags:
+      - E06 AI
+      summary: AI state, model, latency, fallback, tokens (probe=1 checks the endpoint)
+      operationId: get_api_v1_ai_status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: probe
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/diagnostics:
+    get:
+      tags:
+      - Operations
+      summary: PDF and OCR availability, installed languages, dependency versions
+      operationId: get_api_v1_diagnostics
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/engine:
     get:
       tags:
