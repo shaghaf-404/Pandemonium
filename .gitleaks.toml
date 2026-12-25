@@ -15,4 +15,5 @@ regexes = [
   '''tok-9f8e7d6c5b4a-SECRET''',        # Red's leak test (red/tests/test_backend_services.py)
   'eyJhbGciOiJIUzI1NiJ9\.[A-Za-z0-9_=-]+\.c2ln',  # synthetic lab JWTs (red/fixtures/api; fake sig c2ln)
   'PDCANARY-[0-9a-fA-F]+',  # synthetic canary tokens (Red engine fixtures/tests)
+  'SYNTHETIC-KEY-[0-9a-fA-F]+',  # synthetic key in redaction tests
 ]
