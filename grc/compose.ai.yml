@@ -1,0 +1,20 @@
+services:
+  grc:
+    environment:
+      GRC_LLM_PROVIDER: ollama
+      GRC_LLM_BASE_URL: http://127.0.0.1:11434/v1
+      GRC_LLM_MODEL: qwen2.5:1.5b
+      GRC_LLM_ALLOW_REMOTE: "0"
+
+  ollama:
+    image: ollama/ollama:latest
+    network_mode: "service:grc"
+    environment:
+      OLLAMA_HOST: "127.0.0.1:11434"
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama-data:
