@@ -2,6 +2,8 @@
 
     pandemonium-blue grc status                  # integrated or standalone, queued / rejected / delivered
     pandemonium-blue grc assets [--check]        # GET /api/v1/assets/profile -> configs/assets/lab-assets.json
+    pandemonium-blue grc export [FILE] [--all]   # Blue's hosts GRC does not list, as an import file for GRC
+    pandemonium-blue grc kpis [RUN] [--out CSV]  # MTTD, MTTC, MTTR, containment and risk, read back from GRC
     pandemonium-blue grc flush                   # resend incidents queued while GRC was down
     pandemonium-blue grc push CASE | --all       # (re)send case incidents to POST /api/v1/incidents
     pandemonium-blue retest ACTION FINDING.json  # re-run Red's PoC after a containment (virtual patch)
@@ -12,12 +14,15 @@ Set ``PANDEMONIUM_GRC_URL`` (or put it in var/soar/range.env) for integrated mod
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+from pathlib import Path
 
 
 def cmd_grc(args: argparse.Namespace) -> int:
+    from .interop import grc as grc_mod
     from .interop.grc import GrcClient
-    client = GrcClient.from_env()
+    client = GrcClient.from_env(**({"state_dir": Path(args.var).parent / "grc"} if args.var else {}))
     if args.action == "status":
         st = client.status()
         print(f"mode      {st['mode']}" + (f" ({st['url']})" if st["url"] else " (set PANDEMONIUM_GRC_URL for integrated)"))
@@ -35,6 +40,22 @@ def cmd_grc(args: argparse.Namespace) -> int:
                 print(f"  {k}: {', '.join(v)}")
         print("written to configs/assets/lab-assets.json" if r.get("written") else "nothing written")
         return 1 if r.get("errors") or r["source"] != "grc" else 0
+    if args.action == "export":
+        out = args.case or "grc-asset-import.json"
+        doc = client.export_assets(only_missing=not args.all)
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(json.dumps(doc, indent=2) + "\n")
+        print(f"{len(doc['assets'])} assets for GRC to review -> {out}: {', '.join(a['asset_id'] for a in doc['assets']) or 'none'}")
+        return 0
+    if args.action == "kpis":
+        rows = client.kpis(args.case)
+        out = args.out or "grc-kpis.csv"
+        with open(out, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=grc_mod.KPI_COLS, lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+        print(f"{len(rows)} incidents as GRC stores them -> {out}")
+        return 0
     if args.action == "flush":
         done = client.flush()
         for d in done:
@@ -87,9 +108,10 @@ def add_parsers(sub) -> None:
     sx.set_defaults(func=cmd_srs_export)
 
     g = sub.add_parser("grc", help="GRC API: asset profiles in, incidents out (SRS API-01, API-04)")
-    g.add_argument("action", choices=["status", "assets", "flush", "push"])
-    g.add_argument("case", nargs="?", help="case id for push")
-    g.add_argument("--all", action="store_true", help="push every case")
+    g.add_argument("action", choices=["status", "assets", "export", "kpis", "flush", "push"])
+    g.add_argument("case", nargs="?", help="case id for push, file name for export, one run id for kpis (default: all)")
+    g.add_argument("--all", action="store_true", help="push every case; export every asset")
+    g.add_argument("--out", help="kpis: CSV file (default grc-kpis.csv)")
     g.add_argument("--check", action="store_true", help="assets: show what would change, write nothing")
     g.add_argument("--var", help=argparse.SUPPRESS)
     g.set_defaults(func=cmd_grc)

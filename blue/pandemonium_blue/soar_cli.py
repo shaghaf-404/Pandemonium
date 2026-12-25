@@ -41,6 +41,14 @@ def _soar(args):
     return Soar(cfg)
 
 
+def _connect_grc(soar, background: bool = True, refresh_sec: float = 0) -> None:
+    """Integrated mode: use GRC's criticality tiers and send every settled case to GRC."""
+    from .soar import deliver, ingest
+    if deliver.attach(soar, background=background, refresh_sec=refresh_sec):
+        t = ingest.use_grc_tiers()
+        print(f"GRC: {t['tiers']} criticality tiers from {t['source']}; settled cases are sent by themselves", flush=True)
+
+
 def _password(name: str) -> str:
     from .soar.auth import Accounts
     if not sys.stdin.isatty():
@@ -133,11 +141,12 @@ def cmd_ingest(args) -> int:
 
 
 def cmd_list(args) -> int:
+    from .soar import priority
     soar = _soar(args)
-    for c in soar.store.cases():
+    for c in priority.rank(soar.store.cases()):
         acts = soar.store.actions(case_id=c["case_id"])
         last = acts[0] if acts else None
-        print(f"{c['case_id']}  {c['env']:<9} {c['status']:<15} {str(c.get('dataset')):<26} "
+        print(f"{priority.score(c['facts']):>2}  {c['case_id']}  {c['env']:<9} {c['status']:<15} {str(c.get('dataset')):<26} "
               f"{(last['playbook'] + ' ' + last['state'] + ' ' + last['action_id']) if last else ''}")
     return 0
 
@@ -175,6 +184,7 @@ def cmd_approve(args) -> int:
 def cmd_reject(args) -> int:
     soar = _soar(args)
     _check_analyst(soar, args.analyst, "reject")
+    _connect_grc(soar, background=False)
     print(soar.reject(args.action_id, args.analyst, args.reason)["state"])
     return 0
 
@@ -182,6 +192,7 @@ def cmd_reject(args) -> int:
 def cmd_rollback(args) -> int:
     soar = _soar(args)
     _check_analyst(soar, args.analyst, "rollback")
+    _connect_grc(soar, background=False)
     a = soar.rollback(args.action_id, args.analyst, args.reason or "")
     print(a["state"])
     return 0
@@ -203,8 +214,10 @@ def cmd_drill(args) -> int:
         except FileNotFoundError as exc:
             print(exc)
             return 2
+    finding = json.loads(Path(args.retest).read_text(encoding="utf-8")) if args.retest else None
     lab.export_env()
     soar = _soar(args)
+    _connect_grc(soar, background=False)
     rows = []
     n = 0
     for r in range(1, args.runs + 1):
@@ -212,7 +225,7 @@ def cmd_drill(args) -> int:
             n += 1
             run_id = f"run-{args.run_base + n - 1:04d}"
             rows.append(drill.run_drill(soar, known[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
-                                        rollback=not args.no_rollback, run_id=run_id))
+                                        rollback=not args.no_rollback, run_id=run_id, finding=finding))
     # chains get their own file, so the drill totals keep meaning one attack step each
     out = results.save_drills([x for x in rows if x["drill"] in drill.DRILLS], soar)
     in_chains = [x for x in rows if x["drill"] in chains.CHAINS]
@@ -235,6 +248,7 @@ def cmd_serve(args) -> int:
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: serving on {args.host}; only bind to the SOC VLAN address in the lab")
     print(f"Blue console on http://{args.host}:{args.port}/")
+    _connect_grc(soar, refresh_sec=300)
 
     def sweeper():   # expire stale proposals and lift containments past their TTL
         import time
@@ -295,7 +309,9 @@ def cmd_halt(args) -> int:
 
 
 def cmd_sweep(args) -> int:
-    print(_soar(args).sweep())
+    soar = _soar(args)
+    _connect_grc(soar, background=False)
+    print(soar.sweep())
     return 0
 
 
@@ -320,6 +336,7 @@ def cmd_watch(args) -> int:
         state, env, what = var / "watch-localsite.json", args.env if args.env != "lab" else "local", "the test shop log"
     else:
         fetch, state, env, what = watch.indexer_fetch(), var / "watch.json", args.env, "Wazuh"
+    _connect_grc(soar)
     w = watch.Watcher(soar, fetch, env=env, window=args.window, min_severity=args.min_severity,
                       state_path=state, triage=triage, log=lambda m: print(m, flush=True))
     print(f"watching {what} for {env}: every {args.interval:.0f} s, {args.window:.0f} s window, "
@@ -429,6 +446,8 @@ def add_parsers(sub) -> None:
     dr.add_argument("--run-base", type=int, default=9001, help="first exercise run number (drills use run-9001 up)")
     dr.add_argument("--samples", help="folder of EVTX-ATTACK-SAMPLES for chain-windows "
                                       "(default var/datasets/evtx-attack-samples/repo)")
+    dr.add_argument("--retest", metavar="FINDING.json",
+                    help="re-run this Red finding's PoC while its asset is contained (M07-04)")
     dr.set_defaults(func=cmd_drill)
 
     sv = s.add_parser("serve", help="the Blue console (approval UI and every Blue stage)")

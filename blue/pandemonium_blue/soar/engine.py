@@ -76,6 +76,8 @@ class Soar:
         self.outbox = cfg.var_dir / "outbox"
         self._exec_lock = threading.Lock()
         self.listeners: list[Callable[[dict[str, Any]], None]] = []
+        #: Called with the case id after a rollback or a rejection (soar/deliver.py).
+        self.on_settled: list[Callable[[str], None]] = []
 
     # ------------------------------------------------------------------ helpers
 
@@ -87,6 +89,13 @@ class Soar:
             except Exception:   # a listener must never break the engine
                 pass
         return row
+
+    def _settled(self, case_id: str) -> None:
+        for fn in list(self.on_settled):
+            try:
+                fn(case_id)
+            except Exception:   # reporting must never break a response
+                pass
 
     def _publish(self, topic: str, message: dict[str, Any]) -> None:
         self.outbox.mkdir(parents=True, exist_ok=True)
@@ -312,6 +321,7 @@ class Soar:
             with open(fb / "false_positives.jsonl", "a", encoding="utf-8") as f:
                 f.write(canonical({"case_id": a["case_id"], "action_id": action_id, "playbook": a["playbook"],
                                    "detectors": rules, "analyst": analyst, "reason": reason, "ts": self.clock()}) + "\n")
+        self._settled(a["case_id"])
         return self.store.action(action_id)
 
     # ------------------------------------------------------------------ execute
@@ -438,6 +448,7 @@ class Soar:
             if ok and not any(x["state"] == "contained" for x in self.store.actions(case_id=a["case_id"])):
                 self.store.update("cases", "case_id", a["case_id"], status="recovered")
             self._record(a, [out.to_dict()], suffix="rollback")
+            self._settled(a["case_id"])
             return self.store.action(action_id)
 
     # ------------------------------------------------------------------ housekeeping

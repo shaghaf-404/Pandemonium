@@ -9,6 +9,7 @@ shared schemas.
 |------|----------|--------|
 | `grc-assets-profile.json` | GRC to Blue, the answer of `GET /api/v1/assets/profile` | `contracts/schemas/asset_profile.schema.json` |
 | `red-finding.json` | Red, for the virtual-patch re-test | `red/schemas/finding.schema.json` |
+| `red-finding-dockerlab.json` | stand-in finding on the Docker lab's WEB-01, for `soar drill chain-network --retest` | `red/schemas/finding.schema.json` |
 | `red-steps.jsonl` | Red to Blue, the step log used for labels and MTTD | `contracts/schemas/red_step.schema.json` |
 | `run-windows.jsonl` | orchestrator to Blue, when the round was open | `contracts/schemas/run_window.schema.json` |
 | `blue-incident.json` | Blue to GRC, the body of `POST /api/v1/incidents` | `contracts/schemas/incident.schema.json` |

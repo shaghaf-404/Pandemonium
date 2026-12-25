@@ -298,6 +298,7 @@ services:
       WAZUH_INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:-SecretPassword}
       WAZUH_INDEXER_CA: /app/configs/wazuh/certs/root-ca.pem
       PANDEMONIUM_GRC_URL: ${PANDEMONIUM_GRC_URL:-}
+      PANDEMONIUM_RUN_ID: ${PANDEMONIUM_RUN_ID:-}
     volumes: &blue-app-volumes
       - ${BLUE_DATA_DIR:-./var}:/app/var
       # Result commands run in the container (triage eval, soar results) write here.

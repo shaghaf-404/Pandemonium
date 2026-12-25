@@ -36,12 +36,35 @@ def _jsonl(path: Path) -> Iterable[dict[str, Any]]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+#: asset_id -> criticality tier as GRC has it. Empty in standalone mode.
+GRC_TIERS: dict[str, str] = {}
+
+
+def use_grc_tiers(client=None) -> dict[str, Any]:
+    """Load GRC's criticality tiers (its last cached answer when it is down).
+
+    Only the tier is taken: addresses stay Blue's, because they come from the
+    lab map. An asset GRC does not list keeps the tier in Blue's own file.
+    """
+    from ..interop.grc import GrcClient
+    client = client or GrcClient.from_env()
+    if client.standalone:
+        return {"source": "local", "tiers": 0}
+    got = client.assets()
+    if got["source"] in ("grc", "cache"):
+        tiers = {a["asset_id"]: a["criticality_tier"] for a in got["assets"] if a.get("criticality_tier")}
+        GRC_TIERS.clear()
+        GRC_TIERS.update(tiers)
+    return {"source": got["source"], "tiers": len(GRC_TIERS), "why": got.get("why")}
+
+
 def asset_profiles() -> dict[str, dict[str, Any]]:
     try:
         data = json.loads(ASSETS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {a["asset_id"]: a for a in data.get("assets", [])}
+    return {a["asset_id"]: {**a, "criticality_tier": GRC_TIERS.get(a["asset_id"], a.get("criticality_tier"))}
+            for a in data.get("assets", [])}
 
 
 def asset_for(ip: str | None, env: Environment) -> tuple[str | None, str | None]:
@@ -94,6 +117,7 @@ def facts_from(incident: dict[str, Any], detections: list[dict[str, Any]], event
                 techs.append(t)
     return {
         "source_ip": src, "target_ip": target, "asset_id": asset_id, "asset_criticality": crit,
+        "criticality_source": None if crit is None else ("grc" if asset_id in GRC_TIERS else "blue"),
         "host_ip": src if procs else None, "user": users.most_common(1)[0][0] if users else None,
         "process": procs.most_common(1)[0][0] if procs else None, "mitre_techniques": techs,
         "categories": cats, "detectors": incident.get("detectors") or {}, "severity": incident.get("severity"),

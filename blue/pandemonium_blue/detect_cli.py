@@ -59,6 +59,15 @@ def cmd_rules_matrix(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_final_eval(args: argparse.Namespace) -> int:
+    from .detect import final_eval
+
+    d = final_eval.write(Path(args.out) if args.out else None)
+    print(f"{len(d['rows'])} confusion matrices and {len(d['sweep'])} threshold points -> "
+          f"{args.out or final_eval.EXP / 'final-evaluation'}")
+    return 0
+
+
 def cmd_rules_list(args: argparse.Namespace) -> int:
     from .detect.ruletest import SIGMA_DIR
     from .detect.sigma import RuleSet
@@ -165,6 +174,10 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     d.add_argument("--rules", help="rule folder (default the bundled rules)")
     d.add_argument("--max-evidence", type=int, default=50, help="event ids kept per detection")
     d.set_defaults(func=cmd_detect)
+
+    fe = sub.add_parser("final-eval", help="one page with every detection result (M06-05)")
+    fe.add_argument("--out", help="output folder (default experiments/final-evaluation)")
+    fe.set_defaults(func=cmd_final_eval)
 
     r = sub.add_parser("rules", help="test and list the detection rules")
     rsub = r.add_subparsers(dest="rules_cmd", required=True)

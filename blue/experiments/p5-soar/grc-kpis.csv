@@ -1,0 +1,4 @@
+exercise_run_id,incident_id,asset_id,criticality_tier,severity,mitre_techniques,explanation,containment_action,residual_status,approved_by,mttd_sec,mttc_sec,mttr_sec,retested_findings,retest,risk_before,risk_after
+run-1801,inc-54ac4ee2ff67,WEB-01,high,high,T1046 T1595.003 T1190,yes,block_ip_edge,contained,drill-analyst-1,1.415,0.122,10.547,find-0d0c1ab0,mitigated,16,8
+run-1802,inc-8e093939c4fa,WS-01,medium,high,T1059.004 T1071.001 T1046,yes,kill_process,contained,drill-analyst-1,3.34,0.243,4.697,,,4,4
+run-1803,inc-e9348232002d,DC-01,critical,critical,T1047 T1003.001 T1003.006,yes,disable_ad_account,contained,drill-analyst-1 drill-analyst-2,,0.344,0.203,,,10,10

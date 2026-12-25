@@ -29,6 +29,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,9 @@ URL_ENV = "PANDEMONIUM_GRC_URL"
 #: SRS criticality tiers 1 to 4 and the names in contracts/schemas/common.schema.json.
 TIER_BY_LEVEL = {1: "critical", 2: "high", 3: "medium", 4: "low"}
 LEVEL_BY_TIER = {v: k for k, v in TIER_BY_LEVEL.items()}
+KPI_COLS = ["exercise_run_id", "incident_id", "asset_id", "criticality_tier", "severity", "mitre_techniques",
+            "explanation", "containment_action", "residual_status", "approved_by", "mttd_sec", "mttc_sec", "mttr_sec",
+            "retested_findings", "retest", "risk_before", "risk_after"]
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 
 
@@ -212,6 +216,53 @@ class GrcClient:
         tmp.write_text(json.dumps({"assets": got["assets"]}, indent=2) + "\n", encoding="utf-8")
         r = readiness.import_assets(tmp, write=write)
         return {**r, "source": "grc", "stale": False, "fetched_at": got["fetched_at"]}
+
+    def export_assets(self, only_missing: bool = True) -> dict[str, Any]:
+        """Blue's hosts as a body for GRC's ``POST /api/v1/assets/import``, for GRC to review and import.
+
+        With ``only_missing`` the hosts GRC already lists are left out. Blue never imports them itself:
+        the inventory is GRC's.
+        """
+        got = self.assets()
+        have = {a["asset_id"] for a in got["assets"]} if only_missing and got["source"] in ("grc", "cache") else set()
+        rows = []
+        for a in json.loads(ASSETS_FILE.read_text(encoding="utf-8"))["assets"]:
+            if a["asset_id"] in have:
+                continue
+            row = {k: v for k, v in a.items() if k != "ip"}
+            row.setdefault("ip_or_url", a.get("ip"))
+            row.setdefault("owner", "To be named by GRC")
+            row.setdefault("data_classes", ["none"])
+            rows.append(row)
+        return {"assets": rows}
+
+    # ------------------------------------------------------------------ KPI export (M07-04)
+
+    def kpis(self, run_id: str | None = None) -> list[dict[str, Any]]:
+        """One row per delivered incident, with the values GRC has stored, not Blue's own copy."""
+        tiers = {a["asset_id"]: a.get("criticality_tier") for a in self.assets()["assets"]}
+        sent = {r["incident_id"] for r in self._rows(self.sent_file)}
+        rows: list[dict[str, Any]] = []
+        for asset in sorted(tiers):
+            status, found = self._request("GET", "/api/v1/incidents?" + urllib.parse.urlencode(
+                {"asset_id": asset, **({"exercise_run_id": run_id} if run_id else {})}))
+            if status != 200:
+                raise GrcError(f"GRC answered {status} for {asset}")
+            for i in found:
+                if i["incident_id"] not in sent:
+                    continue
+                _, risk = self._request("GET", "/api/v1/risk?" + urllib.parse.urlencode(
+                    {"asset_id": asset, "exercise_run_id": i["exercise_run_id"]}))
+                change = (((risk or {}).get("posture") or {}).get("before_after") or {})
+                patch = i.get("virtual_patch") or []
+                rows.append({**{k: i.get(k) for k in KPI_COLS}, "criticality_tier": tiers[asset],
+                             "mitre_techniques": " ".join(i.get("mitre_techniques") or []),
+                             "explanation": "yes" if (i.get("explanation") or {}).get("available") else "no",
+                             "approved_by": " ".join(i.get("approved_by") or []),
+                             "retested_findings": " ".join(p["finding_id"] for p in patch),
+                             "retest": " ".join(p["result"] for p in patch),
+                             "risk_before": change.get("before"), "risk_after": change.get("after")})
+        return sorted(rows, key=lambda r: (r["exercise_run_id"], r["incident_id"]))
 
     # ------------------------------------------------------------------ API-04 incidents
 

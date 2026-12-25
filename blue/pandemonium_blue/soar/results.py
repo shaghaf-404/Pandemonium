@@ -28,7 +28,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]], cols: list[str] | None = 
     path.parent.mkdir(parents=True, exist_ok=True)
     cols = cols or (list(rows[0]) if rows else [])
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 

@@ -91,6 +91,31 @@ evidence: LLM endpoint first, then a user under credential attack, then a
 named process, then the source's place in the network (same subnet: switch
 quarantine; inside: core isolation; outside: edge block).
 
+## Which case comes first
+
+The approval queue and the case list are sorted by severity x asset
+criticality, each from 1 (low) to 4 (critical). A medium alert on a critical
+server (8) comes before a high alert on a medium workstation (6). An asset
+nobody listed counts as high.
+
+With `PANDEMONIUM_GRC_URL` set, the criticality is GRC's. Blue reads it at start
+and the console reads it again every five minutes. New cases use the new value;
+cases that are already open keep theirs. If GRC is down, its last answer is
+used. An asset GRC does not list keeps the tier in `configs/assets/lab-assets.json`.
+
+## Reporting to GRC
+
+The console, the watcher, the drills and the CLI send a case to GRC by
+themselves once it is settled: its containment was rolled back, or an analyst
+rejected it as a false positive. The record holds the explanation, containment
+state, MTTD, MTTC, MTTR and re-test results. GRC keeps the first record it gets
+and refuses a changed one, which is why Blue waits for the end. To report a
+containment that stays in place, use "Send to GRC now" on the case page.
+
+GRC refuses an incident without a run id. Traffic from Red carries it; for live
+cases without one, Blue uses `PANDEMONIUM_RUN_ID`. Set the same `run-NNNN` in
+all three systems. A case that still has none is logged as `grc_not_sent`.
+
 ## Guards
 
 Every parameter passes the guards twice: when it is proposed and again just
@@ -188,9 +213,11 @@ detection step's place.
 `soar results` writes `experiments/p5-soar/` (README, CSVs and a results page)
 and `experiments/e7-approval/`.
 
-* **Drills:** 25 of 25 runs contained and verified, and 25 of 25 rolled back
-  with their own checks, across all six playbooks (`drills.csv`). Apply takes
-  0.3 to 1.2 s and verify 0.7 to 5 s.
+* **Drills:** 47 of 47 runs contained and verified, and 47 of 47 rolled back
+  with their own checks, across all six playbooks (`drills.csv`). By playbook,
+  the median apply time is 0.3 to 1.1 s and the median verify time 0.7 to 5 s.
+* **Measured or simulated:** [response-evidence.md](response-evidence.md) marks
+  every result as measured, replayed, dry run or assumed.
 * **Attacks on SOAR:** 38 of 38 held (`abuse.csv`). These cover injection
   through user names, attempts to block the SOC, management, control plane,
   gateways or ranges, one-analyst and self-approval, parameter swaps, floods,

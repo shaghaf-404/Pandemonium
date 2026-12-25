@@ -38,7 +38,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from ..console import labs, layout, pages
 from ..console import roles as R
-from . import report
+from . import deliver, priority, report
 from .auth import Accounts
 from .engine import ACTIVE, Soar, SoarError
 from .playbooks import select as pb_select
@@ -178,11 +178,12 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
 
     def queue_html() -> str:
         rows = []
-        for a in soar.store.actions(states=("proposed", "approved", "applying")):
+        for a in priority.rank_actions(soar.store.actions(states=("proposed", "approved", "applying")), soar.store):
             c = soar.store.case(a["case_id"]) or {}
             votes = [v["analyst"] for v in soar.store.approvals(a["action_id"], "apply") if v["decision"] == "approve"]
             tainted = (c.get("taint") or {}).get("tainted")
-            rows.append(f"<tr><td><a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a>{TAINT_BADGE if tainted else ''}</td>"
+            rows.append(f"<tr><td>{e(priority.label(c.get('facts')))}</td>"
+                        f"<td><a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a>{TAINT_BADGE if tainted else ''}</td>"
                         f"<td>{e(a['playbook'])}</td><td><code>{e(json.dumps(a['params']))}</code></td><td>{e(a['mode'])}</td>"
                         f"<td>{e((c.get('facts') or {}).get('asset_id') or '-')} {e((c.get('facts') or {}).get('asset_criticality') or '')}</td>"
                         f"<td>{len(votes)}/{a['required_approvals']} {e(', '.join(votes))}</td><td>{badge(a['state'])}</td>"
@@ -195,9 +196,9 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         sm = soar.summary()
         tiles = "".join(f"<div class='tile'><b>{n}</b><span>{e(k)}</span></div>" for k, n in sorted(sm["by_state"].items()))
         return (f"<div class='tiles'><div class='tile'><b>{sm['cases']}</b><span>cases</span></div>{tiles}</div>"
-                f"<h2>Waiting for approval</h2><table><tr><th>Incident</th><th>Playbook</th><th>Parameters</th><th>Mode</th>"
+                f"<h2>Waiting for approval</h2><p class='muted'>Most urgent first: severity x the asset's criticality.</p><table><tr><th>Priority</th><th>Incident</th><th>Playbook</th><th>Parameters</th><th>Mode</th>"
                 f"<th>Asset</th><th>Approvals</th><th>State</th><th>Expires (UTC)</th></tr>"
-                + ("".join(rows) or "<tr><td colspan=8 class='muted'>Nothing waiting.</td></tr>") + "</table>"
+                + ("".join(rows) or "<tr><td colspan=9 class='muted'>Nothing waiting.</td></tr>") + "</table>"
                 f"<h2>Containment in place</h2><table><tr><th>Incident</th><th>Playbook</th><th>Parameters</th><th>State</th>"
                 f"<th>Contained at</th><th>Lifts at</th></tr>"
                 + ("".join(active) or "<tr><td colspan=6 class='muted'>None.</td></tr>") + "</table>")
@@ -223,19 +224,20 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         if redirect:
             return redirect
         rows = []
-        for c in soar.store.cases():
+        for c in priority.rank(soar.store.cases()):
             if env and c["env"] != env:
                 continue
             f = c["facts"]
             tri = ((c.get("triage") or {}).get("output") or {})
-            rows.append(f"<tr><td><a href='/case/{e(c['case_id'])}'>{e(c['case_id'])}</a></td><td>{e(c['env'])}</td>"
+            rows.append(f"<tr><td>{e(priority.label(f))}</td>"
+                        f"<td><a href='/case/{e(c['case_id'])}'>{e(c['case_id'])}</a></td><td>{e(c['env'])}</td>"
                         f"<td>{e(c.get('dataset') or '')}</td><td>{e(f.get('source_ip') or '-')}</td><td>{e(f.get('asset_id') or '-')}</td>"
                         f"<td>{e(', '.join(f.get('mitre_techniques') or []))}</td><td>{e(tri.get('verdict') or '-')}</td>"
                         f"<td>{TAINT_BADGE if (c.get('taint') or {}).get('tainted') else ''}</td><td>{badge(c['status'])}</td></tr>")
         envs = " ".join(f"<a href='/cases?env={k}'>{k}</a>" for k in soar.cfg.environments)
-        return page("Cases", f"<h1>Cases</h1><p class='filters'>Environment: <a href='/cases'>all</a> {envs}</p><table><tr><th>Incident</th><th>Env</th>"
+        return page("Cases", f"<h1>Cases</h1><p class='filters'>Environment: <a href='/cases'>all</a> {envs}. Most urgent first.</p><table><tr><th>Priority</th><th>Incident</th><th>Env</th>"
                              f"<th>Source</th><th>Attacker</th><th>Asset</th><th>Techniques</th><th>LLM verdict</th><th>Tainted</th>"
-                             f"<th>Status</th></tr>{''.join(rows) or '<tr><td colspan=9 class=muted>No cases yet. Run pandemonium-blue soar ingest datasets or soar drill.</td></tr>'}</table>",
+                             f"<th>Status</th></tr>{''.join(rows) or '<tr><td colspan=10 class=muted>No cases yet. Run pandemonium-blue soar ingest datasets or soar drill.</td></tr>'}</table>",
                     s, active="/cases")
 
     def steps_html(a: dict[str, Any]) -> str:
@@ -376,15 +378,23 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
                    f"<select name='mode'>{modes}</select> <button>Propose</button></form>") if R.can(s["role"], "propose_dry_run") else ""
         kv = "".join(f"<tr><th>{e(k)}</th><td>{e(str(v))}</td></tr>" for k, v in [
             ("Status", c["status"]), ("Environment", c["env"]), ("Source", c.get("dataset")), ("Attacker", f.get("source_ip")),
-            ("Target", f.get("target_ip")), ("Asset", f"{f.get('asset_id')} ({f.get('asset_criticality')})"), ("User", f.get("user")),
+            ("Target", f.get("target_ip")), ("Asset", f"{f.get('asset_id')} ({f.get('asset_criticality')}"
+                                                             + (", from GRC)" if f.get("criticality_source") == "grc" else ")")),
+            ("Priority", priority.label(f)), ("User", f.get("user")),
             ("Process", f.get("process")), ("Techniques", ", ".join(f.get("mitre_techniques") or [])),
             ("Detected", inc.get("t_detect")), ("Summary", inc.get("summary"))])
+        grc = next((r for r in reversed(soar.store.audit_rows(case_id=case_id)) if r["event"].startswith("grc_")), None)
+        grc_html = f"<p>GRC: {e(grc['event'][4:].replace('_', ' '))} at {e(grc['ts'][:19])} {e(str((grc['data'] or {}).get('detail') or ''))}</p>" if grc else ""
+        if R.can(s["role"], "rollback") and not deliver.already_sent(soar, case_id):
+            grc_html += (f"<form method='post' action='/case/{e(case_id)}/send-grc' class='inline'>"
+                         f"<input type='hidden' name='csrf' value='{e(s['csrf'])}'><button>Send to GRC now</button> "
+                         f"<span class='muted'>GRC keeps the first record it gets. A settled case is sent by itself.</span></form>")
         body = (f"<h1>Incident {e(case_id)} {badge(c['status'])}</h1>{'<p class=bad>' + e(msg) + '</p>' if msg else ''}{warn}"
                 f"<div class='grid'><table class='kv'>{kv}</table>{triage}</div>{propose}"
                 f"<div id='actions' data-fragment='/fragment/case/{e(case_id)}'>{acts}</div>"
                 f"<h2>Detections</h2><table><tr><th>Id</th><th>Layer</th><th>Detector</th><th>Technique</th><th>Why</th></tr>{''.join(dets)}</table>"
                 f"<h2>Evidence events</h2><table><tr><th>Id</th><th>Time</th><th>Sensor</th><th>Flow</th><th>Details</th></tr>{''.join(evs)}</table>"
-                f"<p><a href='/report/{e(case_id)}'>NIST 800-61r3 incident report</a> | vault: <code>{e(str(folder))}</code></p>")
+                f"<p><a href='/report/{e(case_id)}'>NIST 800-61r3 incident report</a> | vault: <code>{e(str(folder))}</code></p>{grc_html}")
         return page(f"Incident {case_id}", body, s, f"data-case='{e(case_id)}'", active="/cases")
 
     @app.get("/fragment/case/{case_id}", response_class=HTMLResponse)
@@ -583,6 +593,19 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
             _safe(soar.rollback, action_id, s["analyst"], f.get("reason", "")[:200])
         threading.Thread(target=go, daemon=True).start()
         return RedirectResponse(f"/case/{a['case_id']}#{action_id}", 303)
+
+    @app.post("/case/{case_id}/send-grc")
+    async def send_grc(request: Request, case_id: str):
+        s, _, err = await posted(request)
+        if err:
+            return err
+        if not R.can(s["role"], "rollback"):
+            return forbidden(s, "send incidents to GRC")
+        if soar.store.case(case_id) is None:
+            return PlainTextResponse("no such case", 404)
+        soar._audit(s["analyst"], "send_to_grc", case_id)
+        threading.Thread(target=lambda: _safe(deliver.send, soar, case_id), daemon=True).start()
+        return RedirectResponse(f"/case/{case_id}", 303)
 
     @app.post("/halt")
     async def halt(request: Request):

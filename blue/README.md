@@ -139,6 +139,8 @@ and the allowlist guards. Accounts from the CLI:
 | `experiments/p5-soar/`, `experiments/e7-approval/`, `docs/soar.md` | drills of every playbook, attacks on SOAR itself, dataset dry-run, E7 human vs. automatic approval | done |
 | `pandemonium_blue/interop/`, `docs/openapi.yaml` | GRC client (assets in, incidents out, retry outbox), virtual-patch re-test, OpenAPI 3.0 of the console's JSON endpoints | done |
 | `examples/peers/` | mock Red and GRC payloads, and a walk through the pipeline from a fresh clone | done |
+| `experiments/final-evaluation/` | every confusion matrix, FPR and threshold comparison on one page (`pandemonium-blue final-eval`) | done |
+| `docs/response-evidence.md` | containment, the three scenarios and the re-test: measured, replayed, dry run or assumed | done |
 | `docs/srs-traceability.md` | every SRS feature Blue owns: code, evidence, and what is missing | done |
 
 ## Run the telemetry stack
@@ -262,6 +264,8 @@ and how the lab reaches these containers: [docs/eve-ng-blue-host.md](docs/eve-ng
 ```powershell
 pandemonium-blue grc status                      # GRC URL, outbox, last delivery
 pandemonium-blue grc assets --check              # live GET /api/v1/assets/profile (cache, then lab-assets.json fallback)
+pandemonium-blue grc export FILE                 # Blue's hosts GRC does not list, for GRC to import
+pandemonium-blue grc kpis --out grc-kpis.csv     # MTTD, MTTC, MTTR and risk, read back from GRC
 pandemonium-blue grc push CASE                   # POST /api/v1/incidents; queued and retried if GRC is down
 pandemonium-blue grc flush
 pandemonium-blue retest ACTION finding.json      # virtual patch: re-run Red's PoC after containment

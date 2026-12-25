@@ -30,6 +30,7 @@ def _rows(name):
 @pytest.mark.parametrize("name,schema", [
     ("grc-assets-profile.json", "asset_profile.schema.json"),
     ("red-finding.json", "finding.schema.json"),
+    ("red-finding-dockerlab.json", "finding.schema.json"),
     ("red-steps.jsonl", "red_step.schema.json"),
     ("run-windows.jsonl", "run_window.schema.json"),
     ("blue-incident.json", "incident.schema.json"),

@@ -23,6 +23,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
+from ..soar import priority
 from . import data as D
 from . import health as H
 from . import roles as R
@@ -229,7 +230,7 @@ def register(app: FastAPI, ctx: Ctx) -> None:
             flow.append(f"<li><a href='{link}'><span class='n'>{n}</span><b>{e(name)}</b></a>{st}<p>{e(what)}</p></li>")
         queue = ""
         if can(s, "view_evidence"):
-            waiting = soar.store.actions(states=("proposed", "approved", "applying"))
+            waiting = priority.rank_actions(soar.store.actions(states=("proposed", "approved", "applying")), soar.store)
             queue = section("Waiting for a decision", table(
                 ["Incident", "Playbook", "Mode", "State", "Expires (UTC)"],
                 [(f"<a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a>", e(a["playbook"]), e(a["mode"]),

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,7 @@ ACTOR = "soar:watcher"
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 SENSOR_ALERTS = ("wazuh", "suricata", "zeek", "ad", "fortigate", "opnsense")
 GROUND_TRUTH = ("label", "label_source", "attack_class")
+RUN_ENV = "PANDEMONIUM_RUN_ID"
 ASSETS_FILE = BLUE_DIR / "configs" / "assets" / "lab-assets.json"
 
 Fetch = Callable[[str | None], Iterable[tuple[str, dict[str, Any]]]]
@@ -206,6 +208,8 @@ class Watcher:
                 added += 1
             else:
                 inc["dataset"] = inc.get("dataset") or f"live/{self.env}"
+                # a run id seen in the traffic wins; else the exercise's own, shared by Red, Blue and GRC
+                inc["exercise_run_id"] = inc.get("exercise_run_id") or os.environ.get(RUN_ENV) or None
                 env = self.soar.cfg.env(self.env)
                 facts = ingest.facts_from(inc, members, events, env)
                 case = self.soar.open_case(inc, facts, self.env, events=events, detections=members,
