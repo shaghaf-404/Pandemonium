@@ -16,6 +16,16 @@ from .base import (
     VulnCategory,
     new_test_id,
 )
+from .access_control import (
+    AccessControlConfig,
+    AccessControlEngine,
+    AccessControlError,
+    ObjectProbe,
+    ParameterProbe,
+    RequestStep,
+    VerticalProbe,
+    WorkflowProbe,
+)
 from .budget import BudgetExceeded, RequestBudget
 from .context import ApplicationContext, Endpoint, Form
 from .evidence import CATEGORY_META, meta_for, to_finding
@@ -28,15 +38,19 @@ from .web_session import SessionProbe, StoredXSSSink, WebSessionEngine
 def default_engines(
     stored_xss_sinks: list[StoredXSSSink] | None = None,
     session_probes: list[SessionProbe] | None = None,
+    access_control_config: AccessControlConfig | None = None,
 ) -> EngineRegistry:
     """Build the registry with every implemented engine — the real orchestration hook.
 
     The planner and orchestrator consume this registry; it is the same
-    ``EngineRegistry`` the foundation defined, not a second one.
+    ``EngineRegistry`` the foundation defined, not a second one. The
+    access-control engine is always registered; the planner only selects it when
+    it has at least one configured probe.
     """
     registry = EngineRegistry()
     registry.register(WebSessionEngine(stored_xss_sinks=stored_xss_sinks,
                                        session_probes=session_probes))
+    registry.register(AccessControlEngine(access_control_config))
     return registry
 
 __all__ = [
@@ -52,6 +66,14 @@ __all__ = [
     "WebSessionEngine",
     "SessionProbe",
     "StoredXSSSink",
+    "AccessControlConfig",
+    "AccessControlEngine",
+    "AccessControlError",
+    "ObjectProbe",
+    "ParameterProbe",
+    "RequestStep",
+    "VerticalProbe",
+    "WorkflowProbe",
     "default_engines",
     "RequestBudget",
     "BudgetExceeded",

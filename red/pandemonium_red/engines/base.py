@@ -96,9 +96,21 @@ class Evidence:
     target: str = ""
     oracle: str = ""
     independently_validated: bool = False
+    differential: dict | None = None  # typed authorization evidence, when applicable
+    #: Engine-issued capability proving this evidence came from a real observation.
+    attestation: str = ""
+    attestation_payload: dict | None = None
+    #: Values that must never appear in a serialized artifact.
+    sensitive_values: tuple = field(default_factory=tuple, repr=False, compare=False)
+    sensitive_fields: tuple = field(default_factory=tuple, repr=False, compare=False)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        from ..redaction import redact_structure
+
+        data = asdict(self)
+        data.pop("sensitive_values", None)
+        data.pop("sensitive_fields", None)
+        return redact_structure(data, self.sensitive_fields, self.sensitive_values)
 
 
 @dataclass
@@ -126,13 +138,20 @@ class TestResult:
     t_end: float = 0.0
     requests_used: int = 0
     engine: str = ""
+    exercise_run_id: str = ""
+    sensitive_values: tuple = field(default_factory=tuple, repr=False, compare=False)
+    sensitive_fields: tuple = field(default_factory=tuple, repr=False, compare=False)
 
     @property
     def verified(self) -> bool:
         return self.status == TestStatus.VERIFIED
 
     def add_evidence(self, kind: str, summary: str, detail: str = "", *,
-                     oracle: str = "", independently_validated: bool | None = None) -> None:
+                     oracle: str = "", independently_validated: bool | None = None,
+                     differential: dict | None = None, attestation: str = "",
+                     attestation_payload: dict | None = None,
+                     sensitive_values: tuple = (),
+                     sensitive_fields: tuple = ()) -> None:
         """Record evidence stamped with this result's engine, category and endpoint.
 
         ``independently_validated`` defaults to True only for oracle-class kinds
@@ -145,15 +164,21 @@ class TestResult:
         self.evidence.append(Evidence(
             kind=kind, summary=summary, detail=detail, source=self.engine, claim=category,
             target=self.endpoint or self.target, oracle=oracle or kind,
-            independently_validated=independently_validated,
+            independently_validated=independently_validated, differential=differential,
+            attestation=attestation, attestation_payload=attestation_payload,
+            sensitive_values=tuple(sensitive_values), sensitive_fields=tuple(sensitive_fields),
         ))
 
     def to_dict(self) -> dict:
+        from ..redaction import redact_structure
+
         data = asdict(self)
+        data.pop("sensitive_values", None)
+        data.pop("sensitive_fields", None)
         data["category"] = self.category.value
         data["status"] = self.status.value
         data["evidence"] = [e.to_dict() for e in self.evidence]
-        return data
+        return redact_structure(data, self.sensitive_fields, self.sensitive_values)
 
 
 class TestEngine(ABC):

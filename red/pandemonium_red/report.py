@@ -38,11 +38,11 @@ def severity_of(finding: Finding) -> str:
     return "info"
 
 
-def _techniques(findings: list[Finding]) -> list[str]:
+def _techniques(views: list[dict]) -> list[str]:
     seen: list[str] = []
-    for f in findings:
-        for step in f.chain:
-            t = step.technique
+    for view in views:
+        for step in view["chain"]:
+            t = step["technique"]
             if t and t.startswith("T") and t not in seen:
                 seen.append(t)
     return seen
@@ -66,7 +66,11 @@ def to_sarif(findings: list[Finding], run_id: str) -> dict:
 
 
 def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
-    """Render a professional engagement report as Markdown."""
+    """Render a professional engagement report as Markdown.
+
+    Text comes from ``Finding.to_dict()``, the redacted form that JSON and SARIF
+    use, never from the raw finding.
+    """
     verified = [f for f in findings if f.is_verified]
     unverified = [f for f in findings if not f.is_verified]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -111,29 +115,31 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
         lines.append("_No verified findings in this run._")
         lines.append("")
     for i, f in enumerate(verified, 1):
-        lines.append(f"### {i}. {f.title}  ·  `{severity_of(f).upper()}`")
+        view = f.to_dict()
+        lines.append(f"### {i}. {view['title']}  ·  `{severity_of(f).upper()}`")
         lines.append("")
-        lines.append(f"- **Asset:** {f.target_asset}")
-        lines.append(f"- **Technique:** {f.mitre_technique_id or '—'}")
+        lines.append(f"- **Asset:** {view['target_asset']}")
+        lines.append(f"- **Technique:** {view['mitre_technique_id'] or '—'}")
         lines.append(f"- **Status:** {f.exploit_status}")
         lines.append("- **Confirmation:** " + _CONFIRMATION_TEXT.get(
             f.confirmation, "none (no valid verification record)"))
-        lines.append(f"- **Finding ID:** `{f.finding_id}`")
+        lines.append(f"- **Finding ID:** `{view['finding_id']}`")
         lines.append("")
         lines.append("**Attack chain**")
         lines.append("")
         lines.append("| Step | Technique | Action | Evidence |")
         lines.append("|---|---|---|---|")
-        for step in f.chain:
-            ev = (step.evidence or "").splitlines()
+        for step in view["chain"]:
+            ev = (step["evidence"] or "").splitlines()
             snippet = (ev[0] if ev else "").strip()[:80]
-            lines.append(f"| {step.order} | {step.technique} | {step.description} | `{snippet}` |")
+            lines.append(f"| {step['order']} | {step['technique']} | "
+                         f"{step['description']} | `{snippet}` |")
         lines.append("")
-        if f.verified_poc:
+        if view["verified_poc"]:
             lines.append("**Proof**")
             lines.append("")
             lines.append("```")
-            lines.append(f.verified_poc.strip())
+            lines.append(view["verified_poc"].strip())
             lines.append("```")
             lines.append("")
 
@@ -145,12 +151,14 @@ def to_markdown(findings: list[Finding], run_id: str, result=None) -> str:
         lines.append("| Asset | Finding | State | Why |")
         lines.append("|---|---|---|---|")
         for f in unverified:
-            why = " ".join((f.status_note or "no reason recorded").split())[:160].replace("|", "/")
-            title = " ".join(f.title.split())[:80].replace("|", "/")
-            lines.append(f"| {f.target_asset} | {title} | {f.verification_state} | {why} |")
+            view = f.to_dict()
+            why = " ".join((view["status_note"] or "no reason recorded").split())
+            why = why[:160].replace("|", "/")
+            title = " ".join(view["title"].split())[:80].replace("|", "/")
+            lines.append(f"| {view['target_asset']} | {title} | {f.verification_state} | {why} |")
         lines.append("")
 
-    techs = _techniques(findings)
+    techs = _techniques([f.to_dict() for f in findings])
     lines.append("## MITRE ATT&CK coverage")
     lines.append("")
     lines.append(", ".join(f"`{t}`" for t in techs) if techs else "_none_")

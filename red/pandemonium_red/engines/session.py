@@ -77,7 +77,8 @@ class SessionManager:
 
         Works with a form login (default) or a JSON login (``as_json``). Any
         ``Set-Cookie`` is stored; if the JSON body carries ``token_field`` it is
-        stored as a bearer token. Returns the resulting :class:`AuthContext`.
+        stored as a bearer token. Only a 2xx response may establish an identity:
+        a 3xx/4xx/5xx response is cleared and yields an anonymous context.
         """
         acct = self.accounts[username]
         if as_json:
@@ -88,6 +89,11 @@ class SessionManager:
             body = urlencode({user_field: acct.username, pass_field: acct.password})
             resp = http.post(login_url, data=body,
                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+        if not 200 <= resp.status < 300:
+            acct.token = None
+            acct.cookies.clear()
+            return self.auth(username)
 
         set_cookie = resp.header("Set-Cookie")
         if set_cookie:

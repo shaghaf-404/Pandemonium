@@ -18,12 +18,13 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import attestation
 from .allowlist import Allowlist
 from .backend import BackendClient, BackendError, backend_failure
 from .exceptions import PandemoniumRedError
 from .findings import Finding
 from .paths import assets_root
-from .trust import TrustError, require_publishable
+from .trust import AUTHORIZATION_CLAIMS, TrustError, require_publishable
 
 DEFAULT_GRC_URL = "http://127.0.0.1:8765"
 FIXTURE_PATH = assets_root() / "fixtures" / "assets.sample.json"
@@ -146,6 +147,25 @@ class Gateway:
             run_id = require_publishable(finding, self.exercise_run_id)
         except TrustError as exc:
             raise GatewayError(str(exc)) from exc
+        rec = finding.verification
+        nonce = ""
+        if rec is not None and rec.claim in AUTHORIZATION_CLAIMS:
+            if isinstance(rec.attestation_payload, dict):
+                nonce = str(rec.attestation_payload.get("evidence_nonce") or "")
+            if not nonce:
+                raise GatewayError("refusing to publish an authorization finding without "
+                                   "a replay-safe engine attestation")
+            if not attestation.claim_publication(nonce, finding.finding_id):
+                raise GatewayError("refusing to publish replayed authorization evidence")
+        try:
+            return self._deliver(finding, run_id)
+        except BaseException:
+            if nonce:
+                attestation.publication_failed(nonce, finding.finding_id)
+            raise
+
+    def _deliver(self, finding: Finding, run_id: str) -> dict:
+        """Write or send a finding that already passed every publication check."""
         payload = finding.to_dict()
         payload["exercise_run_id"] = run_id
         payload["provenance"] = "verified"

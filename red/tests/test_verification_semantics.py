@@ -21,6 +21,7 @@ import json
 
 import pytest
 
+from pandemonium_red import attestation
 from pandemonium_red.allowlist import Allowlist
 from pandemonium_red.engines import Evidence, TestResult, TestStatus, VulnCategory, to_finding
 from pandemonium_red.executor import Executor, ToolResult
@@ -29,7 +30,7 @@ from pandemonium_red.gateway import Gateway, GatewayError
 from pandemonium_red.orchestrator import Campaign, CampaignResult
 from pandemonium_red.report import to_markdown, to_sarif
 from pandemonium_red.trust import (
-    CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, confirmation_level, make_record, record_problems, require_publishable,
+    AUTHORIZATION_CLAIMS, CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, confirmation_level, make_record, record_problems, require_publishable,
     TrustError,
 )
 from pandemonium_red.verify import Verifier, VerifierRegistry, WebVulnVerifier, default_registry
@@ -377,8 +378,66 @@ def test_report_labels_scanner_findings_as_not_exploited():
 _ENGINE_CLAIMS = sorted(c for c in CLAIM_ORACLES if c not in ("open_service", "known_vulnerability"))
 
 
+def _authz_data(claim):
+    common = {"version": "authz-v1", "field": "state",
+              "request": {"method": "GET", "url": "http://172.16.10.10:3000/search"}}
+    if claim in {"idor", "bola", "broken_object_auth"}:
+        return {**common, "check": "horizontal_object", "attacker": "bob", "owner": "alice",
+                "request": {"method": "GET", "url": "http://172.16.10.10:3000/resource/1001"},
+                "resource": "1001", "own_resource": "1002", "field": "owner",
+                "baseline_expected": "bob",
+                "baseline": {"principal": "bob", "status": 200, "value": "bob"},
+                "owner_baseline": {"principal": "alice", "status": 200, "value": "alice"},
+                "anonymous": {"status": 401, "value": ""},
+                "candidate": {"principal": "bob", "status": 200, "value": "alice"}}
+    if claim == "privilege_escalation":
+        return {**common, "check": "vertical", "field": "scope",
+                "request": {"method": "GET", "url": "http://172.16.10.10:3000/admin"},
+                "resource": "http://172.16.10.10:3000/admin",
+                "low_user": "alice", "admin_user": "admin", "required_marker": "admin",
+                "baseline": {"principal": "admin", "status": 200, "value": "admin"},
+                "candidate": {"principal": "alice", "status": 200, "value": "admin"}}
+    if claim == "parameter_tampering":
+        return {**common, "check": "parameter", "field": "role", "principal": "alice",
+                "original": "user", "forbidden": "admin", "before": "user", "after": "admin",
+                "before_status": 200, "mutation_status": 200, "after_status": 200,
+                "params": ["role"], "sensitive": False, "isolation": "restored",
+                "restore_status": 200, "restored_status": 200,
+                "original_digest": "d1", "restored_digest": "d1",
+                "resource": "http://172.16.10.10:3000/account/role",
+                "request": {"method": "POST", "url": "http://172.16.10.10:3000/account/role"},
+                "read_request": {"method": "GET", "url": "http://172.16.10.10:3000/profile"}}
+    return {**common, "check": "workflow_skip", "field": "state", "principal": "alice",
+            "pending": "pending", "completed": "completed", "before": "pending",
+            "after": "completed", "before_status": 200, "final_status": 200,
+            "after_status": 200,
+            "version_before": "v1", "version_after": "v2", "attribution": "version",
+            "precondition_version": "v1", "response_version": "v2",
+            "control": {"valid_sequence_completed": True, "control_user": "bob",
+                        "stale_precondition_status": 412,
+                        "resource": "http://172.16.10.10:3000/workflow/final",
+                        "request": {"method": "POST",
+                                    "url": "http://172.16.10.10:3000/workflow/final"}},
+            "resource": "http://172.16.10.10:3000/workflow/final",
+            "request": {"method": "POST", "url": "http://172.16.10.10:3000/workflow/final"}}
+
+
 def _engine_finding(claim, oracle):
-    ev = _ev(kind=oracle, oracle=oracle, claim=claim)
+    if claim in AUTHORIZATION_CLAIMS:
+        data = _authz_data(claim)
+        target = str((data.get("request") or {}).get("url") or f"{URL}/search")
+        ev = _ev(kind="diff", oracle="authz_diff", claim=claim, target=target,
+                 differential=data)
+        payload = attestation.observation_payload(
+            engine="web-session", claim=claim, check=str(data.get("check", "")),
+            run_id="run-0001", asset="WEB-01", probe="",
+            resource=str(data.get("resource", "")),
+            request=data.get("request", {}), observations={}, differential=data,
+            observed=ev.summary)
+        ev.attestation_payload = payload
+        ev.attestation = attestation.issue(payload)
+    else:
+        ev = _ev(kind=oracle, oracle=oracle, claim=claim)
     return to_finding(_result(category=VulnCategory(claim), evidence=[ev]),
                       exercise_run_id="run-0001", asset_id="WEB-01")
 

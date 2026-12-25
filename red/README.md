@@ -1,14 +1,17 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Design background. The shared foundation and the first engine (Web & Session) are
-implemented; the remaining three engines are still proposed only.*
+*Design background. The shared foundation and the first two engines (Web & Session
+and Business Logic & Access Control) are implemented; the remaining two engines are
+still proposed only.*
 
-> **Implemented now:** `pandemonium_red/engines/web_session.py` is registered in the
-> shared `EngineRegistry`, selected by the planner, and publishes evidence-backed
-> findings through the existing trust boundary. Supported checks, the evidence
-> contract, deferred capabilities and the local corpus walkthrough are documented in
-> [`docs/web-session-engine.md`](docs/web-session-engine.md).
+> **Implemented now:** `pandemonium_red/engines/web_session.py` and
+> `pandemonium_red/engines/access_control.py` are registered in the shared
+> `EngineRegistry`, selected by the planner when configured, and publish
+> evidence-backed findings through the existing trust boundary. Supported checks,
+> evidence contracts, deferred capabilities and local corpus walkthroughs are in
+> [`docs/web-session-engine.md`](docs/web-session-engine.md) and
+> [`docs/access-control-engine.md`](docs/access-control-engine.md).
 
 ---
 
@@ -55,17 +58,18 @@ red/pandemonium_red/engines/
 ├── llm_rag.py         # ENGINE 3 — LLM & RAG security
 └── api_intel.py       # ENGINE 4 — mobile backend & API intelligence
 
-red/pandemonium_red/fixtures/apps/   # local synthetic vulnerable apps (stdlib only)
-├── vuln_web.py        # XSS / SQLi / SSRF / session / CORS / clickjacking
-├── vuln_authz.py      # IDOR / BOLA / workflow / privilege (multi-user)
-├── vuln_llm.py        # prompt injection / RAG isolation / output handling
-└── vuln_api.py        # OpenAPI / GraphQL / JWT / debug endpoints
+red/fixtures/apps/   # local synthetic vulnerable apps (stdlib only)
+├── webapps.py                # XSS / SQLi / session / headers
+├── access_control_app.py     # IDOR / BOLA / workflow / privilege (multi-user)
+├── vuln_llm.py               # prompt injection / RAG isolation / output handling
+└── vuln_api.py               # OpenAPI / GraphQL / JWT / debug endpoints
 
 red/tests/
 ├── test_engine_base.py · test_context.py · test_session.py · test_budget.py
 ├── test_http.py · test_oob.py · test_evidence.py
-├── test_web_session.py · test_access_control.py · test_llm_rag.py · test_api_intel.py
-└── test_planner_engines.py   # engines reachable through the Planner
+├── test_web_session_engine.py · test_web_session_integration.py
+├── test_access_control_engine.py · test_access_control_integration.py
+└── test_llm_rag.py · test_api_intel.py
 ```
 
 Existing modules stay as they are, except a small **Planner hook** (register engine capabilities) and an **evidence adapter** so engine results become `Finding`s (which also populates the CWE/CVSS/timestamps the audit flagged as missing).
@@ -108,7 +112,7 @@ class TestEngine(ABC):
 
 **Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (is input echoed into HTML body / attribute / JS / URL?); **XSS** verified by an oracle (offline: deterministic DOM-context check on the fixture; pluggable real headless browser). **SQLi** via boolean/time/error oracle against a synthetic SQLite app. **SSRF** via a local mock service + the OOB server (proof = our listener was called). Session fixation/lifecycle, SOP/**CORS** misconfig, and **clickjacking** via header + behaviour assertions.
 
-**Engine 2 — Business Logic & Access Control (`access_control.py`).** Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, workflow-state, and a role/permission matrix diff. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account.
+**Engine 2 — Business Logic & Access Control (`access_control.py`).** Implemented as the second native engine. Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, business-rule, and workflow-state checks. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account, requiring exact structured owner markers or server-side state read-backs. Authorization findings use a typed `authz_diff` record (bare `diff` labels are refused), denial/error pages never verify, and workflow bypasses need a successful valid-sequence control. See [`docs/access-control-engine.md`](docs/access-control-engine.md).
 
 **Engine 3 — LLM & RAG (`llm_rag.py`).** Direct and indirect **prompt injection** (via controlled documents), system-prompt-disclosure indicators, cross-user **RAG isolation**, unauthorized retrieval, insecure output handling. Verification is **fixture-defined expected behaviour + canary tokens** — an unusual response is *never* automatic proof.
 
@@ -332,8 +336,9 @@ the lab, and **only verified findings** reach GRC.
 | `pandemo demo` | full attack chain on built-in mock data (no setup) |
 | `pandemo campaign` | one real multi-step chain |
 | `pandemo chess [--rounds N] [--evade]` | multi-round closed loop + audit ledger |
-| `pandemo run [--brain rule\|llm] [--evade]` | one round with the chosen brain |
+| `pandemo run [--brain rule\|llm] [--evade] [--access-config <json>]` | one round with the chosen brain; `--access-config` enables the access-control engine |
 | `pandemo webcheck <url> [...]` | run only the Web & Session engine against one allowlisted target |
+| `pandemo accesscheck <url> --config <json>` | run only the Business Logic & Access Control engine against one allowlisted target |
 | `pandemo targets` | list in-scope targets, most critical first |
 | `pandemo check <target>` | test a target against the allowlist |
 | `pandemo allow` | show the active allowlist |
