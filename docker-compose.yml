@@ -32,3 +32,35 @@ services:
         condition: service_healthy
     networks:
       - pandemonium
+
+  orchestrator:
+    profiles: ["integration"]
+    build:
+      context: .
+      dockerfile: integration/orchestrator/Dockerfile
+      target: runtime
+    image: pandemonium-orchestrator:local
+    command:
+      - run
+      - --grc-url
+      - http://grc:8765
+      - --rounds
+      - "2"
+      - --out
+      - /work/out
+      - --red-findings-file
+      - /app/demo/demo-rounds.json
+      - --incidents-file
+      - /app/demo/demo-rounds.json
+    environment:
+      PANDEMONIUM_GRC_URL: http://grc:8765
+    depends_on:
+      grc:
+        condition: service_healthy
+    networks:
+      - pandemonium
+    volumes:
+      - orchestrator-out:/work/out
+
+volumes:
+  orchestrator-out:
