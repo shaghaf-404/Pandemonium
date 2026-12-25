@@ -85,21 +85,60 @@ pandemonium/
 ---
  
 ## Quick start
- 
+
+### Install the Red tool
+
+The Red CLI ships as a Python package:
+
 ```bash
-# 1. clone + configure
-cp .env.example .env        # fill in model keys / lab IPs
- 
-# 2. bring the platform up
-make up                     # or: docker compose up -d
- 
-# 3. run one round of the game
-make run-round              # GRC → Red → Blue → GRC → config change
- 
-# 4. reset the board to its golden state
-make reset
+pipx install pandemonium-red
+pandemo status
 ```
- 
+
+Plain pip works too:
+
+```bash
+python -m pip install pandemonium-red
+pandemo status
+```
+
+The same CLI is available as a container image:
+
+```bash
+docker run --rm ghcr.io/shaghaf-404/pandemonium-red:latest status
+```
+
+For development from this checkout:
+
+```bash
+pip install -e "red[dev]"
+```
+
+> Why not `sudo apt install pandemo`? APT is for Debian system packages, requires
+> a hosted, signed APT repository, and does not work on Windows or macOS. A Python
+> CLI ships cleanly through PyPI/pipx, with a container image as the fallback.
+
+### Run the whole platform (Docker)
+
+```bash
+docker compose up --build
+docker compose run --rm red run --mode integrated
+```
+
+### Bringing up Blue
+
+Generate the Wazuh certificates once:
+
+```bash
+docker compose -f blue/docker-compose.yml --profile certs up wazuh-certs
+```
+
+Then attach Blue to the shared `pandemonium` network:
+
+```bash
+docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
+```
+
 ---
  
 ## 🔌 How the brains talk

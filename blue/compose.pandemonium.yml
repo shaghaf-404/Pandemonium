@@ -1,0 +1,12 @@
+# Attach the Blue telemetry stack to the shared Pandemonium application network.
+#
+# Start the app tier first so the `pandemonium` network exists:
+#   docker compose up --build
+#
+# Then run Blue with this overlay:
+#   docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
+#
+networks:
+  default:
+    name: pandemonium
+    external: true

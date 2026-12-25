@@ -1,0 +1,34 @@
+# Pandemonium application tier.
+#
+#   docker compose up --build
+#
+# brings up GRC + Red wired together on the shared `pandemonium` network.
+# Blue runs from its own compose file and attaches to that same network:
+#
+#   docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
+#
+name: pandemonium
+
+include:
+  - path: grc/docker-compose.yml
+  - path: red/compose.yaml
+
+networks:
+  pandemonium:
+    # Fixed name so Blue's overlay can join it as an external network.
+    name: pandemonium
+
+services:
+  grc:
+    networks:
+      - pandemonium
+
+  red:
+    command: ["status"]
+    environment:
+      PANDEMO_GRC_URL: http://grc:8765
+    depends_on:
+      grc:
+        condition: service_healthy
+    networks:
+      - pandemonium
