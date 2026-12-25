@@ -82,7 +82,12 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _user(self) -> str | None:
         sid = _cookies(self.headers.get("Cookie", "")).get("sid")
-        return self.server.state["sessions"].get(sid) if sid else None
+        if sid:
+            return self.server.state["sessions"].get(sid)
+        auth = self.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            return self.server.state["bearer_tokens"].get(auth[7:].strip())
+        return None
 
     def _role(self, user: str) -> str:
         return self.server.state["roles"].get(user, "user")
@@ -115,6 +120,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._resource_reflect(unquote(path.rsplit("/", 1)[-1]))
         elif path.startswith("/resource/"):
             self._resource(unquote(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/reflect/cookie/"):
+            self._reflect_cookie(unquote(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/reflect/query/"):
+            self._reflect_query(unquote(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/reflect/html/"):
+            self._reflect_html(unquote(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/genuine/"):
+            self._genuine(unquote(path.rsplit("/", 1)[-1]))
         elif path == "/admin":
             self._admin()
         elif path == "/admin/error":
@@ -169,6 +182,84 @@ class _Handler(BaseHTTPRequestHandler):
             return
         supplied = parse_qs(urlsplit(self.path).query).get("owner", [""])[0]
         self._send_json(200, {"id": object_id, "owner": supplied})
+
+    def _reflected_owner(self, user: str, object_id: str, marker: str) -> str:
+        # A genuine owner for an object the user owns; otherwise the attacker's
+        # supplied value is echoed. A reflected echo is never ownership proof.
+        owner = RESOURCE_OWNERS.get(object_id)
+        if owner is not None and (owner == user or self._role(user) == "admin"):
+            return owner
+        return marker
+
+    def _reflect_cookie(self, object_id: str) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        marker = _cookies(self.headers.get("Cookie", "")).get("marker", "")
+        self._send_json(200, {"id": object_id,
+                              "owner": self._reflected_owner(user, object_id, marker)})
+
+    def _reflect_query(self, object_id: str) -> None:
+        user = self._require_user()
+        if not user:
+            return
+        marker = parse_qs(urlsplit(self.path).query).get("marker", [""])[0]
+        self._send_json(200, {"id": object_id,
+                              "owner": self._reflected_owner(user, object_id, marker)})
+
+    def _reflect_body(self, object_id: str, *, as_json: bool) -> None:
+        # The "owner" echoes the request body (form or JSON): reflected, not proof.
+        user = self._require_user()
+        if not user:
+            return
+        content_type = self.headers.get("Content-Type", "").lower()
+        if as_json and content_type.startswith("application/json"):
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length).decode("utf-8", "replace") if length else "{}"
+            try:
+                marker = str(json.loads(raw).get("marker", ""))
+            except (ValueError, AttributeError):
+                marker = ""
+        else:
+            marker = _form(self).get("marker", "")
+        self._send_json(200, {"id": object_id,
+                              "owner": self._reflected_owner(user, object_id, marker)})
+
+    def _reflect_html(self, object_id: str) -> None:
+        # HTML attribute and JavaScript-string reflection: not structured JSON, so
+        # it can never be read as an ownership field.
+        user = self._require_user()
+        if not user:
+            return
+        marker = parse_qs(urlsplit(self.path).query).get("marker", [""])[0]
+        body = (f'<!doctype html><div data-owner="{marker}">'
+                f'<script>var owner = "{marker}";</script></div>').encode("utf-8")
+        self.server.state["requests"].append({
+            "method": self.command, "path": self.path, "user": self._user(),
+            "headers": {k.lower(): v for k, v in self.headers.items()},
+        })
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _genuine(self, object_id: str) -> None:
+        # A genuine owner field plus an unrelated reflected echo: the reflected
+        # input must not suppress a real cross-user authorization violation.
+        user = self._require_user()
+        if not user:
+            return
+        owner = RESOURCE_OWNERS.get(object_id)
+        if owner is None:
+            self._send_json(404, {"error": "not found"})
+            return
+        if self.server.mode == "secure" and user != owner and self._role(user) != "admin":
+            self._send_json(403, {"error": "forbidden"})
+            return
+        marker = parse_qs(urlsplit(self.path).query).get("marker", [""])[0]
+        self._send_json(200, {"id": object_id, "owner": owner, "echo": marker})
 
     def _resource_error(self) -> None:
         # A denial page that still contains a marker must never be ownership proof.
@@ -282,6 +373,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._change_price_then_fail(drop=True)
         elif path == "/order/owner":
             self._change_owner()
+        elif path.startswith("/reflect/form/"):
+            self._reflect_body(unquote(path.rsplit("/", 1)[-1]), as_json=False)
+        elif path.startswith("/reflect/json/"):
+            self._reflect_body(unquote(path.rsplit("/", 1)[-1]), as_json=True)
         elif path == "/echo/price":
             self._echo_price()
         elif path == "/workflow/request":
@@ -462,6 +557,7 @@ class AccessControlApp(ThreadingHTTPServer):
             },
             "workflows": {name: "pending" for name in ACCOUNTS},
             "passwords": {name: "initial-lab-pass" for name in ACCOUNTS},
+            "bearer_tokens": {f"{name}-bearer-token": name for name in ACCOUNTS},
             "error_reads": 0,
             "content_type": "application/json; charset=utf-8",
             # Whether /workflow/final evaluates If-Match (RFC 9110, 13.1.1).

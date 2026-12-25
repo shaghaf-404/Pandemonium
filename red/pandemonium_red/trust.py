@@ -192,8 +192,63 @@ def same_request_target(a: object, b: object) -> bool:
     return norm(pa) == norm(pb)
 
 
+#: Query parameter names that can carry a resource/object identity. Names are
+#: compared after percent-decoding and case-folding, so ``id``/``ID``/``%69d``
+#: are the same identity parameter and a duplicate with a different value is
+#: ambiguous. Parameters outside this set are "unrelated" and may legitimately
+#: repeat (e.g. ``tag=a&tag=b``).
+_IDENTITY_PARAM_NAMES = frozenset({
+    "id", "ids", "object_id", "objectid", "oid", "uid",
+    "user", "user_id", "userid", "account", "account_id", "accountid",
+    "resource", "resource_id", "resourceid", "resid", "key", "pk",
+    "order", "order_id", "orderid", "item", "item_id", "itemid",
+    "profile", "profile_id", "profileid", "record", "record_id", "recordid",
+    "doc", "doc_id", "document", "document_id", "file", "file_id", "fileid",
+})
+
+
+def resource_identity_problems(resource: object, request_url: object) -> list[str]:
+    """Reasons the request target does not name exactly one resource identity.
+
+    The check is independent of the engine: it re-parses the request URL and
+    refuses ambiguous identity evidence, so an upstream component cannot make
+    ambiguous evidence look trustworthy. Empty list means unambiguous.
+    """
+    if not isinstance(resource, str) or not resource.strip():
+        return ["no resource identity"]
+    if not isinstance(request_url, str) or not request_url.strip():
+        return ["no request target"]
+    try:
+        from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
+        parts = urlsplit(request_url)
+    except ValueError:
+        return ["request target is not a parseable URL"]
+    res = unquote(resource.strip())
+    problems: list[str] = []
+    groups: dict[str, list[str]] = {}
+    for name, value in parse_qsl(parts.query, keep_blank_values=True):
+        # parse_qsl already percent-decodes; decode again defensively and fold case
+        # so ``%69d``, ``id`` and ``ID`` share one group.
+        key = unquote_plus(name).strip().lower()
+        groups.setdefault(key, []).append(unquote_plus(value))
+    for key, values in groups.items():
+        if key in _IDENTITY_PARAM_NAMES and len(set(values)) > 1:
+            problems.append(
+                f"request target has conflicting values for identity parameter {key!r}")
+    path = unquote(parts.path or "")
+    segments = [segment for segment in path.split("/") if segment]
+    in_path = res == path or res in segments
+    if in_path:
+        for key, values in groups.items():
+            if key in _IDENTITY_PARAM_NAMES and any(value != res for value in values):
+                problems.append(
+                    f"request target names a different resource in parameter {key!r} "
+                    "than in the path")
+    return problems
+
+
 def resource_in_request(resource: object, request_url: object) -> bool:
-    """True when the resource identity is visibly bound to the request target."""
+    """True when the resource identity is unambiguously bound to the request target."""
     if not isinstance(resource, str) or not resource.strip():
         return False
     if not isinstance(request_url, str) or not request_url.strip():
@@ -203,6 +258,8 @@ def resource_in_request(resource: object, request_url: object) -> bool:
         parts = urlsplit(request_url)
     except ValueError:
         return False
+    if resource_identity_problems(resource, request_url):
+        return False
     resource = unquote(resource.strip())
     path = unquote(parts.path or "")
     if resource == path:
@@ -210,7 +267,7 @@ def resource_in_request(resource: object, request_url: object) -> bool:
     segments = [segment for segment in path.split("/") if segment]
     if resource in segments:
         return True
-    query_values = [value for _, value in parse_qsl(parts.query, keep_blank_values=True)]
+    query_values = [unquote(value) for _, value in parse_qsl(parts.query, keep_blank_values=True)]
     if resource in query_values:
         return True
     # A full URL resource identity is acceptable only when it is the request target.

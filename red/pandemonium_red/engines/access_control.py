@@ -35,7 +35,8 @@ from .. import attestation
 from ..exceptions import PandemoniumRedError
 from ..redaction import (is_sensitive_name, normalize_sensitive_names, redact,
                          sanitize_diagnostic)
-from ..trust import AUTHORIZATION_ORACLE, same_request_target
+from ..trust import (AUTHORIZATION_ORACLE, authorization_differential_problems,
+                     resource_identity_problems, same_request_target)
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
 from .http import HttpClient, HttpPolicyError, Response, _parse_request_url
@@ -158,6 +159,11 @@ class WorkflowProbe:
     final_method: str = "POST"
     final_data: dict = field(default_factory=dict)
     valid_steps: tuple[RequestStep, ...] = ()
+    #: Ordered step URLs that must appear in ``valid_steps`` for the control to be
+    #: complete. Empty means every configured step is required. A declared step
+    #: that is missing or out of order makes the control incomplete (inconclusive),
+    #: so an approve-only control cannot verify a workflow finding.
+    required_steps: tuple[str, ...] = ()
     control_user: str = ""           # distinct principal used for the valid-sequence control
     resource: str = ""               # logical workflow/object identity
     control_resource: str = ""       # must identify the same resource as resource
@@ -247,6 +253,7 @@ class AccessControlConfig:
             for name in (probe.user, probe.control_user):
                 if name and name not in names:
                     raise ValueError(f"workflow probe references unknown principal {name!r}")
+            seen_steps: set[tuple[str, str]] = set()
             for step in probe.valid_steps:
                 if step.user and step.user not in names:
                     raise ValueError(f"workflow step references unknown principal {step.user!r}")
@@ -258,6 +265,16 @@ class AccessControlConfig:
                     raise ValueError("workflow valid_steps must not contain the final request")
                 if step.resource and step.resource != (probe.resource or _resource_from_url(probe.final_url)):
                     raise ValueError("workflow step resource does not match the target resource")
+                step_key = (step.method.upper(), step.url)
+                if step_key in seen_steps:
+                    raise ValueError("workflow valid_steps contains a duplicate step")
+                seen_steps.add(step_key)
+            for required_step in probe.required_steps:
+                if not isinstance(required_step, str) or not required_step.strip():
+                    raise ValueError("workflow required_steps must be non-empty URLs")
+                if (probe.final_method.upper() == "POST"
+                        and same_request_target(required_step, probe.final_url)):
+                    raise ValueError("workflow required_steps must not contain the final request")
             if probe.control_resource and probe.resource and probe.control_resource != probe.resource:
                 raise ValueError("workflow control_resource must match resource")
             if strict:
@@ -415,6 +432,11 @@ class AccessControlConfig:
                     headers={str(k): str(v) for k, v in (step.get("headers") or {}).items()},
                     cookies={str(k): str(v) for k, v in (step.get("cookies") or {}).items()},
                 ))
+            required = tuple(
+                _validate_url(str(step_url), "workflow required step")
+                for step_url in (item.get("required_steps") or []))
+            if not required:
+                required = tuple(step.url for step in steps)
             final_url = _validate_url(_required(item, "final_url", "workflow probe"),
                                       "workflow probe final_url")
             state_url = _validate_url(_required(item, "state_url", "workflow probe"),
@@ -441,6 +463,7 @@ class AccessControlConfig:
                 final_method=_method(item.get("final_method"), "POST"),
                 final_data={str(k): str(v) for k, v in (item.get("final_data") or {}).items()},
                 valid_steps=tuple(steps),
+                required_steps=required,
                 control_user=control_user,
                 resource=resource,
                 control_resource=control_resource,
@@ -681,6 +704,94 @@ def _with_params(url: str, params: dict) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
+#: Query parameter names that can carry a resource/object identity (kept in sync
+#: with ``trust._IDENTITY_PARAM_NAMES``). A repeated identity parameter with a
+#: different value is ambiguous, so the engine refuses to send the request.
+_IDENTITY_PARAMS = frozenset({
+    "id", "ids", "object_id", "objectid", "oid", "uid",
+    "user", "user_id", "userid", "account", "account_id", "accountid",
+    "resource", "resource_id", "resourceid", "resid", "key", "pk",
+    "order", "order_id", "orderid", "item", "item_id", "itemid",
+    "profile", "profile_id", "profileid", "record", "record_id", "recordid",
+    "doc", "doc_id", "document", "document_id", "file", "file_id", "fileid",
+})
+
+#: Cookie names that commonly carry an authentication/session identity. A probe
+#: cookie with one of these names is refused for a bearer identity, because the
+#: server could treat it as the session and downgrade the tested identity.
+_SESSION_COOKIE_NAMES = frozenset({
+    "sid", "session", "sessionid", "session_id", "sess", "jsessionid",
+    "phpsessid", "aspsessionid", "token", "auth", "authorization",
+    "access_token", "refresh_token", "id_token",
+})
+
+_COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+
+
+def _check_cookie_pair(name: str, value: str) -> None:
+    """Refuse a cookie that could inject extra cookies or headers."""
+    if not _COOKIE_NAME_RE.fullmatch(name or ""):
+        raise AccessControlError(f"unsafe cookie name {name!r}")
+    if any(ch in value for ch in ";,\r\n\0") or any(ch.isspace() for ch in value):
+        raise AccessControlError(f"unsafe value for cookie {name!r}")
+
+
+def _ambiguous_identity_params(url: str) -> str:
+    """A reason the URL repeats an identity parameter with conflicting values, or ''."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "request target is not a parseable URL"
+    groups: dict[str, set[str]] = {}
+    for name, value in parse_qsl(parts.query, keep_blank_values=True):
+        key = unquote_plus(name).strip().lower()
+        groups.setdefault(key, set()).add(unquote_plus(value))
+    for key, values in groups.items():
+        if key in _IDENTITY_PARAMS and len(values) > 1:
+            return f"identity parameter {key!r} has conflicting values"
+    return ""
+
+
+def _assert_unambiguous_url(url: str) -> None:
+    reason = _ambiguous_identity_params(url)
+    if reason:
+        raise AccessControlError(f"ambiguous request target refused: {reason}")
+
+
+def _parse_cookie_header(value: str) -> dict[str, str]:
+    jar: dict[str, str] = {}
+    for piece in str(value or "").split(";"):
+        piece = piece.strip()
+        if not piece:
+            continue
+        name, sep, val = piece.partition("=")
+        name, val = name.strip(), val.strip()
+        if not sep or not name:
+            raise AccessControlError("malformed Cookie header in a configured request")
+        _check_cookie_pair(name, val)
+        jar[name] = val
+    return jar
+
+
+def _merge_cookie_maps(*maps: dict[str, str]) -> dict[str, str]:
+    """Merge cookie jars, refusing a same-name cookie set to two different values."""
+    merged: dict[str, str] = {}
+    index: dict[str, str] = {}
+    for jar in maps:
+        for name, value in jar.items():
+            _check_cookie_pair(str(name), str(value))
+            low = name.lower()
+            if low in index:
+                if merged[index[low]] != value:
+                    raise AccessControlError(
+                        f"cookie {name!r} is configured with two different values; "
+                        "refusing an ambiguous identity")
+            else:
+                index[low] = name
+                merged[name] = value
+    return merged
+
+
 def _render(template: str, object_id: str) -> str:
     return template.replace("{object_id}", quote(str(object_id), safe=""))
 
@@ -705,6 +816,9 @@ class AccessControlEngine(TestEngine):
             self.config.sensitive_fields)
         #: Name of the probe that left server state changed in this run, if any.
         self._state_changed_by: str | None = None
+        #: True once a workflow control failed after changing control state; later
+        #: workflow probes are refused because that state cannot be proven safe.
+        self._workflow_control_dirty: bool = False
         self._seen_findings: dict[tuple, str] = {}
 
     @property
@@ -751,6 +865,7 @@ class AccessControlEngine(TestEngine):
         self._sensitive_names = normalize_sensitive_names(
             tuple(getattr(self.config, "sensitive_fields", ()) or ()))
         self._state_changed_by = None
+        self._workflow_control_dirty = False
         self._seen_findings = {}
         self._prepare_identities(session, http)
         results: list[TestResult] = []
@@ -894,20 +1009,91 @@ class AccessControlEngine(TestEngine):
             sensitive_fields=result.sensitive_fields,
         )
 
+    def _effective_headers(self, auth: AuthContext | None, headers: dict | None,
+                           cookies: dict | None) -> dict:
+        """Merge the authenticated identity with explicitly configured request context.
+
+        The authenticated identity is never silently replaced or downgraded: probe
+        cookies are merged with the identity's own cookies, a same-name conflict is
+        refused, and a session-like probe cookie is refused for a bearer identity
+        (it could shadow the token at the server). Every call builds a fresh mapping,
+        so cookies cannot leak between probes. The returned headers carry the merged
+        ``Cookie``/``Authorization``; the transport is then called without ``auth``
+        so it cannot override them.
+        """
+        probe_headers: dict[str, str] = {}
+        probe_cookie_parts: list[str] = []
+        probe_authz: str | None = None
+        for key, value in (headers or {}).items():
+            lower = str(key).lower()
+            if lower == "cookie":
+                probe_cookie_parts.append(str(value))
+            elif lower == "authorization":
+                probe_authz = str(value)
+            else:
+                probe_headers[str(key)] = str(value)
+        probe_cookie_map: dict[str, str] = {}
+        for name, value in (cookies or {}).items():
+            _check_cookie_pair(str(name), str(value))
+            probe_cookie_map[str(name)] = str(value)
+        probe_cookies = _merge_cookie_maps(
+            *([_parse_cookie_header(part) for part in probe_cookie_parts] +
+              [probe_cookie_map])
+        ) if (probe_cookie_parts or probe_cookie_map) else {}
+
+        auth_headers = dict(getattr(auth, "headers", {}) or {}) if auth is not None else {}
+        auth_cookie_header: str | None = None
+        auth_authz: str | None = None
+        auth_extra: dict[str, str] = {}
+        for key, value in auth_headers.items():
+            lower = str(key).lower()
+            if lower == "cookie":
+                auth_cookie_header = str(value)
+            elif lower == "authorization":
+                auth_authz = str(value)
+            else:
+                auth_extra[str(key)] = str(value)
+        auth_cookies = _parse_cookie_header(auth_cookie_header) if auth_cookie_header else {}
+
+        if auth_authz and probe_authz and auth_authz != probe_authz:
+            raise AccessControlError(
+                "probe Authorization conflicts with the authenticated identity")
+        if auth_cookies and probe_authz:
+            raise AccessControlError(
+                "probe Authorization conflicts with a cookie-authenticated identity")
+        if auth_authz and not auth_cookies and probe_cookies:
+            shadow = sorted(n for n in probe_cookies if n.lower() in _SESSION_COOKIE_NAMES)
+            if shadow:
+                raise AccessControlError(
+                    "probe cookie(s) " + ", ".join(shadow) +
+                    " could shadow a bearer-token identity; refusing an ambiguous identity")
+        merged = _merge_cookie_maps(auth_cookies, probe_cookies)
+
+        out = dict(probe_headers)
+        out.update(auth_extra)
+        chosen_authz = auth_authz or probe_authz
+        if chosen_authz:
+            out["Authorization"] = chosen_authz
+        if merged:
+            out["Cookie"] = "; ".join(f"{k}={v}" for k, v in merged.items())
+        return out
+
     def _send(self, http: HttpClient, method: str, url: str,
               data: dict | None, auth: AuthContext,
               headers: dict | None = None, cookies: dict | None = None) -> Response:
         method = _method(method, "GET")
-        request_headers = {str(k): str(v) for k, v in (headers or {}).items()}
-        if cookies:
-            request_headers["Cookie"] = "; ".join(
-                f"{k}={v}" for k, v in (cookies or {}).items())
+        request_headers = self._effective_headers(auth, headers, cookies)
         if method == "GET":
-            return http.get(_with_params(url, data or {}), auth=auth,
-                            headers=request_headers)
-        body = urlencode(data or {})
-        request_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
-        return http.request(method, url, data=body, auth=auth, headers=request_headers)
+            target = _with_params(url, data or {})
+            _assert_unambiguous_url(target)
+            return http.get(target, auth=None, headers=request_headers)
+        _assert_unambiguous_url(url)
+        if request_headers.get("Content-Type", "").lower().startswith("application/json"):
+            body = json.dumps(data or {})
+        else:
+            body = urlencode(data or {})
+            request_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+        return http.request(method, url, data=body, auth=None, headers=request_headers)
 
     def _safe(self, field: str, value: str) -> str:
         return _state_view(field, value, self._sensitive_names)
@@ -950,6 +1136,15 @@ class AccessControlEngine(TestEngine):
                            request: dict, observations: dict, differential: dict,
                            summary: str, detail: str) -> None:
         """Attach a real observation capability to an authorization evidence item."""
+        # Fail closed on ambiguous evidence before a result can be marked verified:
+        # the same typed-differential contract the trust layer enforces is checked
+        # here, so a duplicate/conflicting resource identity is inconclusive rather
+        # than merely unpublishable.
+        problems = authorization_differential_problems(
+            claim, differential, target=str(request.get("url", "")))
+        if problems:
+            raise AccessControlError(
+                "authorization evidence is ambiguous: " + "; ".join(problems))
         payload = attestation.observation_payload(
             engine=self.name, claim=claim, check=check, run_id=self._run_id,
             asset=h.target, probe=getattr(probe, "name", ""), resource=resource,
@@ -980,6 +1175,14 @@ class AccessControlEngine(TestEngine):
 
         own_url = _render(probe.template, probe.own_object_id)
         target_url = _render(probe.template, probe.object_id)
+        # Refuse an ambiguous target before any request is sent: the resource id
+        # must be named exactly once (no conflicting duplicate or path/query pair).
+        for check_url, check_resource in ((own_url, probe.own_object_id),
+                                          (target_url, probe.object_id)):
+            problems = resource_identity_problems(check_resource, check_url)
+            if problems:
+                return self._inconclusive(
+                    h, "ambiguous request target refused: " + "; ".join(problems))
         request_headers = probe.headers
         request_cookies = probe.cookies
         supplied = self._request_inputs(probe.data, target_url, request_headers, request_cookies)
@@ -1448,6 +1651,32 @@ class AccessControlEngine(TestEngine):
             return False, "no valid workflow sequence is configured", {}
         if not control_user or control_user == probe.user:
             return False, "control_user must be a distinct principal", {}
+        required = tuple(s for s in (probe.required_steps or ())) or tuple(
+            step.url for step in probe.valid_steps)
+        valid_urls = [step.url for step in probe.valid_steps]
+        seen: set[tuple[str, str]] = set()
+        for step in probe.valid_steps:
+            key = (step.method.upper(), step.url)
+            if key in seen:
+                return False, "control sequence repeats a step; it is ambiguous", {}
+            seen.add(key)
+        cursor = 0
+        for required_url in required:
+            while cursor < len(valid_urls) and valid_urls[cursor] != required_url:
+                cursor += 1
+            if cursor >= len(valid_urls):
+                return False, ("control sequence is incomplete: required step "
+                               f"{required_url!r} is missing or out of order"), {}
+            cursor += 1
+        executed = 0
+
+        def _fail(reason: str, control: dict) -> tuple[bool, str, dict]:
+            # Once any control step ran, the control principal's state may be
+            # partially changed; later workflow probes are refused (fail-closed).
+            if executed:
+                self._workflow_control_dirty = True
+            return False, reason, control
+
         try:
             auth = self._auth(session, control_user)
             reason, before_resp, before, before_version = self._confirmed_workflow_state(
@@ -1463,17 +1692,18 @@ class AccessControlEngine(TestEngine):
             if reason or before != probe.pending_value:
                 return False, reason or "control did not start in the configured pending state", control
             for step in probe.valid_steps:
+                executed += 1
                 step_auth = self._auth(session, step.user or control_user)
                 resp = self._send(http, step.method, step.url, step.data, step_auth,
                                   step.headers, step.cookies)
                 if not _ok(resp) or _error_response(resp):
-                    return False, f"control prerequisite {step.method} {step.url} failed", control
+                    return _fail(f"control prerequisite {step.method} {step.url} failed", control)
             reason, _, ready, final_before = self._confirmed_workflow_state(http, probe, auth)
             if reason:
-                return False, reason, control
-            if (ready, final_before) == (before, before_version):
-                return False, ("the configured valid_steps did not advance the workflow; "
-                               "the sequence is incomplete or its state is not observable"), control
+                return _fail(reason, control)
+            if ready == probe.pending_value or (ready, final_before) == (before, before_version):
+                return _fail("the configured valid_steps did not advance the workflow; "
+                             "the sequence is incomplete or its state is not observable", control)
             final = None
             if probe.attribution == "version":
                 stale = self._send_final(probe, http, auth,
@@ -1482,7 +1712,7 @@ class AccessControlEngine(TestEngine):
                 reason, _, ready, final_before = self._confirmed_workflow_state(
                     http, probe, auth)
                 if reason:
-                    return False, reason, control
+                    return _fail(reason, control)
                 if ready == probe.completed_value:
                     # If-Match was ignored: the valid sequence has just completed.
                     final = stale
@@ -1502,17 +1732,24 @@ class AccessControlEngine(TestEngine):
             if (reason or not _ok(final) or _error_response(final)
                     or after != probe.completed_value or after == before
                     or version_unchanged):
-                return False, reason or "control did not complete the valid transition", control
+                return _fail(reason or "control did not complete the valid transition", control)
+            self._workflow_control_dirty = False
             control["valid_sequence_completed"] = True
             return True, "", control
         except (PandemoniumRedError, HttpPolicyError, OSError,
                 http_client.HTTPException, ValueError, KeyError) as exc:
+            if executed:
+                self._workflow_control_dirty = True
             return False, sanitize_diagnostic(
                 f"control request failed: {type(exc).__name__}: {exc}",
                 extra_keys=tuple(self._sensitive_names)), {}
 
     def _workflow_skip(self, h: Hypothesis, probe: WorkflowProbe,
                        http: HttpClient, session: SessionManager) -> TestResult:
+        if self._workflow_control_dirty:
+            return self._inconclusive(
+                h, "an earlier workflow control left control state that could not be "
+                   "proven safe; refusing further workflow probes in this run")
         control_ok, control_reason, control = self._workflow_control(probe, http, session)
         if not control_ok:
             return self._inconclusive(h, f"workflow control failed: {control_reason}")
