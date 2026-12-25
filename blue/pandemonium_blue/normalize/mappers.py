@@ -381,19 +381,20 @@ def _syslog_device(alert: dict[str, Any]) -> str | None:
 
 
 def _single_backslashes(value: Any) -> Any:
-    """Undo the doubled backslashes in a live Windows field.
+    """Undo the extra escaping in a live Windows field.
 
-    Wazuh's eventchannel decoder escapes them once more than JSON needs, so
-    ``C:\\Windows`` arrives as ``C:\\\\Windows`` and path rules miss it. Only a
-    value whose every run of backslashes has an even length is touched, which
-    leaves normally written paths alone. A lone pair at the start is read as a live
-    pipe name (``\\\\PSEXESVC``), so a recorded bare server name loses one.
+    Wazuh's eventchannel decoder escapes text once more than JSON needs, so
+    ``"C:\\Windows"`` arrives as ``\\"C:\\\\Windows\\"`` and path rules miss it.
+    Only a value that is escaped all the way through is touched: every run of
+    backslashes has an even length or ends in an escaped quote. Normally written
+    paths stay as they are. A lone pair at the start is read as a live pipe name
+    (``\\\\PSEXESVC``), so a recorded bare server name loses one.
     """
     if not isinstance(value, str) or "\\" not in value:
         return value
-    if any(len(run) % 2 for run in re.findall(r"\\+", value)):
+    if any(len(run) % 2 and after != '"' for run, after in re.findall(r"(\\+)(.?)", value, re.S)):
         return value
-    return value.replace("\\\\", "\\")
+    return re.sub(r'\\(["\\])', r"\1", value)
 
 
 def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
