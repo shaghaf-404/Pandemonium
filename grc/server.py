@@ -29,7 +29,9 @@ import recovery
 import assets as asset_rules
 import audit_chain
 import diagnostics
+import finops
 import openapi
+import quality
 import sla
 import timeline as timeline_view
 import xai
@@ -362,6 +364,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/v1/health": "health",
         "/api/v1/diagnostics": "get_diagnostics",
         "/api/v1/ai/status": "get_ai_status",
+        "/api/v1/ai/quality-gates": "get_quality_gates",
         "/api/v1/finops": "get_finops",
         "/api/v1/whoami": "get_whoami",
         "/api/v1/audit-log": "get_audit_log",
@@ -432,6 +435,9 @@ class Handler(BaseHTTPRequestHandler):
         if request.path == "/timeline":
             self.send_timeline(params)
             return
+        if request.path == "/finops":
+            self.send_finops()
+            return
         name = self.GET_ROUTES.get(request.path)
         if name is None:
             self.respond(404, {"error": "Unknown endpoint"})
@@ -490,6 +496,9 @@ class Handler(BaseHTTPRequestHandler):
         data = self.timeline(params.get("asset_id") or None, params.get("exercise_run_id") or None)
         self.send_html(timeline_view.render_page(data, filters=params).encode())
 
+    def send_finops(self):
+        self.send_html(finops.render_page(UsageMeter(self.database).report()).encode())
+
     def send_html(self, payload):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -520,6 +529,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_finops(self, params):
         return UsageMeter(self.database).report()
+
+    def get_quality_gates(self, params):
+        return quality.status(self.database)
 
     def get_whoami(self, params):
         return self.directory().describe(self.headers.get("Authorization"))
@@ -674,7 +686,17 @@ class Handler(BaseHTTPRequestHandler):
         return gap_analysis(self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks"))
 
     def ask(self, data):
-        return rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"))
+        answer = rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"))
+        if answer.get("inference"):
+            self.record_quality_gate("rag", answer, data.get("question"))
+        return answer
+
+    def record_quality_gate(self, kind, payload, subject=None):
+        """Gate AI output before release; a storage or schema problem must never fail the request."""
+        try:
+            quality.record(self.database, quality.evaluate(payload, kind), subject)
+        except Exception as exc:  # noqa: BLE001 - the gate is advisory to the request path
+            llm.HEALTH["quality_error"] = f"{type(exc).__name__}: {exc}"
 
     def assess_ai_register(self, data):
         return assess_ai_systems(data, self.assets)
@@ -797,6 +819,8 @@ class Handler(BaseHTTPRequestHandler):
         if inserted:
             self.snapshot(asset_id, run_id, f"{kind[:-1]} {record_id}")
             self.sync_clocks(asset_id, run_id)
+            if kind == "incidents" and record.get("xai_explanation"):
+                self.record_quality_gate("xai", record["xai_explanation"], record_id)
         return 201 if inserted else 200, {"record_id": record_id, "exercise_run_id": run_id}
 
     def store_sarif(self, log):
@@ -1069,6 +1093,7 @@ class Handler(BaseHTTPRequestHandler):
             "Answers come from deterministic rules and retrieval, not from a language model",
             "total_tokens": usage["total_tokens"], "failed_calls": usage["failed_calls"],
             "estimated_external_cost": usage["spending"]["external_api_estimated_cost"],
+            "quality_gate_status": quality.status(self.database)["status"],
             "probe": reach,
         }
 

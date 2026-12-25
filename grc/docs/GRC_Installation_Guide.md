@@ -52,7 +52,7 @@ Start-Process http://127.0.0.1:8765/
 # 10. Demonstration data (new terminal, while "serve" runs)
 python grc\tools\demo.py load
 
-# 11. All tests: "Ran 212 tests ... OK". OCR tests are skipped without Tesseract
+# 11. All tests: "Ran 240 tests ... OK". OCR tests are skipped without Tesseract
 python -m unittest discover -s grc/tests -v
 
 # 12. Rehearse the complete demonstration on a temporary database

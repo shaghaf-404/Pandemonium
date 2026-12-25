@@ -994,6 +994,31 @@ paths:
         required: false
         schema:
           type: string
+  /api/v1/ai/quality-gates:
+    get:
+      tags:
+      - E06 AI
+      summary: 'E06-01: release quality gate configuration, pass/fail history and recorded provider degradations'
+      operationId: get_api_v1_ai_quality_gates
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/diagnostics:
     get:
       tags:
@@ -1023,7 +1048,7 @@ paths:
     get:
       tags:
       - E05 FinOps
-      summary: LLM usage, estimated costs, latency and budget
+      summary: 'E05-01: LLM usage, estimated costs, latency, unit economics per module/run and budget-vs-actual'
       operationId: get_api_v1_finops
       responses:
         '200':
