@@ -14,6 +14,8 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 PROJECT = "pandemo-lab"
@@ -65,11 +67,30 @@ def _port_open(port: int, host: str = "127.0.0.1", timeout: float = 1.0) -> bool
         return False
 
 
+def _http_responds(url: str, timeout: float = 2.0) -> bool:
+    """True once the app behind *url* answers an HTTP request with any status.
+
+    An open TCP port is not enough: a container can accept connections a moment
+    before the app inside is ready to serve, so the first request gets reset.
+    We treat the victim as ready only once it returns an HTTP response (a 404 at
+    the API root counts — the app is serving), which clears that race before
+    `lab up` returns and the first engine run connects.
+    """
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, method="GET"),
+                               timeout=timeout).close()
+        return True
+    except urllib.error.HTTPError:
+        return True  # got an HTTP status back — the app is up and serving
+    except (urllib.error.URLError, OSError):
+        return False
+
+
 def _wait_ready(timeout: float = 45.0) -> bool:
     deadline = time.time() + timeout
-    ports = [p for _, _, p in _TARGETS]
+    urls = [u for _, u, _ in _TARGETS]
     while time.time() < deadline:
-        if all(_port_open(p) for p in ports):
+        if all(_http_responds(u) for u in urls):
             return True
         time.sleep(1)
     return False
