@@ -422,3 +422,13 @@ def test_windows_paths_read_the_same_live_and_recorded(sent, kept):
 def test_a_control_character_does_not_leave_a_live_path_doubled(fields, kept):
     from pandemonium_blue.normalize.mappers import _live_eventdata
     assert _live_eventdata(fields)["commandLine"] == kept
+
+
+@pytest.mark.parametrize("kind, key", [("CONFIG_CHANGE", None), ("SYSCALL", "pdm_canary")])
+def test_loading_an_audit_rule_is_not_a_touch_of_what_it_watches(kind, key):
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh({"timestamp": "2026-12-25T20:00:00.000+0000", "id": "1.10", "agent": {"id": "001", "name": "WS-01"},
+                    "rule": {"id": "80705", "level": 3, "description": "Auditd: Configuration changed.", "groups": ["audit"]},
+                    "decoder": {"name": "auditd"}, "location": "/var/log/audit/audit.log",
+                    "data": {"audit": {"type": kind, "key": "pdm_canary"}}}, "t:1").event
+    assert ev.details.get("audit_key") == key

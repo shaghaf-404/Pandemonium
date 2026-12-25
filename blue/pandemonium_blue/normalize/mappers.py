@@ -540,6 +540,8 @@ def _host_details(alert: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]
         value = _first(data, keys)
         if value is not None:
             out[name] = value
+    if get(data, "audit.type") == "CONFIG_CHANGE":
+        out.pop("audit_key", None)      # an audit rule was loaded or removed; nothing touched what it watches
     fim_event = get(alert, "syscheck.event")
     if fim_event:
         out["fim_event"] = fim_event
