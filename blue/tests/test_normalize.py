@@ -389,3 +389,19 @@ def test_syslog_device_keeps_its_own_name_behind_a_docker_gateway():
     assert ev.destination.host == "core-sw" and ev.observer == "core-sw"
     own = {**alert, "location": "/var/log/auth.log"}            # the manager's own log file
     assert map_wazuh(own, "t:2").event.destination.host == "wazuh.manager"
+
+
+@pytest.mark.parametrize("sent, kept", [
+    (r"C:\\Windows\\System32\\cmd.exe", r"C:\Windows\System32\cmd.exe"),       # as live Wazuh writes it
+    (r"C:\Windows\System32\cmd.exe", r"C:\Windows\System32\cmd.exe"),          # as a recording has it
+    (r"\\\\dc-01\\ADMIN$", r"\\dc-01\ADMIN$"),
+    (r"\\dc-01\ADMIN$", r"\\dc-01\ADMIN$"),
+], ids=["live", "recorded", "live-share", "recorded-share"])
+def test_windows_paths_read_the_same_live_and_recorded(sent, kept):
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh({"timestamp": "2026-12-25T11:00:00.000+0000", "id": "1.9",
+                    "agent": {"id": "002", "name": "DC-01", "ip": "10.10.30.10"},
+                    "rule": {"id": "61603", "level": 3, "description": "Sysmon", "groups": ["sysmon"]},
+                    "data": {"win": {"system": {"eventID": "1"}, "eventdata": {"image": sent, "commandLine": sent}}}},
+                   "t:1").event
+    assert ev.details["image"] == kept and ev.details["command"] == kept

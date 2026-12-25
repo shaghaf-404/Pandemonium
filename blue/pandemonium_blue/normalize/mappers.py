@@ -19,6 +19,7 @@ three.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -379,6 +380,21 @@ def _syslog_device(alert: dict[str, Any]) -> str | None:
     return _str(get(alert, "predecoder.hostname"))
 
 
+def _single_backslashes(value: Any) -> Any:
+    """Undo the doubled backslashes in a live Windows field.
+
+    Wazuh's eventchannel decoder escapes them once more than JSON needs, so
+    ``C:\\Windows`` arrives as ``C:\\\\Windows`` and path rules miss it. Only a
+    value whose every run of backslashes has an even length is touched, which
+    leaves normally written paths alone.
+    """
+    if not isinstance(value, str) or "\\" not in value:
+        return value
+    if any(len(run) % 2 for run in re.findall(r"\\+", value)):
+        return value
+    return value.replace("\\\\", "\\")
+
+
 def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     if not isinstance(alert.get("rule"), dict):
         raise MappingError("wazuh alert without rule")
@@ -387,6 +403,9 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
         raise MappingError("wazuh alert without timestamp")
     data = alert.get("data") if isinstance(alert.get("data"), dict) else {}
     location = str(alert.get("location") or "")
+    win = data.get("win")
+    if isinstance(win, dict) and isinstance(win.get("eventdata"), dict):
+        data = {**data, "win": {**win, "eventdata": {k: _single_backslashes(v) for k, v in win["eventdata"].items()}}}
 
     # Sensor records Wazuh only relayed: map them with the sensor's own mapper.
     if data.get("event_type") and ("eve" in location or data.get("community_id") or data.get("flow_id")):
