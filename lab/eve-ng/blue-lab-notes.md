@@ -3,6 +3,8 @@
 Checked on the EVE-NG host on 2026-12-25 (EVE-NG PRO 7.4.0-2, Ubuntu 24.04.5, in VMware Workstation).
 `topology/Pandemonium.unl` is the team drawing with the Blue machines filled in, and `configs/` holds
 the settings of FW-CORE, CORE-SW, CTRL-BLUE and WS-01. DC-01 has no config file here.
+`topology/team-topology-running-2026-12-25.png` shows it running. The Docker files for the EVE host are in
+`blue/eve-host/`, and the test results in `blue/docs/eve-lab-evidence.md`.
 
 WS-01's audit rules are the ones in `blue/configs/auditd/pandemonium.rules`.
 

@@ -4,7 +4,10 @@ Course rule (Dr. Hataba, Dec 2026): EVE-NG is only the network and the victim
 endpoints. Every Blue AI/SOAR service runs from `blue/docker-compose.yml`.
 So Kareem's share of the lab (`lab/eve-ng/image-downloads.md`) splits in two.
 
-Status: this is the build plan. The nodes have not been run end to end yet.
+Status: FW-CORE, CORE-SW, CTRL-BLUE and DC-01 ran in EVE-NG on 25 Dec 2026,
+with a Debian WS-01. See `eve-lab-evidence.md` for the results,
+`../../lab/eve-ng/blue-lab-notes.md` for the exact setup, and `../eve-host/`
+to run the Docker side on the EVE host. DC-01 is not a domain controller yet.
 
 | Node in the team list | Where it runs | Image to download |
 |---|---|---|
