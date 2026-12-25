@@ -14,13 +14,15 @@
 ARG PYTHON_VERSION=3.12
 
 # --------------------------------------------------------------------------
-# builder: install Red + its one optional runtime dependency into a venv.
+# builder: install Red + its optional runtime dependencies into a venv.
 # --------------------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim AS builder
 
 # PyYAML is only needed to read config/allowlist.example.yaml (declared as the
 # `yaml` extra in pyproject.toml). Pinned here so image builds are repeatable.
 ARG PYYAML_VERSION=6.0.2
+# Playwright drives the headless browser that confirms XSS (SRS M04-02).
+ARG PLAYWRIGHT_VERSION=1.66.1
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
@@ -31,7 +33,7 @@ ENV PATH="/opt/venv/bin:${PATH}"
 WORKDIR /build
 COPY pyproject.toml MANIFEST.in README.md ./
 COPY pandemonium_red ./pandemonium_red
-RUN pip install "pyyaml==${PYYAML_VERSION}" .
+RUN pip install "pyyaml==${PYYAML_VERSION}" "playwright==${PLAYWRIGHT_VERSION}" .
 # Drop the installer from the venv that gets copied into the runtime image.
 RUN pip uninstall -y pip setuptools wheel || true
 
@@ -88,6 +90,14 @@ RUN groupadd --gid ${APP_UID} pandemo \
 
 COPY --from=builder /opt/venv /opt/venv
 
+# Chromium for `pandemo webcheck --browser`, in the build Playwright expects.
+# Playwright's own installer needs libatomic1, which the slim image lacks.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && /opt/venv/bin/playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
 # Runtime assets that live outside the Python package in the repo (see
 # pandemonium_red/paths.py). Root-owned and read-only to the app user, so the
 # image never depends on files from a developer's checkout.
@@ -95,7 +105,10 @@ COPY config   /opt/pandemo-red/config
 COPY fixtures /opt/pandemo-red/fixtures
 COPY schemas  /opt/pandemo-red/schemas
 
-ENV PATH="/opt/venv/bin:${PATH}" \
+# The app user has no home directory and the root filesystem is read-only, so
+# the browser keeps its throwaway profile in /tmp.
+ENV HOME=/tmp \
+    PATH="/opt/venv/bin:${PATH}" \
     PANDEMO_ASSETS_DIR=/opt/pandemo-red \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1

@@ -26,22 +26,33 @@ reused and when it was produced. A restart empties the cache; `GRC_LLM_CACHE=0` 
 
 ## Reports
 
-`GET /api/v1/finops` (and the *AI FinOps* dashboard page) returns: total and successful calls; usage and estimated cost
-by operation, document, incident, month and model; p50 and p95 latency of successful calls; the monthly token budget,
-tokens used this month, percent used and a warning above 80 % and when exhausted; and the call history.
+`GET /api/v1/finops` returns: total and successful calls; usage and estimated cost by operation, document, incident,
+month, model and exercise run; unit economics per module and per run (tokens, estimated cost, latency p50/avg/max);
+p50 and p95 latency of successful calls; budget vs actual for all three controls; the recorded provider degradations;
+and the call history. The *AI FinOps* dashboard page shows the same figures, and the server-rendered `/finops` page is
+the printable admin view with the budget-vs-actual table and the unit-economics table per module and run.
 
 ## Cost kinds
 
 The report keeps these apart: provider-reported cost (none of the supported endpoints return it, so it is empty), estimated
 external API cost, unpriced external calls, local inference calls and hours, and an infrastructure estimate. The last one is
 *unknown* unless the operator sets `GRC_LLM_INFRA_COST_PER_HOUR`; local inference is not reported as free of cost.
-Failed and blocked calls are counted separately. `GRC_LLM_MONTHLY_COST_LIMIT` caps estimated external spend per month.
+Failed and blocked calls are counted separately. `GRC_LLM_MONTHLY_COST_LIMIT` caps estimated external spend plus priced local inference per month.
 
 ## Budget
 
-`GRC_LLM_MONTHLY_TOKEN_BUDGET` sets a cap in tokens per calendar month (unset or 0 = no cap). Once the month's tokens
-reach it, further calls are refused before being sent (`status: blocked_budget`) and the feature falls back to its
-deterministic path. Tested by `test_token_budget_blocks_and_falls_back`.
+Three operator controls are enforced before every call, using the calls already metered for the calendar month:
+
+| Setting | What it caps | Enforcement |
+|---|---|---|
+| `GRC_LLM_MONTHLY_TOKEN_BUDGET` | input + output tokens | at or above the cap, calls are refused (`status: blocked_budget`) and the caller uses its deterministic path |
+| `GRC_LLM_MONTHLY_COST_LIMIT` | estimated external API cost **plus** priced local inference | at or above the limit, calls are refused the same way |
+| `GRC_LLM_INFRA_COST_PER_HOUR` | turns local inference hours (summed latency of successful local calls) into money, so local inference is never counted as free when the rate is set | contributes to the cost limit and is reported separately as an estimate |
+
+The budget report shows tokens used and remaining, external and infrastructure estimates, total estimated spend,
+remaining cost and the blocking reason. Tested by `test_finops` (`test_token_budget_blocks_calls`,
+`test_cost_limit_counts_external_api_estimates`, `test_infrastructure_rate_prices_local_inference_hours`) and
+`test_token_budget_blocks_and_falls_back`.
 
 ## Evidence in this build
 

@@ -167,6 +167,27 @@ def cmd_redcheck(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lateral(args: argparse.Namespace) -> int:
+    from .detect import lateral
+    from .detect.runner import iter_event_dicts
+    edges = lateral.sessions(iter_event_dicts(args.events))
+    found = lateral.detect((s.event for s in edges), window=args.window, fanout=args.fanout)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+            for d in found:
+                fh.write(json.dumps(d, sort_keys=True) + "\n")
+    hosts = lateral.host_features(edges)
+    print(f"{len(edges)} remote admin sessions between {len(hosts)} hosts, {len(found)} detections")
+    for h, f in sorted(hosts.items(), key=lambda kv: -kv[1]["out_degree"])[:10]:
+        print(f"  {h}: reached {f['out_degree']}, reached by {f['in_degree']}, opened {f['sessions_opened']}")
+    for d in found:
+        ex = d["explanation"]
+        print(f"  {d['t_detect']} {d['severity']:<6} {d['detector']}: "
+              f"{ex['group'].get('path') or ex['group']['source'] + ' to ' + ', '.join(ex['matched']['hosts'])}")
+    return 0
+
+
 def add_parsers(sub: argparse._SubParsersAction) -> None:
     d = sub.add_parser("detect", help="run the Sigma rules over labeled or normalized events")
     d.add_argument("events", help="events.jsonl or labeled.jsonl")
@@ -174,6 +195,13 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     d.add_argument("--rules", help="rule folder (default the bundled rules)")
     d.add_argument("--max-evidence", type=int, default=50, help="event ids kept per detection")
     d.set_defaults(func=cmd_detect)
+
+    lt = sub.add_parser("lateral", help="lateral movement graph over normalized events (M06-02)")
+    lt.add_argument("events", help="events.jsonl or labeled.jsonl")
+    lt.add_argument("--out", help="write the detections here (JSON lines)")
+    lt.add_argument("--window", type=float, default=3600.0, help="seconds one chain of hops may take (default 3600)")
+    lt.add_argument("--fanout", type=int, default=4, help="hosts reached in 10 minutes that raise a fan-out (default 4)")
+    lt.set_defaults(func=cmd_lateral)
 
     fe = sub.add_parser("final-eval", help="one page with every detection result (M06-05)")
     fe.add_argument("--out", help="output folder (default experiments/final-evaluation)")

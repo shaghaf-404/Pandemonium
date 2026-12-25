@@ -10,10 +10,11 @@ Poppler 24.02.0, Tesseract 5.3.4 (English).
 | `main` before the GRC work (`8d6abeb`) | 53 | 53 | 0 | 0 |
 | Before the final cleanup (`14eb0ac`) | 157 | 157 | 0 | 0 |
 | After the cleanup (`0a6e966`) | 175 | 175 | 0 | 0 |
-| **Final** | **199** | **199** | **0** | **0** |
+| **Final** | **240** | **240** | **0** | **0** |
 
-Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17) and the final review added
-24 (175 to 199). These are net
+Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
+24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
+28 (212 to 240). These are net
 numbers. No check was dropped: the menu test for 21 separate entries was replaced by one for the eight sections, and the one test of the retired `/compliance/extract` and `/compliance/assess` calls now checks the
 same behaviour on `/compliance/map` and `/compliance/gaps`.
 OCR tests are skipped, not passed, on a machine without Tesseract.
@@ -21,20 +22,24 @@ OCR tests are skipped, not passed, on a machine without Tesseract.
 | File | Tests | Covers |
 |---|---|---|
 | `test_assets.py` | 10 | Mandatory fields, invalid values, duplicates, legacy records, quarantine |
+| `test_audit_chain.py` | 5 | Append-only chain, tamper and deletion detection, storage triggers, verify endpoint |
 | `test_bia.py` | 13 | RTO + WRT ≤ MTD on every entry point, independent RPO, stale plans |
 | `test_capstone.py` | 26 | Knowledge base, mapping, conflicts, gaps, risk methods, model output checks, SPOF explanations, AI settings |
 | `test_demo.py` | 5 | The whole demonstration, no deletion, users kept, commands in the script |
 | `test_english_regulation.py` | 14 | Refusal of other languages, English obligations, citations, scanned English |
+| `test_finops.py` | 14 | Per-run/module metering, token/cost/infra budget enforcement, degradations, FinOps page |
 | `test_governance_srs.py` | 15 | Policy approval, AI register, conflict review, optimizer, recovery ranking, after-action review, safe 503 |
 | `test_ingest_rag.py` | 17 | PDF, OCR, 200 pages, broken files, duplicates, grounding, injection, budget, fallback, timeout |
 | `test_install.py` | 3 | Fresh database, repeat initialisation, start from an empty directory |
 | `test_integration_blue.py` | 8 | Full lifecycle with Blue's incident builder, repeats, order, late evidence, stalled client, restart |
 | `test_openapi.py` | 9 | Every route documented, YAML in sync, eight dashboard groups, no literal KPI numbers |
 | `test_operations.py` | 8 | AI status, local-only endpoints, redirects, cost kinds, OCR diagnostics, one default per setting |
+| `test_quality.py` | 14 | Gate pass/fail (citations, XAI, confidence), thresholds, recorded checks, fallback degradation |
 | `test_rbac.py` | 14 | Approvals, separation of duties, rationale, rejection, forged fields, tampering |
 | `test_server.py` | 24 | Contracts, repeats, order, malformed input, treatment lifecycle, regulation mapping, removed endpoints |
 | `test_sla.py` | 10 | Valid, invalid, incomplete and ambiguous SLAs; PDF pages; asset comparison; review; permissions |
 | `test_srs.py` | 12 | SARIF, unverified rejection, breach clocks, audit chain, traceability, workspaces |
+| `test_timeline.py` | 8 | Timeline stages, chronological order, before/after delta, gaps, escaping, API and HTML page |
 | `test_xai.py` | 11 | Blue's explanation: stored, shown, missing, malformed, partial, no effect on risk or approval, supplier times |
 
 ## Bugs fixed and their regression tests

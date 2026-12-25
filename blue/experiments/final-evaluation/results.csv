@@ -14,9 +14,9 @@ public dataset,unsw-0122,XGBoost,434,120,59,5414,0.7834,0.8803,0.829,0.9703,0.02
 public dataset,unsw-0122,Isolation Forest,1,5,492,5529,0.1667,0.002,0.004,0.9175,0.0009
 public dataset,unsw-0122,Combined (all rules OR XGBoost),490,486,3,5048,0.502,0.9939,0.6671,0.9189,0.08782
 curated rule samples,deception,Sigma rules (Blue),9,0,0,5,1.0,1.0,1.0,1.0,0.0
-curated rule samples,linux,Sigma rules (Blue),26,0,0,24,1.0,1.0,1.0,1.0,0.0
+curated rule samples,linux,Sigma rules (Blue),27,0,0,28,1.0,1.0,1.0,1.0,0.0
 curated rule samples,llm,Sigma rules (Blue),5,0,0,4,1.0,1.0,1.0,1.0,0.0
 curated rule samples,network,Sigma rules (Blue),25,0,0,37,1.0,1.0,1.0,1.0,0.0
 curated rule samples,web,Sigma rules (Blue),29,0,0,25,1.0,1.0,1.0,1.0,0.0
 curated rule samples,windows,Sigma rules (Blue),37,0,0,32,1.0,1.0,1.0,1.0,0.0
-curated rule samples,all,Sigma rules (Blue),131,0,0,127,1.0,1.0,1.0,1.0,0.0
+curated rule samples,all,Sigma rules (Blue),132,0,0,131,1.0,1.0,1.0,1.0,0.0

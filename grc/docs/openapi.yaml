@@ -230,6 +230,24 @@ components:
               - scanner
             binding:
               type: string
+            differential:
+              type: object
+              description: Typed authorization differential (principals, exact field, baselines, candidate, control); Red
+                re-validates it.
+              nullable: true
+            exercise_run_id:
+              type: string
+            attestation:
+              type: string
+              description: Opaque engine-issued capability; Red verifies it before publication.
+            attestation_payload:
+              type: object
+              description: Non-secret canonical observation/record binding signed by the engine.
+              nullable: true
+            sensitive_fields:
+              type: array
+              items:
+                type: string
           nullable: true
         created_at:
           type: string
@@ -892,6 +910,34 @@ paths:
       security:
       - bearerAuth: []
       x-required-permission: read_audit (when users are configured)
+  /api/v1/audit-log/verify:
+    get:
+      tags:
+      - Identity
+      summary: 'E04-01: append-only chain verifier; OK or the first broken link'
+      operationId: get_api_v1_audit_log_verify
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearerAuth: []
+      x-required-permission: read_audit (when users are configured)
   /api/v1/health:
     get:
       tags:
@@ -948,6 +994,31 @@ paths:
         required: false
         schema:
           type: string
+  /api/v1/ai/quality-gates:
+    get:
+      tags:
+      - E06 AI
+      summary: 'E06-01: release quality gate configuration, pass/fail history and recorded provider degradations'
+      operationId: get_api_v1_ai_quality_gates
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/diagnostics:
     get:
       tags:
@@ -977,7 +1048,7 @@ paths:
     get:
       tags:
       - E05 FinOps
-      summary: LLM usage, estimated costs, latency and budget
+      summary: 'E05-01: LLM usage, estimated costs, latency, unit economics per module/run and budget-vs-actual'
       operationId: get_api_v1_finops
       responses:
         '200':
@@ -1510,6 +1581,43 @@ paths:
       - M09 Mapping
       summary: Clause -> control -> policy -> Red/Blue evidence -> risk -> treatment -> AAR
       operationId: get_api_v1_traceability
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Unknown asset or record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Storage unavailable (safe message with a reference)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: asset_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exercise_run_id
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/timeline:
+    get:
+      tags:
+      - E07 Traceability
+      summary: 'E07-01: one executive timeline per exercise run (asset -> finding -> incident -> containment -> residual risk
+        -> AAR) with the before/after risk delta'
+      operationId: get_api_v1_timeline
       responses:
         '200':
           description: OK

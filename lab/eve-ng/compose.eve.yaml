@@ -1,0 +1,37 @@
+# Red's host: put the containers behind the EVE-NG firewalls.
+#
+#   docker compose -f docker-compose.yml -f lab/eve-ng/compose.eve.yaml up -d
+#
+# Same containers and addresses as the standalone stack. Only the wires change:
+# the lab networks become macvlans on two host bridges that reach EVE-NG Clouds,
+# so Red gets to WEB-01 through INET-RTR and FW-EDGE and by no other path.
+# Setup of the bridges and Clouds: lab/eve-ng/docker-eve-bridge.md
+services:
+  red:
+    # The lab is the default route. Docker's own bridge stays attached only so
+    # Red can reach GRC and tools on this host.
+    networks: !override
+      default: { ipv4_address: 172.30.90.10 }
+      lab-internet: { ipv4_address: 203.0.113.10, gw_priority: 100 }
+    extra_hosts: !override
+      - "host.docker.internal:172.30.90.1"
+
+  sim-ext:
+    networks: !override
+      lab-internet: { ipv4_address: 203.0.113.20 }
+
+  # APP-01 sits behind FW-CORE, on Blue's host (compose.eve-servers.yaml).
+  app-01: { profiles: [servers] }
+  app-01-api: { profiles: [servers] }
+
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.30.90.0/24, gateway: 172.30.90.1 }] }
+  lab-internet: !override
+    driver: macvlan
+    driver_opts: { parent: "${EVE_INTERNET_PARENT:-br-pdm-inet}" }
+    ipam: { config: [{ subnet: 203.0.113.0/24, gateway: 203.0.113.1 }] }
+  lab-dmz: !override
+    driver: macvlan
+    driver_opts: { parent: "${EVE_DMZ_PARENT:-br-pdm-dmz}" }
+    ipam: { config: [{ subnet: 172.16.10.0/24, gateway: 172.16.10.1 }] }

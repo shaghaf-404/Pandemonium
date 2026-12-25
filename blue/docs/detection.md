@@ -18,10 +18,11 @@ incident contract's shape.
 ```powershell
 cd blue
 python -m pip install -e ".[dev,ml]"
-pandemonium-blue rules test          # 259 positive and negative cases
+pandemonium-blue rules test          # 264 positive and negative cases
 pandemonium-blue rules list          # 67 detecting rules with level and ATT&CK ids
 pandemonium-blue rules evtx          # Windows rules on public attack logs (below)
 pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
+pandemonium-blue lateral var/normalized/lab/labeled.jsonl   # lateral movement graph (below)
 pandemonium-blue results             # everything below, end to end (make results)
 pandemonium-blue deception render    # honeytoken scripts for the lab hosts
 ```
@@ -114,6 +115,35 @@ querying LSASS) is now filtered.
 
 Linux and LLM rules are tested with synthetic events only; no public dataset
 matches our auditd and app log shapes, so they get measured in the lab.
+
+## Lateral movement graph
+
+`detect/lateral.py` (SRS M06-02) treats each host as a node and each remote admin session as a timed edge, and looks
+for two shapes no single event shows:
+
+| Shape | Raised when | Severity |
+|---|---|---|
+| Pivot | A opened a session to B, and B then opened one to C, inside one window (an hour by default) | high |
+| Fan-out | one lab host opened sessions to 4 or more lab hosts in 10 minutes | medium |
+
+Edges come from successful logons in host logs (sshd, Windows 4624 types 3 and 10), Zeek SSH records with a successful
+logon, and Zeek connections that carried data both ways on ports 22, 135, 445, 3389, 5985 or 5986. The explanation
+lists every hop with its time, technique and whether it was a logon or only a connection. JUMP-01 is expected to reach
+every host, so it is never the pivot or the fan-out source.
+
+The case watcher runs it on the events it holds, which are Wazuh alerts, so live it sees logons, not every connection.
+It keeps events for its own window (15 minutes by default), so a slower chain is missed.
+
+What it is not:
+
+* It is not a trained model. The thresholds are set by hand and the ML models did not change, so no published result
+  changed either. `pandemonium-blue detect` does not run it.
+* It was checked on scripted sessions, on Zeek's records of one generated capture, and once in the running Docker stack,
+  where two test sign-in lines sent to Wazuh opened one case. In EVE it found one SSH chain from WS-01 through two
+  stand-in hosts. Its false-alarm rate on real
+  traffic is **not measured**. Every detection is therefore marked uncertain, and SOAR never acts on it without a person.
+* A pivot through a web exploit instead of a logon does not give the first hop. Port forwarding inside one session
+  is not seen.
 
 ## ML
 

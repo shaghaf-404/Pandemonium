@@ -8,10 +8,10 @@ Full node and link map of the EVE-NG lab, aligned to the zone/IP plan in
 | Zone | Subnet | Nodes |
 |------|--------|-------|
 | Simulated internet | 203.0.113.0/24 | `RED-EXT-01`, `SIM-EXT` |
-| DMZ | 172.16.10.0/24 | `WEB-01`, `AI-01` |
+| DMZ | 172.16.10.0/24 | `WEB-01`, `AI-01` (Docker) |
 | Users VLAN | 10.10.20.0/24 | `WS-01`, `WS-02` |
-| Servers VLAN | 10.10.30.0/24 | `DC-01`, `APP-01` |
-| SOC | 10.10.40.0/24 | `SIEM`, `IDS`, `SOAR` |
+| Servers VLAN | 10.10.30.0/24 | `DC-01`, `APP-01` (Docker) |
+| SOC | 10.10.40.0/24 | `SIEM`, `IDS`, `SOAR` (Docker) |
 | Management | 10.10.99.0/24 | `JUMP-01` |
 | Control plane (OOB) | 192.168.100.0/24 | `ORCH-01`, `GRC-01`, `BLUE-SOC-01`, `RED-OPS-01`, `CTRL-*` |
 
@@ -23,23 +23,21 @@ Infrastructure that spans zones: `FW-EDGE_FortiGate`, `FW-CORE`, `FW-CTRL`,
 ```
 Net (internet) ── INET-RTR fa0/0
                   INET-RTR fa0/1 ── FortiGate port1
-                  INET-RTR fa1/0 ── VPN-FABRIC (cloud, cross-host)
 
 FortiGate port2 ── FW-CORE vtnet0
-FortiGate port3 ── WEB-01            (DMZ)
-FortiGate port4 ── AI-01             (DMZ)
+FortiGate port3 ── DOCKER-DMZ        (cloud pnet6: WEB-01, AI-01)
 
-FW-CORE vtnet1 ── CORE-SW Gi2/0
+FW-CORE vtnet1 ── CORE-SW eth8
 
-CORE-SW Gi1/1 ── DC-01       Gi0/2 ── SIEM
-CORE-SW Gi1/2 ── APP-01      Gi0/3 ── IDS
-CORE-SW Gi1/3 ── JUMP-01     Gi1/0 ── SOAR
-CORE-SW Gi0/0 ── WS-01       Gi2/1 ── FW-CTRL vtnet0
-CORE-SW Gi0/1 ── WS-02
+CORE-SW eth0 ── WS-01        eth2 ── DOCKER-SIEM (cloud pnet9)
+CORE-SW eth1 ── WS-02        eth3 ── DOCKER-IDS  (cloud pnet8, mirror port)
+CORE-SW eth5 ── DC-01        eth6 ── DOCKER-APP  (cloud pnet7: APP-01)
+CORE-SW eth7 ── JUMP-01      eth9 ── FW-CTRL vtnet0
 
 FW-CTRL vtnet1 ── CTRL-GRC  fa1/0   (fa0/0 ── GRC-01,  fa0/1 ── ORCH-01)
 FW-CTRL vtnet2 ── CTRL-RED  fa0/0   (fa0/1 ── RED-OPS-01)
-FW-CTRL vtnet3 ── CTRL-BLUE fa0/1   (fa0/0 ── BLUE-SOC-01)
+FW-CTRL vtnet3 ── VPN-FABRIC (cloud pnet3, cross-host) ── CTRL-BLUE eth1
+CTRL-BLUE eth0 ── DOCKER-SOC (cloud pnet9) ── BLUE-SOC-01
 
 Net (internet) ── RED-EXT-01, SIM-EXT   (external attackers)
 ```

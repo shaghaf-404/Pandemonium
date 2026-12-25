@@ -104,7 +104,6 @@
       <enable>1</enable>
       <ipaddr>10.10.254.2</ipaddr>
       <subnet>30</subnet>
-      <blockbogons>1</blockbogons>
     </wan>
     <lan>
       <if>vlan0.99</if>
@@ -413,6 +412,62 @@
             <shaper1 />
             <shaper2 />
             <description>Syslog to SIEM</description>
+          </rule>
+          <rule uuid="5c4bcb49-62c2-4782-abb4-00e6d48305a3">
+            <enabled>1</enabled>
+            <statetype>keep</statetype>
+            <state-policy />
+            <sequence>120</sequence>
+            <action>pass</action>
+            <quick>1</quick>
+            <interfacenot>0</interfacenot>
+            <interface>wan</interface>
+            <direction>in</direction>
+            <ipprotocol>inet</ipprotocol>
+            <protocol>UDP</protocol>
+            <icmptype />
+            <icmp6type />
+            <source_net>10.10.254.1</source_net>
+            <source_not>0</source_not>
+            <source_port />
+            <destination_net>10.10.40.10</destination_net>
+            <destination_not>0</destination_not>
+            <destination_port>514</destination_port>
+            <divert-to />
+            <gateway />
+            <replyto />
+            <disablereplyto>0</disablereplyto>
+            <log>1</log>
+            <allowopts>0</allowopts>
+            <nosync>0</nosync>
+            <nopfsync>0</nopfsync>
+            <statetimeout />
+            <udp-first />
+            <udp-multiple />
+            <udp-single />
+            <max-src-nodes />
+            <max-src-states />
+            <max-src-conn />
+            <max />
+            <max-src-conn-rate />
+            <max-src-conn-rates />
+            <overload />
+            <adaptivestart />
+            <adaptiveend />
+            <prio />
+            <set-prio />
+            <set-prio-low />
+            <tag />
+            <tagged />
+            <tcpflags1 />
+            <tcpflags2 />
+            <tcpflags_any>0</tcpflags_any>
+            <categories />
+            <sched />
+            <tos />
+            <shaper1 />
+            <shaper2 />
+            <description>FortiGate syslog to SIEM</description>
           </rule>
           <rule uuid="fbd4a19b-6a8b-4654-84a3-d954abe2b068">
             <enabled>1</enabled>
@@ -1359,7 +1414,21 @@
       </test>
     </monit>
     <radvd version="1.0.1" persisted_at="1798148549.84" description="Radvd configuration" />
-    <Gateways version="1.0.0" persisted_at="1798148549.85" description="Gateways configuration" />
+    <Gateways version="1.0.0" persisted_at="1798148549.85" description="Gateways configuration">
+      <gateway_item uuid="0c280918-dc10-4920-b0a2-e884c95bfca6">
+        <disabled>0</disabled>
+        <name>EDGE_FORTI</name>
+        <descr>FW-EDGE FortiGate</descr>
+        <interface>wan</interface>
+        <ipprotocol>inet</ipprotocol>
+        <gateway>10.10.254.1</gateway>
+        <defaultgw>0</defaultgw>
+        <monitor_disable>1</monitor_disable>
+        <force_down>1</force_down>
+        <priority>255</priority>
+        <weight>1</weight>
+      </gateway_item>
+    </Gateways>
     <Syslog version="1.0.2" persisted_at="1798150000.82" description="System logging settings">
       <general>
         <enabled>1</enabled>
@@ -1550,7 +1619,20 @@
       <vlanif>vlan0.99</vlanif>
     </vlan>
   </vlans>
-  <staticroutes version="1.0.1" persisted_at="1798148549.84" description="Static routes" />
+  <staticroutes version="1.0.1" persisted_at="1798148549.84" description="Static routes">
+    <route uuid="8e9ed31a-aebe-485d-92be-59826a943e6c">
+      <network>172.16.10.0/24</network>
+      <gateway>EDGE_FORTI</gateway>
+      <descr>DMZ behind FW-EDGE</descr>
+      <enabled>1</enabled>
+    </route>
+    <route uuid="01e67049-887e-4467-9a68-c32edae23d96">
+      <network>203.0.113.0/24</network>
+      <gateway>EDGE_FORTI</gateway>
+      <descr>Simulated internet behind FW-EDGE</descr>
+      <enabled>1</enabled>
+    </route>
+  </staticroutes>
   <cert uuid="0cc03129-73d9-4704-a849-fc986d6006d0">
     <refid>6b2d91db83fe1</refid>
     <descr>Web GUI TLS certificate</descr>

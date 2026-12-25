@@ -580,7 +580,7 @@ backed by the `red-out` named volume. Copy them out with
 or mount a host directory instead (the container user is UID 10001).
 
 **Security defaults:** non-root (UID 10001), read-only root filesystem
-(`/work/out` and a 64 MB `/tmp` tmpfs are the only writable paths), all
+(`/work/out` and a 256 MB `/tmp` tmpfs are the only writable paths), all
 capabilities dropped, `no-new-privileges`, no published ports, no Docker
 socket, no host networking, not privileged, no secrets in the image.
 
@@ -596,8 +596,8 @@ docker run --rm pandemonium-red:test            # full pytest suite, non-root
   `docker compose run --rm red status` to check connectivity.
 - `SIGTERM` stops the CLI immediately (it has no daemon loop to drain); a
   round in progress is not resumed. Results already written to `out/` remain.
-- The image installs the one optional dependency (PyYAML) for the YAML allowlist;
-  jsonschema is only in the `test` target.
+- The image installs PyYAML (YAML allowlist) and Playwright with Chromium
+  (`webcheck --browser`); jsonschema is only in the `test` target.
 - Real scans need a reachable HexStrike server; without one, `run`/`campaign`
   complete with 0 verified findings (every attempt rejected). Use `demo` for a
   no-setup run and `status` to check HexStrike first.
