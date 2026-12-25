@@ -124,6 +124,19 @@ class RulePlanner(Planner):
                 stride_category="Tampering",
                 rationale="native web/session checks with deterministic oracles",
             ))
+        llm = self.engines.by_name("llm-rag")
+        if llm is not None and getattr(llm, "configured", False):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="llm-rag",
+                technique="T1190",
+                title=f"LLM, RAG and model-output red teaming on {asset.asset_id}",
+                stride_category="Tampering",
+                rationale=("configured chatbot/RAG/summarisation probes verified by "
+                           "synthetic canary disclosure"),
+            ))
         return actions
 
     def _playbook(self, asset: AssetProfile) -> list[AttackAction]:

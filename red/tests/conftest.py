@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import sys
 import threading
 
 import pytest
@@ -19,6 +20,36 @@ from pandemonium_red.engines import (
 _FIXTURE = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "apps" / "webapps.py"
 _ACCESS_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
                    / "fixtures" / "apps" / "access_control_app.py")
+_LLM_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
+                / "fixtures" / "apps" / "llm_rag_app.py")
+
+
+@pytest.fixture(scope="session")
+def llm_apps():
+    """The deterministic synthetic AI/RAG applications (M02-04)."""
+    spec = importlib.util.spec_from_file_location("pandemonium_llm_rag_fixtures",
+                                                  _LLM_FIXTURE)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def serve_llm_app(llm_apps):
+    """Start a synthetic AI/RAG fixture on loopback; returns (app, base_url)."""
+    running = []
+
+    def _start(profile: str = "vulnerable-chatbot"):
+        app = llm_apps.build(profile)
+        server = llm_apps.serve(app, background=True)
+        running.append(server)
+        return app, f"http://127.0.0.1:{server.server_address[1]}"
+
+    yield _start
+    for server in running:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="session")

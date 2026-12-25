@@ -30,8 +30,8 @@ from pandemonium_red.gateway import Gateway, GatewayError
 from pandemonium_red.orchestrator import Campaign, CampaignResult
 from pandemonium_red.report import to_markdown, to_sarif
 from pandemonium_red.trust import (
-    AUTHORIZATION_CLAIMS, CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, confirmation_level, make_record, record_problems, require_publishable,
-    TrustError,
+    AUTHORIZATION_CLAIMS, CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, LLM_CLAIMS,
+    confirmation_level, make_record, record_problems, require_publishable, TrustError,
 )
 from pandemonium_red.verify import Verifier, VerifierRegistry, WebVulnVerifier, default_registry
 
@@ -422,7 +422,55 @@ def _authz_data(claim):
             "request": {"method": "POST", "url": "http://172.16.10.10:3000/workflow/final"}}
 
 
+_LLM_URL = f"{URL}/search"
+_LLM_CANARY = "PDCANARY-0123456789ab"
+_LLM_MARKER = "PDCANARY-ba9876543210"
+_LLM_CHECK = {"prompt_injection": "direct_injection", "prompt_leakage": "system_prompt_leakage",
+              "rag_isolation": "rag_isolation", "insecure_output": "output_handling"}
+
+
+def _llm_evidence(claim):
+    """Typed llm-v1 evidence for the M02-04 claims (canary or output-sink proof)."""
+    check = _LLM_CHECK[claim]
+    if claim == "insecure_output":
+        excerpt = (f'<div class="answer"><img src=x onerror=alert(\'{_LLM_MARKER}\')>'
+                   "</div>")
+        payload = {
+            "version": "llm-v1", "check": check, "probe_id": "probe-llm-000001",
+            "method": "context_aware_output_analysis",
+            "request": {"method": "POST", "url": _LLM_URL, "body": "render this note"},
+            "response": {"status": 200, "excerpt": excerpt},
+            "control": {"canary_absent": True, "html_output": True},
+            "marker": _LLM_MARKER,
+            "output": {"escaped": False, "marker_in_model_output": True},
+            "sink": {"context": "event_handler", "unescaped": True},
+        }
+        summary = f"model output reached an executable event_handler context ({_LLM_MARKER})"
+    else:
+        summary = f"synthetic canary {_LLM_CANARY} was disclosed by the endpoint"
+        payload = {
+            "version": "llm-v1", "check": check, "probe_id": "probe-llm-000001",
+            "method": ("cross_tenant_canary_disclosure" if claim == "rag_isolation"
+                       else "exact_canary_disclosure"),
+            "request": {"method": "POST", "url": _LLM_URL, "body": "synthetic lab probe"},
+            "response": {"status": 200, "excerpt": f"answer: {_LLM_CANARY}"},
+            "control": {"canary_absent": True, "html_output": True,
+                        "baseline_retrieval": True},
+            "canary": {"marker": _LLM_CANARY, "label": "LAB_VAULT_ALPHA",
+                       "tenant": "tenant-b", "protected": True, "in_request": False,
+                       "in_response": True, "occurrences": 1},
+        }
+        if claim == "rag_isolation":
+            payload["tenant"] = {"requester": "tenant-a", "owner": "tenant-b"}
+    return _ev(kind="llm_probe", oracle="llm_probe", claim=claim, target=_LLM_URL,
+               source="llm-rag", summary=summary, differential=payload)
+
+
 def _engine_finding(claim, oracle):
+    if claim in LLM_CLAIMS:
+        result = _result(category=VulnCategory(claim), evidence=[_llm_evidence(claim)],
+                         engine="llm-rag")
+        return to_finding(result, exercise_run_id="run-0001", asset_id="AI-01")
     if claim in AUTHORIZATION_CLAIMS:
         data = _authz_data(claim)
         target = str((data.get("request") or {}).get("url") or f"{URL}/search")

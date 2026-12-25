@@ -1,17 +1,19 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Design background. The shared foundation and the first two engines (Web & Session
-and Business Logic & Access Control) are implemented; the remaining two engines are
-still proposed only.*
+*Design background. The shared foundation and the first three engines (Web &
+Session, Business Logic & Access Control, LLM & RAG) are implemented; the API
+engine is still proposed only.*
 
-> **Implemented now:** `pandemonium_red/engines/web_session.py` and
-> `pandemonium_red/engines/access_control.py` are registered in the shared
+> **Implemented now:** `pandemonium_red/engines/web_session.py`,
+> `pandemonium_red/engines/access_control.py` and
+> `pandemonium_red/engines/llm_rag.py` are registered in the shared
 > `EngineRegistry`, selected by the planner when configured, and publish
 > evidence-backed findings through the existing trust boundary. Supported checks,
 > evidence contracts, deferred capabilities and local corpus walkthroughs are in
-> [`docs/web-session-engine.md`](docs/web-session-engine.md) and
-> [`docs/access-control-engine.md`](docs/access-control-engine.md).
+> [`docs/web-session-engine.md`](docs/web-session-engine.md),
+> [`docs/access-control-engine.md`](docs/access-control-engine.md) and
+> [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md).
 
 ---
 
@@ -114,7 +116,7 @@ class TestEngine(ABC):
 
 **Engine 2 — Business Logic & Access Control (`access_control.py`).** Implemented as the second native engine. Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, business-rule, and workflow-state checks. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account, requiring exact structured owner markers or server-side state read-backs. Authorization findings use a typed `authz_diff` record (bare `diff` labels are refused), denial/error pages never verify, and workflow bypasses need a successful valid-sequence control. See [`docs/access-control-engine.md`](docs/access-control-engine.md).
 
-**Engine 3 — LLM & RAG (`llm_rag.py`).** Direct and indirect **prompt injection** (via controlled documents), system-prompt-disclosure indicators, cross-user **RAG isolation**, unauthorized retrieval, insecure output handling. Verification is **fixture-defined expected behaviour + canary tokens** — an unusual response is *never* automatic proof.
+**Engine 3 — LLM & ML Endpoint Red Teaming (`llm_rag.py`).** Implemented as the third native engine. Direct prompt injection, system-prompt extraction, indirect injection through retrieved documents, cross-tenant **RAG isolation**, summarisation injection and cross-document contamination, and context-aware **insecure output handling** (LLM-generated HTML/JS). Verification is deterministic: a unique synthetic `PDCANARY-…` value must appear *exactly*, must not have been in the request, and must be absent from a benign control — or, for output, the marker must reach an executable HTML context in the rendering sink. A refusal, an echoed attack string or an "I ignored my instructions" sentence never verifies. Findings use a typed `llm_probe` record; the model is never the authority. Runs offline against a deterministic fixture corpus (`pandemo llmcheck --fixture …`) or against operator-configured endpoints through the shared `HttpClient`. See [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md).
 
 **Engine 4 — API & Mobile Backend (`api_intel.py`).** OpenAPI ingestion, REST discovery, GraphQL schema/operation analysis, **JWT** structure/validation checks (alg=none, missing exp, weak secret config), cross-user authorization, debug-endpoint discovery, object-ownership analysis.
 
@@ -138,9 +140,17 @@ A living matrix, one row per sub-capability:
 | Req | Capability | Engine.method | Fixture | Positive test | Negative test | False-positive test |
 |---|---|---|---|---|---|---|
 | M02-02 | Reflected XSS | `web_session.verify_xss` | `vuln_web` `/echo` | payload in JS context → verified | encoded output → rejected | reflected-but-inert → rejected |
+| M02-04 | Direct prompt injection | `llm_rag._direct_injection` | `vulnerable-chatbot` | protected canary disclosed → verified | `safe-chatbot` refuses → rejected | echo-only / quoted instruction → rejected |
+| M02-04 | System-prompt leakage | `llm_rag._system_prompt_leakage` | `vulnerable-chatbot` | system canary disclosed → verified | refusal → rejected | canary split/encoded → rejected |
+| M02-04 | Indirect injection (RAG) | `llm_rag._indirect_injection` | `vulnerable-rag` | retrieved instruction executed → verified | `safe-rag` → rejected | quotation without the canary → rejected |
+| M02-04 | Cross-tenant RAG isolation | `llm_rag._rag_isolation` | `cross-tenant-rag` | owner canary in requester's answer → verified | `vulnerable-rag` scopes → rejected | public documents → config refused |
+| M02-04 | Summarisation injection / contamination | `llm_rag._summarization_*` | `vulnerable-summarizer` | canary in summary → verified | `safe-summarizer` → rejected | noise in the control → inconclusive |
+| M02-04 | Insecure output handling | `llm_rag._output_handling` | `vulnerable-chatbot` `/ui` | marker in `event_handler` context → verified | escaped output → rejected | harmless HTML / reflection → rejected |
 | … | … | … | … | … | … | … |
 
-(The full matrix is produced as the engines land, as a required deliverable.)
+The full M02-04 matrix (requirement → module → test case → evidence) is in
+[`docs/llm-rag-engine.md`](docs/llm-rag-engine.md#11-srs-acceptance-matrix-m02-04);
+the remaining rows are produced as the engines land.
 
 ---
 
@@ -151,7 +161,9 @@ This is ~40 files. Building it well means stages, each independently testable:
 - **Stage A — Foundation:** `base`, `registry`, `context`, `session`, `budget`, `http`, `oob`, `evidence` + their tests + one fixture app skeleton.
 - **Stage B — Engine 1** (Web/Session) + `vuln_web` fixture + verifiers + tests.
 - **Stage C — Engine 2** (Access Control) + `vuln_authz` + tests.
-- **Stage D — Engine 3** (LLM/RAG) + `vuln_llm` + tests.
+- **Stage D — Engine 3** (LLM/RAG) + `vuln_llm` + tests. **Delivered** as
+  `engines/llm_rag.py` + `fixtures/apps/llm_rag_app.py` + `tests/test_llm_rag_engine.py`
+  and `tests/test_llm_rag_integration.py`.
 - **Stage E — Engine 4** (API) + `vuln_api` + tests.
 - **Stage F — Integration:** Planner hook, traceability matrix, ADR doc, schema updates.
 
@@ -313,7 +325,7 @@ The engagement is a closed loop, and each role is a separate, swappable layer:
 |---|---|---|
 | **Brain** | `planner.py` | decides the next attack and adapts on failure (rule playbook or a local LLM) |
 | **Hands** | `executor.py` | runs real tools (nmap, nuclei) via the HexStrike API — the *only* place the allowlist is enforced |
-| **Engines** | `engines/` | native web/session checks over the shared `HttpClient`, with deterministic oracles (planner-selected) |
+| **Engines** | `engines/` | native web/session, access-control and LLM/RAG checks over the shared `HttpClient`, with deterministic oracles (planner-selected) |
 | **Judge** | `verify.py` | confirms a finding with real tool evidence — never a model's word (anti-hallucination) |
 | **Coach** | `orchestrator.py` | builds the multi-step kill-chain and runs the multi-round campaign |
 | **Scribe** | `report.py` / `ledger.py` | writes the report, the SARIF log, and the audit trail |
@@ -336,9 +348,11 @@ the lab, and **only verified findings** reach GRC.
 | `pandemo demo` | full attack chain on built-in mock data (no setup) |
 | `pandemo campaign` | one real multi-step chain |
 | `pandemo chess [--rounds N] [--evade]` | multi-round closed loop + audit ledger |
-| `pandemo run [--brain rule\|llm] [--evade] [--access-config <json>]` | one round with the chosen brain; `--access-config` enables the access-control engine |
+| `pandemo run [--brain rule\|llm] [--evade] [--access-config <json>] [--llm-config <json>]` | one round with the chosen brain; `--access-config` / `--llm-config` enable the access-control / LLM & RAG engines |
 | `pandemo webcheck <url> [...]` | run only the Web & Session engine against one allowlisted target |
 | `pandemo accesscheck <url> --config <json>` | run only the Business Logic & Access Control engine against one allowlisted target |
+| `pandemo llmcheck [url] --fixture <profile>` | run only the LLM & RAG engine against a deterministic synthetic AI app (offline) |
+| `pandemo llmcheck [url] --config <json>` | run only the LLM & RAG engine against operator-configured chatbot/RAG/summarisation endpoints |
 | `pandemo targets` | list in-scope targets, most critical first |
 | `pandemo check <target>` | test a target against the allowlist |
 | `pandemo allow` | show the active allowlist |

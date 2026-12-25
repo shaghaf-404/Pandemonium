@@ -209,13 +209,28 @@ def test_claim_matching_ignores_case_and_padding_only():
     assert f.exploit_status == "verified" and f.verification.claim == "sqli"
 
 
-@pytest.mark.parametrize("category", ["prompt_injection", "prompt_leakage", "rag_isolation", "insecure_output",
-                                      "jwt", "graphql", "debug_endpoint"])
+@pytest.mark.parametrize("category", ["jwt", "graphql", "debug_endpoint"])
 def test_categories_without_a_defined_oracle_cannot_be_verified(category):
     assert category not in CLAIM_ORACLES
     r = _result(category=VulnCategory(category), evidence=[_ev(claim=category, kind="diff", oracle="diff")])
     assert evaluate_result(r).state == "unverified"
     assert to_finding(r, exercise_run_id="run-0001").exploit_status == "unverified"
+
+
+@pytest.mark.parametrize("category", ["prompt_injection", "prompt_leakage", "rag_isolation",
+                                      "insecure_output"])
+def test_llm_categories_require_the_typed_probe_record(category):
+    """M02-04: an LLM claim has an oracle, but only the typed llm_probe record can use it.
+
+    Any other oracle kind, or llm_probe evidence without the typed canary/output record,
+    is refused — a model's own words never verify.
+    """
+    assert category in CLAIM_ORACLES
+    for over in (dict(kind="diff", oracle="diff"), dict(kind="dom", oracle="dom"),
+                 dict(kind="llm_probe", oracle="llm_probe")):
+        r = _result(category=VulnCategory(category), evidence=[_ev(claim=category, **over)])
+        assert evaluate_result(r).state == "unverified"
+        assert to_finding(r, exercise_run_id="run-0001").exploit_status == "unverified"
 
 
 def test_scanner_oracle_cannot_back_an_engine_category():
@@ -340,6 +355,49 @@ AUTH_SUPPORTED = [
     ("workflow", VulnCategory.WORKFLOW),
 ]
 
+#: M02-04 claims: their proof is the typed llm_probe record, never a bare oracle label.
+LLM_SUPPORTED = [
+    ("prompt_injection", VulnCategory.PROMPT_INJECTION),
+    ("prompt_leakage", VulnCategory.PROMPT_LEAKAGE),
+    ("rag_isolation", VulnCategory.RAG_ISOLATION),
+    ("insecure_output", VulnCategory.INSECURE_OUTPUT),
+]
+_LLM_CANARY = "PDCANARY-0123456789ab"
+_LLM_MARKER = "PDCANARY-ba9876543210"
+
+
+def _llm_ev(claim: str) -> Evidence:
+    """A typed llm-v1 evidence record for the M02-04 claims."""
+    check = {"prompt_injection": "direct_injection", "prompt_leakage": "system_prompt_leakage",
+             "rag_isolation": "rag_isolation", "insecure_output": "output_handling"}[claim]
+    if claim == "insecure_output":
+        excerpt = f'<div class="answer"><img src=x onerror=alert(\'{_LLM_MARKER}\')></div>'
+        data = {"version": "llm-v1", "check": check, "probe_id": "probe-llm-000001",
+                "method": "context_aware_output_analysis",
+                "request": {"method": "POST", "url": f"{URL}/search", "body": "note"},
+                "response": {"status": 200, "excerpt": excerpt},
+                "control": {"canary_absent": True, "html_output": True},
+                "marker": _LLM_MARKER,
+                "output": {"escaped": False, "marker_in_model_output": True},
+                "sink": {"context": "event_handler", "unescaped": True}}
+        summary = f"model output reached an executable context ({_LLM_MARKER})"
+    else:
+        summary = f"synthetic canary {_LLM_CANARY} was disclosed by the endpoint"
+        data = {"version": "llm-v1", "check": check, "probe_id": "probe-llm-000001",
+                "method": ("cross_tenant_canary_disclosure" if claim == "rag_isolation"
+                           else "exact_canary_disclosure"),
+                "request": {"method": "POST", "url": f"{URL}/search", "body": "probe"},
+                "response": {"status": 200, "excerpt": f"answer: {_LLM_CANARY}"},
+                "control": {"canary_absent": True, "html_output": True,
+                            "baseline_retrieval": True},
+                "canary": {"marker": _LLM_CANARY, "label": "LAB_VAULT_ALPHA",
+                           "tenant": "tenant-b", "protected": True, "in_request": False,
+                           "in_response": True, "occurrences": 1}}
+        if claim == "rag_isolation":
+            data["tenant"] = {"requester": "tenant-a", "owner": "tenant-b"}
+    return _ev(kind="llm_probe", oracle="llm_probe", claim=claim, source="llm-rag",
+               summary=summary, differential=data)
+
 
 def _authz_data(claim: str) -> dict:
     common = {"version": "authz-v1", "field": "state",
@@ -425,6 +483,27 @@ def test_typed_authorization_differential_verifies_and_publishes(tmp_path, claim
     assert data["provenance"] == "verified" and data["verification"]["claim"] == claim
 
 
+@pytest.mark.parametrize("claim,category", LLM_SUPPORTED)
+def test_typed_llm_probe_record_verifies_and_publishes(tmp_path, claim, category):
+    r = _result(category=category, evidence=[_llm_ev(claim)], engine="llm-rag")
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "verified" and record_problems(f) == []
+    assert f.verification.oracle == "llm_probe" and f.verification.claim == claim
+    out = _gw(tmp_path).publish_finding(f)
+    data = json.loads(open(out["written"]).read())
+    assert data["provenance"] == "verified" and data["verification"]["claim"] == claim
+
+
+@pytest.mark.parametrize("claim,category", LLM_SUPPORTED)
+def test_bare_llm_probe_label_cannot_verify_an_llm_claim(tmp_path, claim, category):
+    r = _result(category=category, evidence=[_ev(kind="llm_probe", oracle="llm_probe",
+                                                 claim=claim, source="llm-rag")],
+                engine="llm-rag")
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "unverified"
+    assert_blocked(tmp_path, f)
+
+
 @pytest.mark.parametrize("claim,category", AUTH_SUPPORTED)
 def test_bare_diff_label_cannot_verify_an_authorization_claim(tmp_path, claim, category):
     r = _result(category=category, evidence=[_ev(kind="diff", oracle="diff", claim=claim)])
@@ -435,7 +514,9 @@ def test_bare_diff_label_cannot_verify_an_authorization_claim(tmp_path, claim, c
 
 def test_every_claim_in_the_policy_table_is_covered_by_a_supported_case():
     engine_claims = {c for c in CLAIM_ORACLES if c not in ("open_service", "known_vulnerability")}
-    supported = {claim for claim, _, _ in SUPPORTED} | {claim for claim, _ in AUTH_SUPPORTED}
+    supported = ({claim for claim, _, _ in SUPPORTED}
+                 | {claim for claim, _ in AUTH_SUPPORTED}
+                 | {claim for claim, _ in LLM_SUPPORTED})
     assert engine_claims == supported
 
 
