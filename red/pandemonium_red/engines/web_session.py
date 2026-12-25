@@ -10,9 +10,11 @@ header, a reflected string or a database error message alone:
 * reflected/stored XSS is verified only by a deterministic DOM-context oracle
   (an injected ``<script>`` element that survives HTML parsing, or an unescaped
   JavaScript string break-out in a real script element);
-* SQL injection is verified only by a controlled boolean differential
-  (TRUE payload behaves like the baseline, FALSE payload is suppressed), with
-  reflected payload text stripped first so reflection cannot fake the diff;
+* SQL injection is verified by a controlled boolean differential (TRUE payload
+  behaves like the baseline, FALSE payload is suppressed), a repeated database
+  error that survives a matched balanced control, or two different timing trials
+  that track the injected sleep values; reflected payload text is stripped first
+  so reflection cannot fake the differential;
 * security-header and cookie-configuration findings are reported ``VERIFIED`` with a
   ``header`` oracle, but their categories live in ``trust.CONFIGURATION_CLAIMS`` so the
   trust boundary classifies them as ``confirmation="configuration"`` — a weak-configuration
@@ -85,6 +87,24 @@ _DB_ERROR_RE = re.compile(
     r"unclosed quotation|odbc|jdbc|database error|sqlstate)",
     re.IGNORECASE,
 )
+
+#: Hidden fields that carry form state (most importantly anti-CSRF tokens).  They
+#: are carried with every form submission, never selected as injection inputs.
+_CSRF_FIELD_NAMES = frozenset({
+    "csrf", "csrf_token", "_csrf", "xsrf", "xsrf_token", "_token",
+    "authenticity_token", "__requestverificationtoken", "requestverificationtoken",
+})
+_FORM_STATE_FIELD_NAMES = _CSRF_FIELD_NAMES | frozenset({
+    "submit", "commit", "form_id", "return_url", "redirect", "nonce", "state",
+})
+
+#: Bounded, deliberately short sleep pairs for the default time-based SQLi check.
+#: Two different expected delays must both track, so a one-off slow request cannot
+#: pass; values stay below the HTTP client's usual lab timeout.
+_SQLI_TIME_TRIALS = ((0.35, "' OR SLEEP(0.35)--"), (1.05, "' OR SLEEP(1.05)--"))
+_SQLI_TIME_BASELINE_SAMPLES = 1
+_SQLI_TIME_TOLERANCE = 0.20
+_SQLI_TIME_MIN_SPREAD = 0.35
 
 
 @dataclass(frozen=True)
@@ -497,6 +517,25 @@ class WebSessionEngine(TestEngine):
         self.session_hijack_probes = list(session_hijack_probes or [])
         self.oob_server = oob_server
         self.browser = browser
+        self._browser_checked = browser is not None
+
+    def _browser_for(self, http: HttpClient) -> BrowserOracle | None:
+        """Return the configured browser, or auto-detect an optional one once.
+
+        Detection failure is deliberately silent: the deterministic DOM oracle
+        remains authoritative and the absence of Playwright is not a test error.
+        """
+        if self._browser_checked:
+            return self.browser
+        self._browser_checked = True
+        allowlist = getattr(http, "allowlist", None)
+        if allowlist is None or not BrowserOracle.available():
+            return None
+        try:
+            self.browser = BrowserOracle(allowlist)
+        except Exception:
+            self.browser = None
+        return self.browser
 
     # -- discovery ---------------------------------------------------------
 
@@ -567,17 +606,24 @@ class WebSessionEngine(TestEngine):
             if key in seen:
                 continue
             seen.add(key)
+            form = getattr(endpoint, "form", None)
+            form_source = getattr(form, "source_url", "") if form is not None else ""
+            form_state = set(getattr(form, "hidden", {}) or {}) if form is not None else set()
             for param in endpoint.params[:_MAX_PARAMS]:
+                if param.lower() in _FORM_STATE_FIELD_NAMES or param in form_state:
+                    continue
                 generated.append(self._hypothesis(
                     asset, VulnCategory.XSS, endpoint.url, param,
                     {"check": "reflected_xss", "method": endpoint.method.upper(),
-                     "param": param},
+                     "param": param, "form": form, "form_source": form_source},
                     "Reflected XSS: does the response create executable markup?"))
-                if endpoint.method.upper() == "GET":
-                    generated.append(self._hypothesis(
-                        asset, VulnCategory.SQLI, endpoint.url, param,
-                        {"check": "sqli", "method": "GET", "param": param},
-                        "SQL injection: controlled boolean differential"))
+                # The default SQLi hypothesis runs the unchanged boolean oracle first,
+                # then the error- and time-based oracles on both GET and POST inputs.
+                generated.append(self._hypothesis(
+                    asset, VulnCategory.SQLI, endpoint.url, param,
+                    {"check": "sqli", "method": endpoint.method.upper(), "param": param,
+                     "form": form, "form_source": form_source},
+                    "SQL injection: controlled boolean, error and timing differentials"))
 
         # Configured probes keep their slots; generated endpoint hypotheses fill the
         # remainder of the global budget. Report any generated drop rather than letting
@@ -690,7 +736,7 @@ class WebSessionEngine(TestEngine):
             ("attr_single", _attribute_payload(token, "'")),
         )
         for vector, payload in vectors:
-            resp = self._send_param(http, h.endpoint, method, param, payload)
+            resp = self._send_for(h, http, session, h.endpoint, method, param, payload)
             contexts = ResponseParser.reflected_contexts(resp.body, token)
             executed, parsed = _analyze_dom(resp.body, token, vector) if contexts else (None, True)
             if contexts and not parsed:
@@ -704,10 +750,13 @@ class WebSessionEngine(TestEngine):
             }
             if executed:
                 browser_detail = ""
-                if self.browser is not None and method.upper() == "GET":
+                browser = self._browser_for(http)
+                if browser is not None and method.upper() == "GET":
                     try:
-                        observation: BrowserObservation = self.browser.verify_xss(
-                            _with_param(h.endpoint, param, payload), token)
+                        browser_params = self._form_extra_fields(h, http, session)
+                        browser_params[param] = payload
+                        observation: BrowserObservation = browser.verify_xss(
+                            _with_params(h.endpoint, browser_params), token)
                         observations["browser_oracle"] = observation.detail
                         if not observation.executed:
                             # A real browser is stricter than the stdlib parser;
@@ -729,7 +778,7 @@ class WebSessionEngine(TestEngine):
                 return result
 
         # Nothing executed. Distinguish inert reflection from no reflection.
-        resp = self._send_param(http, h.endpoint, method, param, token)
+        resp = self._send_for(h, http, session, h.endpoint, method, param, token)
         contexts = ResponseParser.reflected_contexts(resp.body, token)
         observations = {
             "check": "reflected_xss", "method": method, "param": param,
@@ -788,17 +837,37 @@ class WebSessionEngine(TestEngine):
         return result
 
     def _sqli(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        """Default SQLi check: unchanged boolean oracle plus bounded error/time oracles."""
+        boolean_result = self._sqli_boolean(h, http, session)
+        if boolean_result.status in (TestStatus.VERIFIED, TestStatus.INCONCLUSIVE):
+            return boolean_result
+
+        error_result, error_obs = self._sqli_error_default(h, http, session)
+        if error_result is not None:
+            return error_result
+        time_result, time_obs = self._sqli_time_default(h, http, session)
+        if time_result is not None:
+            return time_result
+
+        boolean_result.observations["error_based"] = error_obs.get(
+            "error_based", error_obs)
+        boolean_result.observations["time_based"] = time_obs.get(
+            "time_based", time_obs)
+        boolean_result.observations["default_modes"] = ["boolean", "error", "time"]
+        return boolean_result
+
+    def _sqli_boolean(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
         param = h.data.get("param", h.param)
         method = h.data.get("method", "GET")
         base = _original_param(h.endpoint, param) or "1"
         auth = session.anonymous().name if session is not None else "anonymous"
 
-        baseline = self._send_param(http, h.endpoint, method, param, base)
+        baseline = self._send_for(h, http, session, h.endpoint, method, param, base)
         base_n = _normalize(baseline.body)
 
         for label, true_payload, false_payload in _sqli_vectors(base):
-            true_resp = self._send_param(http, h.endpoint, method, param, true_payload)
-            false_resp = self._send_param(http, h.endpoint, method, param, false_payload)
+            true_resp = self._send_for(h, http, session, h.endpoint, method, param, true_payload)
+            false_resp = self._send_for(h, http, session, h.endpoint, method, param, false_payload)
             true_n = _strip(true_resp.body, true_payload)
             false_n = _strip(false_resp.body, false_payload)
             true_sim = _ratio(true_n, base_n)
@@ -843,6 +912,141 @@ class WebSessionEngine(TestEngine):
             independently_validated=False)
         return result
 
+    def _sqli_error_default(
+        self, h: Hypothesis, http: HttpClient, session,
+    ) -> tuple[TestResult | None, dict]:
+        """Default error oracle: a syntax error must survive a balanced control.
+
+        A database error string on its own is only a symptom and may be reflected
+        text.  Verification requires the syntax-breaking payload to produce a
+        recognized error signature on *both* trials while the matched balanced
+        payload and the baseline remain clean.
+        """
+        param = h.data.get("param", h.param)
+        method = h.data.get("method", "GET")
+        base = _original_param(h.endpoint, param) or "1"
+        auth = session.anonymous().name if session is not None else "anonymous"
+        error_payload = f"{base}'"
+        control_payload = f"{base}''"
+
+        baseline = self._send_for(h, http, session, h.endpoint, method, param, base)
+        control_resp = self._send_for(
+            h, http, session, h.endpoint, method, param, control_payload)
+        probe_a = self._send_for(
+            h, http, session, h.endpoint, method, param, error_payload)
+        probe_b = self._send_for(
+            h, http, session, h.endpoint, method, param, error_payload)
+        baseline_error = _db_error_class(baseline.body)
+        control_error = _db_error_class(control_resp.body)
+        probe_errors = [_db_error_class(probe_a.body), _db_error_class(probe_b.body)]
+        observations = {
+            "check": "sqli", "param": param, "method": method,
+            "detected_mode": "error",
+            "error_based": {
+                "baseline_error": bool(baseline_error),
+                "control_error": bool(control_error),
+                "control_payload_balanced": control_payload == f"{base}''",
+                "probe_error_repeated": all(probe_errors),
+                "error_class": probe_errors[0] if all(probe_errors) else "",
+            },
+        }
+        verified = (
+            not baseline_error
+            and not control_error
+            and all(probe_errors)
+            and baseline.status < 400
+            and control_resp.status < 400
+            and probe_a.status >= 400
+            and probe_b.status >= 400
+        )
+        if not verified:
+            observations["verified"] = False
+            return None, observations
+        result = self._result(
+            h, TestStatus.VERIFIED,
+            title=f"Error-based SQL injection in parameter {param!r}",
+            observations=observations, cwe="CWE-89", mitre="T1190", auth=auth)
+        result.add_evidence(
+            "db_oracle", "syntax-breaking payload vs matched balanced control",
+            f"baseline_status={baseline.status} control_status={control_resp.status} "
+            f"probe_status={probe_a.status} error_class={probe_errors[0]} "
+            "probe_error_repeated=true control_error=false",
+            oracle="db_oracle", independently_validated=True)
+        self._http_metadata(result, probe_a, "error-based probe request")
+        return result, observations
+
+    def _sqli_time_default(
+        self, h: Hypothesis, http: HttpClient, session,
+    ) -> tuple[TestResult | None, dict]:
+        """Default blind-timing oracle with two different induced sleeps.
+
+        Baseline latency is measured first.  The two short trials use different
+        expected delays, and both the absolute deltas and their spread must track
+        the injected values; a single noisy request or a fixed server delay cannot
+        satisfy both.  The number of requests is capped by construction.
+        """
+        param = h.data.get("param", h.param)
+        method = h.data.get("method", "GET")
+        base = _original_param(h.endpoint, param) or "1"
+        auth = session.anonymous().name if session is not None else "anonymous"
+
+        baseline_samples = [
+            self._send_for(h, http, session, h.endpoint, method, param, base)
+            for _ in range(_SQLI_TIME_BASELINE_SAMPLES)
+        ]
+        baseline_median = _median_elapsed(baseline_samples)
+        trials = []
+        for expected, suffix in _SQLI_TIME_TRIALS:
+            payload = f"{base}{suffix}"
+            resp = self._send_for(h, http, session, h.endpoint, method, param, payload)
+            trials.append({
+                "expected_s": expected,
+                "elapsed_s": round(resp.elapsed, 4),
+                "delta_s": round(resp.elapsed - baseline_median, 4),
+                "status": resp.status,
+            })
+        short_delta = trials[0]["delta_s"]
+        long_delta = trials[1]["delta_s"]
+        spread = long_delta - short_delta
+        short_threshold = max(_SQLI_TIME_TOLERANCE,
+                              _SQLI_TIME_TRIALS[0][0] * 0.5)
+        long_threshold = max(_SQLI_TIME_TOLERANCE,
+                             _SQLI_TIME_TRIALS[1][0] * 0.5)
+        verified = (
+            short_delta >= short_threshold
+            and long_delta >= long_threshold
+            and spread >= _SQLI_TIME_MIN_SPREAD
+            and all(trial["status"] < 500 for trial in trials)
+        )
+        observations = {
+            "check": "sqli", "param": param, "method": method,
+            "detected_mode": "time",
+            "time_based": {
+                "baseline_median_s": round(baseline_median, 4),
+                "trials": trials,
+                "short_threshold_s": round(short_threshold, 4),
+                "long_threshold_s": round(long_threshold, 4),
+                "spread_s": round(spread, 4),
+                "required_spread_s": _SQLI_TIME_MIN_SPREAD,
+                "tracked": bool(verified),
+            },
+        }
+        if not verified:
+            observations["verified"] = False
+            return None, observations
+        result = self._result(
+            h, TestStatus.VERIFIED,
+            title=f"Time-based SQL injection in parameter {param!r}",
+            observations=observations, cwe="CWE-89", mitre="T1190", auth=auth)
+        result.add_evidence(
+            "db_oracle", "two induced delays track the injected sleep values",
+            f"baseline_median_s={baseline_median:.4f} "
+            f"short_delta_s={short_delta:.4f} long_delta_s={long_delta:.4f} "
+            f"spread_s={spread:.4f} (required {_SQLI_TIME_MIN_SPREAD:.2f})",
+            oracle="db_oracle", independently_validated=True)
+        self._http_metadata(result, resp, "time-based probe request")
+        return result, observations
+
     def _sqli_advanced(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
         """Opt-in error/time SQLi checks with controlled, bounded differentials."""
         probe: SQLiProbe = h.data["probe"]
@@ -861,10 +1065,14 @@ class WebSessionEngine(TestEngine):
         }
 
         if "error" in modes:
-            baseline = self._send_param(http, probe.url, probe.method, probe.param, base)
-            control_resp = self._send_param(http, probe.url, probe.method, probe.param, control)
-            probe_a = self._send_param(http, probe.url, probe.method, probe.param, probe.error_payload)
-            probe_b = self._send_param(http, probe.url, probe.method, probe.param, probe.error_payload)
+            baseline = self._send_for(
+                h, http, session, probe.url, probe.method, probe.param, base)
+            control_resp = self._send_for(
+                h, http, session, probe.url, probe.method, probe.param, control)
+            probe_a = self._send_for(
+                h, http, session, probe.url, probe.method, probe.param, probe.error_payload)
+            probe_b = self._send_for(
+                h, http, session, probe.url, probe.method, probe.param, probe.error_payload)
             baseline_error = _db_error_class(baseline.body)
             control_error = _db_error_class(control_resp.body)
             probe_errors = [_db_error_class(probe_a.body), _db_error_class(probe_b.body)]
@@ -897,11 +1105,12 @@ class WebSessionEngine(TestEngine):
             if not (0.1 <= configured_delay <= 3.0):
                 return self._inconclusive(h, "configured SQLi delay is outside the safe range")
             baseline_samples = [
-                self._send_param(http, probe.url, probe.method, probe.param, base)
+                self._send_for(h, http, session, probe.url, probe.method, probe.param, base)
                 for _ in range(samples)
             ]
             probe_samples = [
-                self._send_param(http, probe.url, probe.method, probe.param, probe.time_payload)
+                self._send_for(h, http, session, probe.url, probe.method,
+                               probe.param, probe.time_payload)
                 for _ in range(samples)
             ]
             baseline_median = _median_elapsed(baseline_samples)
@@ -1129,9 +1338,10 @@ class WebSessionEngine(TestEngine):
         weak = missing or xfo_weak or csp_weak or conflict
         browser_result: dict = {}
         frameable: bool | None = None
-        if probe.use_browser and self.browser is not None:
+        browser = self._browser_for(http) if probe.use_browser else None
+        if probe.use_browser and browser is not None:
             try:
-                observation = self.browser.frameable(probe.url)
+                observation = browser.frameable(probe.url)
                 frameable = observation.executed
                 browser_result = {"frameable": frameable, "detail": observation.detail}
             except (BrowserUnavailable, ValueError, OSError) as exc:
@@ -1439,12 +1649,30 @@ class WebSessionEngine(TestEngine):
 
     # -- transport helpers -------------------------------------------------
 
+    def _form_extra_fields(self, h: Hypothesis, http: HttpClient, session) -> dict[str, str]:
+        """Refresh hidden form state (including anti-CSRF tokens) for one submission."""
+        form = h.data.get("form")
+        source = h.data.get("form_source") or getattr(form, "source_url", "")
+        if form is None or session is None or not source:
+            return {}
+        action = h.endpoint or getattr(form, "action", "")
+        return session.refresh_form_tokens(
+            http, source, action, getattr(form, "method", "POST"))
+
+    def _send_for(self, h: Hypothesis, http: HttpClient, session, url: str,
+                  method: str, param: str, value: str) -> Response:
+        extra = self._form_extra_fields(h, http, session)
+        return self._send_param(http, url, method, param, value, extra_fields=extra)
+
     @staticmethod
-    def _send_param(http: HttpClient, url: str, method: str, param: str, value: str) -> Response:
+    def _send_param(http: HttpClient, url: str, method: str, param: str, value: str,
+                    extra_fields: dict | None = None) -> Response:
+        fields = dict(extra_fields or {})
+        fields[param] = value
         if method.upper() == "POST":
-            return http.post(url, data=urlencode({param: value}),
+            return http.post(url, data=urlencode(fields),
                              headers={"Content-Type": "application/x-www-form-urlencoded"})
-        return http.get(_with_param(url, param, value))
+        return http.get(_with_params(url, fields))
 
     @staticmethod
     def _login(http: HttpClient, probe: SessionProbe, cookie: str = "") -> Response:

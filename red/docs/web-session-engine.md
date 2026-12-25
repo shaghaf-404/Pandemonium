@@ -31,10 +31,12 @@ response-size limit, total timeout and request budget apply to every engine
 request. Engine traffic also carries the gateway's `X-Exercise-Run-ID` /
 `X-Attack-Stage` correlation headers.
 
-The optional browser oracle is a separate, explicitly capability-gated
-Playwright path. It is used only after the target URL passes the same allowlist;
-it is never a replacement for the HTTP policy gate, and the offline oracle is
-used when Playwright/browser binaries are unavailable.
+The optional browser oracle is a separate, capability-gated Playwright path.
+When Playwright and a Chromium binary are available at runtime it is enabled
+automatically and preferred for XSS confirmation; when either is missing the
+engine silently falls back to the deterministic DOM oracle. It is used only after
+the target URL passes the same allowlist, is never a replacement for the HTTP
+policy gate, and is not a hard dependency.
 
 ## Supported checks
 
@@ -43,8 +45,8 @@ used when Playwright/browser binaries are unavailable.
 | Reflected XSS | `xss` | `dom` oracle: an injected `<script>` element or event handler that survives parsing, or a JS string break-out into executable code; optional real-browser dialog confirmation | `exploit` | encoded / inert reflection, or no reflection | timeout, allowlist refusal, budget |
 | Stored XSS | `xss` | `dom` oracle on a read-back GET at an **operator-configured** writable location | `exploit` | stored but encoded/inert | write endpoint error, transport failure |
 | SQL injection (boolean) | `sqli` | `diff` oracle: TRUE payload keeps the baseline content words, FALSE payload loses them; reflected payload text is stripped first | `exploit` | no differential, or an error string alone | transport failure |
-| SQL injection (error) | `sqli` | `db_oracle`: clean baseline and control, repeated probe-only database error | `exploit` | no controlled error differential | transport failure / malformed response |
-| SQL injection (time) | `sqli` | `db_oracle`: repeatable median delay above the configured threshold, with baseline samples | `exploit` | no repeatable timing differential | noisy timing or timeout |
+| SQL injection (error) | `sqli` | `db_oracle`: a syntax-breaking payload produces a repeated database error while the baseline and a matched balanced control stay clean and successful | `exploit` | no controlled error differential, or the error string is present in the baseline/control | transport failure / malformed response |
+| SQL injection (time) | `sqli` | `db_oracle`: two different short `SLEEP(...)` trials track the injected delays against a measured baseline, including the required spread | `exploit` | no tracking differential, including a fixed server delay that does not scale with the injected sleep | noisy timing or timeout |
 | SSRF | `ssrf` | `oob`: the exact per-probe token arrives at the operator-controlled OOB listener | `exploit` | no callback (reported inconclusive, never a finding) | listener unavailable, reflected URL only |
 | Security headers | `security_headers` | `header` oracle: a recommended security header is absent | `configuration` | recommended headers present | — |
 | Cookie attributes | `cookie_configuration` | `header` oracle: a session-cookie attribute is missing (`Secure` is not required over plain HTTP) | `configuration` | no attribute weakness | no cookies observed |
@@ -62,8 +64,14 @@ used when Playwright/browser binaries are unavailable.
   `exploit`-confirmed. HTTP-method exposure remains unverified.
 * A reflected string is not XSS. Only an executable DOM construct verifies.
 * A database error message is not SQL injection. Error-based verification
-  requires a clean baseline/control pair and a repeated probe-only error;
-  time-based verification requires a repeatable median delay.
+  requires a clean baseline, a matched balanced/escaped control and a repeated
+  probe-only error. Time-based verification requires the measured delay to track
+  two different injected sleep values, so a fixed delay or jitter cannot pass.
+* A token-protected form is not skipped. Form discovery keeps hidden inputs
+  (including `csrf`, `csrf_token`, `_token`, `authenticity_token`,
+  `__RequestVerificationToken`, `_csrf`, `xsrf` and other hidden state); before
+  every submission the engine re-fetches the form page through
+  `SessionManager.refresh_form_tokens` and carries the fresh values.
 * A callback URL appearing in a response is not SSRF. The OOB listener must
   receive the exact per-probe token. A missing callback is **inconclusive**, not
   a safe negative, because the target may simply not be able to reach the lab
@@ -173,11 +181,12 @@ with OOBServer() as oob:
 ```
 
 `SessionProbe` also supports `user_field`, `pass_field`, `login_method` and
-`session_cookie`. `SQLiProbe` supports `error` and `time` modes; both are opt-in
-because they need a fixture that deliberately exposes the controlled condition.
-`CORSProbe` defaults to the origins `https://evil.example` and `null` and sends
-no credentials to those origins. `ClickjackingProbe(use_browser=True)` adds a
-Playwright frameability observation when that optional capability is installed.
+`session_cookie`. Boolean, error and time SQLi checks are all generated by
+default for discovered GET and POST parameters; `SQLiProbe` remains available
+for an operator targeting a specific endpoint. `CORSProbe` defaults to the
+origins `https://evil.example` and `null` and sends no credentials to those
+origins. `ClickjackingProbe(use_browser=True)` adds a Playwright frameability
+observation when that optional capability is installed.
 
 ## Manual run against the local corpus
 
@@ -251,7 +260,7 @@ Not implemented in this version (documented rather than silently omitted):
   example, chaining an internal-service response);
 * race conditions and concurrency testing;
 * sophisticated SQLi exploitation (UNION, stacked queries, data extraction);
-* CSRF-token-aware form submission, multi-step forms and authenticated crawling;
+* authenticated crawling beyond the configured session probes;
 * JWT, GraphQL and broader API-specific checks (reserved for the other engines);
 * a mandatory real-browser dependency. Playwright is an optional capability
   (`pip install -e ".[browser]"` and `playwright install chromium`); without it
@@ -260,9 +269,10 @@ Not implemented in this version (documented rather than silently omitted):
 
 ## Known limitations
 
-* POST tests send only the parameter under test; forms requiring CSRF tokens or
-  multiple mandatory fields will be rejected or inconclusive, never falsely
-  verified.
+* POST tests carry the parameter under test plus hidden form state refreshed
+  from the form page. Visible required fields other than the parameter under test
+  are not synthesized; a form that requires them can still reject a submission,
+  never falsely verify it.
 * The SQLi differential can be influenced by input filtering that changes only
   one of the two payloads; the conservative content-word threshold and the
   reflected-payload stripping reduce, but do not eliminate, that risk. A
