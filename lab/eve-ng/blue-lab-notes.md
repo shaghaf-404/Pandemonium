@@ -3,7 +3,8 @@
 Checked on the EVE-NG host on 2026-12-25 (EVE-NG PRO 7.4.0-2, Ubuntu 24.04.5, in VMware Workstation).
 `topology/Pandemonium.unl` is the team drawing with the Blue machines filled in, and `configs/` holds
 the settings of FW-CORE, CORE-SW, CTRL-BLUE and WS-01. DC-01 has no config file here.
-`topology/team-topology-running-2026-12-25.png` shows it running. The Docker files for the EVE host are in
+`topology/team-topology-2026-12-25-docker-clouds.png` shows this drawing running with DC-01 off;
+`topology/team-topology-running-2026-12-25.png` shows the drawing it replaced. The Docker files for the EVE host are in
 `blue/eve-host/`, and the test results in `blue/docs/eve-lab-evidence.md`.
 
 WS-01's audit rules are the ones in `blue/configs/auditd/pandemonium.rules`.
@@ -19,8 +20,20 @@ WS-01's audit rules are the ones in `blue/configs/auditd/pandemonium.rules`.
 | DC-01 | winserver-2022-blue | Windows Server 2022 Datacenter Evaluation, Wazuh agent | standalone server, no Active Directory; its evaluation period has expired |
 
 All other nodes in the drawing have never been powered on this host and have no image set here:
-RED-EXT-01, SIM-EXT, INET-RTR, FW-EDGE_FortiGate, WEB-01, AI-01, WS-02, APP-01, JUMP-01,
-SIEM, IDS, SOAR, FW-CTRL, CTRL-GRC, CTRL-RED, GRC-01, ORCH-01, RED-OPS-01, BLUE-SOC-01.
+RED-EXT-01, SIM-EXT, INET-RTR, FW-EDGE_FortiGate, WS-02, JUMP-01, FW-CTRL, CTRL-GRC, CTRL-RED,
+GRC-01, ORCH-01, RED-OPS-01, BLUE-SOC-01.
+
+SIEM, IDS, SOAR, WEB-01, AI-01 and APP-01 are no longer nodes. Everything that runs in Docker is a cloud:
+
+| Cloud | Bridge | Connected to |
+|---|---|---|
+| DOCKER-DMZ | pnet6 | FW-EDGE_FortiGate port3 |
+| DOCKER-APP | pnet7 | CORE-SW eth6 |
+| DOCKER-IDS | pnet8 | CORE-SW eth3 (mirror port) |
+| DOCKER-SIEM, DOCKER-SOC | pnet9 | CORE-SW eth2; CTRL-BLUE eth0 and BLUE-SOC-01 |
+| VPN-FABRIC | pnet3 | CTRL-BLUE eth1, FW-CTRL vtnet3 |
+
+No container has been attached to DOCKER-DMZ or DOCKER-APP on this host yet.
 
 The images are not in this repository. The names ending in `-key`, `-ws01` and `-blue` are local
 copies prepared on this host, so install your own image and select it on the node.
@@ -43,7 +56,7 @@ copies prepared on this host, so install your own image and select it on the nod
 | CORE-SW | br0.99 | 99 | 10.10.99.4/24 |
 | CORE-SW | eth9 | none | 192.168.100.34/24, towards FW-CTRL |
 | CTRL-BLUE | eth0 | none | 10.10.40.30/24 |
-| CTRL-BLUE | eth1 | none | 192.168.100.30/24, towards FW-CTRL |
+| CTRL-BLUE | eth1 | none | 192.168.100.30/24, on VPN-FABRIC |
 | WS-01 | lan0 | 20 | 10.10.20.21/24 |
 | DC-01 | Ethernet 2 | 30 | 10.10.30.10/24 |
 
@@ -64,25 +77,31 @@ Wazuh 4.14.11 (manager and indexer) and Suricata 8.0.8 run in Docker on the EVE 
 - DC-01 is a standalone server, not a domain controller.
 - SIEM, IDS and SOAR are not nodes. Wazuh and Suricata run in Docker as described above. SOAR ran on the
   Windows PC that hosts EVE, and reached FW-CORE through the EVE host.
-- The three Docker networks are drawn as DOCKER-SIEM, DOCKER-IDS and DOCKER-SOC.
 - FW-CORE, CORE-SW, WS-01 and DC-01 (Host A in the plan) run on the same host as the Blue SOC (Host C).
-- FW-CTRL is not installed, so the 192.168.100.0/24 control network has not been tested.
+- FW-CTRL is not installed. The 192.168.100.0/24 control network has only been tested with the ping below.
 - FW-EDGE_FortiGate was not run here.
 - FW-CORE's edge link uses 10.10.254.0/30, which is not in the README address plan.
 - Time does not come from JUMP-01, because that node is not installed. FW-CORE and the VyOS nodes still
   have their default internet time servers. Change this when JUMP-01 exists.
 
+## FW-CORE towards FW-EDGE
+
+- Static routes to 172.16.10.0/24 and 203.0.113.0/24 through 10.10.254.1 (gateway EDGE_FORTI).
+- EDGE_FORTI is set to "Mark gateway as down" **on purpose**. OPNsense 26.7 takes any active gateway as the
+  default route, and this link must not be one. The static routes still use it.
+- UDP 514 is allowed from 10.10.254.1 to 10.10.40.10, for the FortiGate's logs. **Not proven:** a stand-in
+  for the FortiGate never reached FW-CORE, so no log has come through this rule.
+- "Block bogon networks" is off on the EDGE interface.
+
 ## VPN
 
-On 2026-12-25 ZeroTier was installed on this EVE host and had joined the team network. It was not yet
-authorised and not tested between hosts. It is bridged into pnet3.
+ZeroTier runs on this EVE host and is bridged into pnet3 (Cloud3). VPN-FABRIC carries only the control
+network, 192.168.100.0/24. INET-RTR no longer connects to it.
 
-Decided with Sheghaf on 2026-12-25, not yet applied in this drawing:
-
-- VPN-FABRIC carries only the control network, 192.168.100.0/24, on Cloud3 (pnet3). The drawing still has
-  it on pnet1.
-- INET-RTR does not connect to it. The drawing still has that link.
-- CTRL-BLUE eth1 connects to it for a ping test. The drawing still connects eth1 to FW-CTRL.
+On 2026-12-25 at 20:20 UTC, CTRL-BLUE (192.168.100.30) pinged 192.168.100.201 on Sheghaf's host: 4 sent,
+4 received, 15 to 62 ms. Pings from .201 and .202 also reach CTRL-BLUE. Two earlier tries, at 20:09 and
+20:16 UTC, got no answer. Only ping is answered from the VPN; other traffic to this side is blocked.
+The network ID is not in this repository.
 
 ## Removed from the files here
 
