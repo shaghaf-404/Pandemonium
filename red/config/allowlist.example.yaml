@@ -10,12 +10,14 @@
 
 networks:
   - 127.0.0.1/32        # localhost (local test targets)
+  - ::1/128             # localhost (IPv6)
   - 172.16.10.0/24      # DMZ  — WEB-01, AI-01
   - 10.10.20.0/24       # Users VLAN — WS-01, WS-02
   - 10.10.30.0/24       # Servers VLAN — DC-01, APP-01
   - 203.0.113.0/24      # simulated-internet edge (WAN side of FW-EDGE)
 
 hostnames:
+  - localhost
   - web-01.lab
   - app-01.lab
 

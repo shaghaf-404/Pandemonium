@@ -105,8 +105,8 @@ def _url_flag(service: str, flag: str):
 
 # Built-in lab allowlist, used when no allowlist file is present (e.g. after a
 # plain `pip install`), so `pandemo` works with zero extra files.
-DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
-DEFAULT_LAB_HOSTS = ["web-01.lab", "app-01.lab"]
+DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "::1/128", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
+DEFAULT_LAB_HOSTS = ["localhost", "web-01.lab", "app-01.lab"]
 
 
 def _resolve_allowlist(path):
@@ -841,6 +841,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
+    p_lab = sub.add_parser("lab", help="bring the victim lab up in Docker on localhost (up/down/status)")
+    p_lab.add_argument("action", choices=["up", "down", "status"],
+                       help="up = start the lab · down = stop it · status = show reachability")
+
     sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
 
     p_chess = sub.add_parser("chess", help="run the multi-round closed loop + audit ledger")
@@ -958,6 +962,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "version":
         print(f"pandemo {__version__}")
         return 0
+    if args.command == "lab":
+        from . import labctl
+        return labctl.run(args.action)
 
     allowlist = _resolve_allowlist(args.allowlist)
 

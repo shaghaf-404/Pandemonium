@@ -2,6 +2,26 @@
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
 
+## Quickstart (pip + Docker)
+
+Install the tool, bring up the self-contained victim lab in Docker, and attack it:
+
+```bash
+pip install pandemonium-red          # installs the `pandemo` command, anywhere
+pandemo lab up                       # pull & start the victims (needs Docker on the host)
+pandemo webcheck    http://127.0.0.1:3000/
+pandemo apicheck    http://127.0.0.1:8090/
+pandemo accesscheck http://127.0.0.1:8080/ --config <identities.json>
+pandemo llmcheck    --fixture vulnerable-chatbot
+pandemo lab down                     # stop the victims
+```
+
+`pandemo` **drives** Docker, it does not contain it: the host needs Docker Engine
+(with the Compose plugin). `pandemo lab up` pulls one prebuilt image from the
+registry and publishes the deliberately-vulnerable apps on `127.0.0.1`, so the
+native tool can attack them. Run `pandemo` with no arguments for the interactive
+console.
+
 > **Implemented now:** `pandemonium_red/engines/web_session.py`,
 > `pandemonium_red/engines/access_control.py`,
 > `pandemonium_red/engines/llm_rag.py` and

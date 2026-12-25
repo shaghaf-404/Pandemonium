@@ -4,5 +4,6 @@ graft config
 graft docs
 graft fixtures
 graft schemas
+recursive-include pandemonium_red/lab *.yaml
 graft tests
 global-exclude __pycache__ *.py[cod]
