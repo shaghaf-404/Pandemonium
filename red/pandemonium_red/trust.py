@@ -264,6 +264,8 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
                 problems.append(f"authorization differential has no {name}")
         if data.get("attacker") == data.get("owner"):
             problems.append("authorization differential uses the same attacker and owner")
+        if data.get("baseline_expected") == data.get("owner"):
+            problems.append("authorization differential baseline already carries the owner marker")
         if data.get("resource") == data.get("own_resource"):
             problems.append("authorization differential uses the same target and own resource")
         if not resource_in_request(data.get("resource"), data.get("request", {}).get("url")

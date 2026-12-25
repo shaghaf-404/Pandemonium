@@ -140,8 +140,9 @@ observations/evidence. A state field whose name looks credential- or
 session-bearing (for example `password`, `token`, `api_key`) is redacted in
 observations, evidence and the published PoC; only one-way digests remain.
 `sensitive_fields` adds operator-defined names to that policy for the whole run.
-`from_dict` rejects contradictory account ownership and incomplete workflow
-controls before any request is made.
+It must be a list of non-empty names; any other shape is an error.
+`from_dict` rejects contradictory account ownership, incomplete workflow
+controls and probes that cannot be undone before any request is made.
 
 ### Probe rules
 
@@ -149,7 +150,8 @@ controls before any request is made.
   `owner`; `own_object_id` belongs to `attacker`; ids and principals must differ.
   `owner_field` is an exact dotted JSON path (for example `owner` or `data.owner`).
   Missing, duplicate-key, nested-object, error-page and free-text values are not
-  ownership proof.
+  ownership proof, nor is a response without a well-formed JSON `Content-Type`.
+  `own_marker` is optional and must name the attacker.
 - `public: true` marks a resource that is public by design; it is a negative
   control and is never reported as cross-user access.
 - `ParameterProbe` requires a server-side `read_url`, `state_field` and
@@ -177,7 +179,10 @@ controls before any request is made.
   The engine first proves the valid sequence reaches the completed state on the
   control principal, then checks that the target principal's state was pending
   before the final request. Without a successful control the result is
-  inconclusive, never verified. A workflow that was already completed before
+  inconclusive, never verified. Steps must not act as the target principal or
+  repeat the final request, and together they must visibly advance the control
+  principal's state or version. A forgotten step cannot be seen in the config
+  itself, only in the control. A workflow that was already completed before
   the final request is rejected as non-attributable.
 - Workflow state is read at least twice (`state_confirm_reads`) and must be
   stable. `attribution: "version"` requires the state response to carry an
@@ -220,9 +225,10 @@ Verified access-control findings carry:
   attestation over the record, PoC and differential before publication
 
 `Gateway.publish_finding` still re-checks the verification record and binding;
-a modified proof is refused, and an authorization attestation nonce cannot be
-published twice through the same gateway. Rejected and inconclusive results
-never publish.
+a modified proof is refused, and one authorization observation is published
+once, whichever Gateway is used. Attestations are only valid in the process that
+issued them. If a publication fails, the same finding can be retried. Rejected
+and inconclusive results never publish.
 
 ## Negative, inconclusive and false-positive controls
 
@@ -273,7 +279,7 @@ Run the tests:
 ```bash
 python -m pytest -q tests/test_access_control_engine.py tests/test_access_control_integration.py
 python -m pytest -q tests/test_access_control_remediation.py tests/test_trust_boundary.py
-python -m pytest -q tests/test_access_control_isolation.py
+python -m pytest -q tests/test_access_control_isolation.py tests/test_access_control_audit_gaps.py
 python -m pytest -q
 ```
 
@@ -291,8 +297,22 @@ python -m pytest -q
 | Adversarial false positives | exact JSON state, denial-page rejection, mandatory workflow control | `tests/test_access_control_remediation.py` | Implemented |
 | Causal workflow attribution | `_send_final`, `_unattributable`, `trust.py` | `test_external_actor_transition_is_never_a_finding`, `test_campaign_does_not_publish_an_external_transition` | Implemented |
 | Mutation isolation | `_restoration_unavailable`, `_restore`, `trust.py` | `tests/test_access_control_isolation.py` | Implemented |
+| Content type, report redaction, replay and config checks | `_JSON_MEDIA_RE`, `report.to_markdown`, `attestation.claim_publication`, `validated` | `tests/test_access_control_audit_gaps.py` | Implemented |
 | Allowlist enforcement | shared `HttpClient` | `test_out_of_scope_target_sends_no_request`; existing HTTP security suite | Implemented |
 | Credential redaction | shared `redaction` + result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results`, `test_sensitive_state_is_redacted_in_evidence_and_published_poc` | Implemented |
+
+## Known limitations
+
+An independent audit of this engine (`f50dcba` plus uncommitted changes)
+returned *ACCEPT WITH CONDITIONS*. The four conditions below are **still open**.
+Documenting them does not fix them; severities are the auditor's.
+
+| Limitation | Severity | Current behaviour | Until it is fixed |
+|---|---|---|---|
+| Probe cookies are dropped | Medium | When the account authenticates with a cookie, its `Cookie` header replaces the probe's `cookies` or `Cookie` header, with no warning. The account identity is kept, but the configured request context is not sent. Anonymous and bearer-token requests do send probe cookies. | Do not rely on probe cookies with cookie-authenticated accounts. |
+| Duplicate query parameters | Low–Medium | A `GET` probe's `data` replaces every existing parameter of the same name with one value. Separately, the evidence check accepts a resource id that matches any query value, so `?id=1001&id=1002` counts as naming `1001`. | Use URLs that name the resource once. Confirm by hand any finding whose URL repeats a parameter. |
+| Incomplete workflow control | Low–Medium | The control proves that `valid_steps` advances and completes the workflow, not that every required business step is listed. A sequence that omits a step can still support a verified, publishable workflow finding. | Check `valid_steps` against the application's real process before accepting a workflow finding. |
+| Cookie and body reflection tests | Low | Reflection checks include cookie, header and body inputs, but there are no dedicated regression tests for values reflected from cookies or bodies. | Treat this behaviour as untested when changing the reflection code. |
 
 ## Deferred capabilities
 

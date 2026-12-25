@@ -18,11 +18,18 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import uuid
 
 _KEY = secrets.token_bytes(32)
 _VERSION = "authz-attest-v1"
 _RECORD_VERSION = "authz-record-attest-v1"
+
+#: nonce -> (finding id, state). Tokens are only valid in the process holding
+#: ``_KEY``, so a ledger with the same lifetime covers every Gateway that could
+#: accept them; a later process refuses the old token itself.
+_PUBLICATIONS: dict[str, tuple[str, str]] = {}
+_PUBLICATIONS_LOCK = threading.Lock()
 
 
 def canonical(value: object) -> str:
@@ -49,6 +56,27 @@ def verify(payload: object, token: object) -> bool:
         return False
     expected = issue(payload)
     return hmac.compare_digest(expected, token)
+
+
+def claim_publication(nonce: str, finding_id: str) -> bool:
+    """Reserve one observation for one publication; False when it is a replay.
+
+    After a failed attempt only the same finding may try again: the receiver may
+    have stored it already, and repeating the same finding id is idempotent there.
+    """
+    with _PUBLICATIONS_LOCK:
+        previous = _PUBLICATIONS.get(nonce)
+        if previous is not None and previous != (finding_id, "failed"):
+            return False
+        _PUBLICATIONS[nonce] = (finding_id, "claimed")
+        return True
+
+
+def publication_failed(nonce: str, finding_id: str) -> None:
+    """Allow ``finding_id`` to retry an observation it could not publish."""
+    with _PUBLICATIONS_LOCK:
+        if _PUBLICATIONS.get(nonce) == (finding_id, "claimed"):
+            _PUBLICATIONS[nonce] = (finding_id, "failed")
 
 
 def observation_payload(*, engine: str, claim: str, check: str, run_id: str,

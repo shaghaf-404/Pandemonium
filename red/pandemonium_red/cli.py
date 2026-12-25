@@ -323,7 +323,7 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                              asset_id=args.asset_id)
         findings.append(finding)
         line = (f"  {test_result.category.value:18} {finding.verification_state:12} "
-                f"{finding.confirmation:13} {test_result.title}")
+                f"{finding.confirmation:13} {finding.to_dict()['title']}")
         print((_ok if finding.is_verified else _dim)(line))
         if test_result.status == TestStatus.REJECTED:
             rejected += 1
@@ -406,7 +406,7 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
                              asset_id=args.asset_id)
         findings.append(finding)
         line = (f"  {test_result.category.value:20} {finding.verification_state:12} "
-                f"{finding.confirmation:13} {test_result.title}")
+                f"{finding.confirmation:13} {finding.to_dict()['title']}")
         print((_ok if finding.is_verified else _dim)(line))
         if test_result.observations.get("state_left_changed"):
             print(_bad("  target state was left changed by this probe; "

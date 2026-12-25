@@ -35,7 +35,7 @@ from .. import attestation
 from ..exceptions import PandemoniumRedError
 from ..redaction import (is_sensitive_name, normalize_sensitive_names, redact,
                          sanitize_diagnostic)
-from ..trust import AUTHORIZATION_ORACLE
+from ..trust import AUTHORIZATION_ORACLE, same_request_target
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
 from .http import HttpClient, HttpPolicyError, Response, _parse_request_url
@@ -206,6 +206,7 @@ class AccessControlConfig:
         names = {a.username for a in self.accounts}
         if self.configured and not names:
             raise ValueError("access-control probes require configured accounts")
+        _check_sensitive_fields(self.sensitive_fields)
         for account in self.accounts:
             if not account.username.strip():
                 raise ValueError("account username must not be empty")
@@ -217,6 +218,11 @@ class AccessControlConfig:
                 # Explicit negative controls are evaluated by the engine and
                 # must return REJECTED rather than fail configuration loading.
                 continue
+            if strict and probe.own_marker and probe.own_marker != probe.attacker:
+                # owner_field names a principal: it must read as the owner on the
+                # target object, so it can only read as the attacker on their own.
+                raise ValueError("object probe own_marker contradicts the attacker "
+                                 f"{probe.attacker!r}")
             owner = next((a for a in self.accounts if a.username == probe.owner), None)
             attacker = next((a for a in self.accounts if a.username == probe.attacker), None)
             if (not probe.public and owner and owner.owns
@@ -244,6 +250,12 @@ class AccessControlConfig:
             for step in probe.valid_steps:
                 if step.user and step.user not in names:
                     raise ValueError(f"workflow step references unknown principal {step.user!r}")
+                if step.user == probe.user:
+                    raise ValueError("workflow control steps must not act as the "
+                                     f"target principal {probe.user!r}")
+                if (step.method.upper() == probe.final_method.upper()
+                        and same_request_target(step.url, probe.final_url)):
+                    raise ValueError("workflow valid_steps must not contain the final request")
                 if step.resource and step.resource != (probe.resource or _resource_from_url(probe.final_url)):
                     raise ValueError("workflow step resource does not match the target resource")
             if probe.control_resource and probe.resource and probe.control_resource != probe.resource:
@@ -444,6 +456,12 @@ class AccessControlConfig:
                 cwe=str(item.get("cwe", "CWE-841")),
             ))
 
+        sensitive_fields: list[str] = []
+        for key in ("sensitive_fields", "sensitive_names"):
+            if key in data:
+                _check_sensitive_fields(data[key])
+                sensitive_fields.extend(data[key])
+
         login_url = str(data.get("login_url", "")).strip()
         if login_url:
             login_url = _validate_url(login_url, "login_url")
@@ -459,9 +477,15 @@ class AccessControlConfig:
             token_field=_validate_field_path(str(data.get("token_field", "token")), "token_field"),
             accounts=accounts, objects=objects, vertical=vertical,
             parameters=parameters, workflows=workflows,
-            sensitive_fields=normalize_sensitive_names(
-                data.get("sensitive_fields", data.get("sensitive_names", [])) or ()),
+            sensitive_fields=normalize_sensitive_names(sensitive_fields),
         ).validated(strict=True)
+
+
+def _check_sensitive_fields(value: object) -> None:
+    """A wrong shape would silently redact nothing, so it is an error."""
+    if (not isinstance(value, (list, tuple, set, frozenset))
+            or any(not isinstance(name, str) or not name.strip() for name in value)):
+        raise ValueError("sensitive_fields must be a list of non-empty field names")
 
 
 def _category(value: object) -> VulnCategory:
@@ -529,11 +553,16 @@ def _ok(resp: Response) -> bool:
     return 200 <= resp.status < 300
 
 
-_JSON_MEDIA_RE = re.compile(r"^application/(?:[a-z0-9.!#$&^_-]+\+)?json(?:\s*;.*)?$", re.I)
+_TOKEN = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+_QUOTED = r'"(?:[^"\\\x00-\x08\x0a-\x1f\x7f]|\\[^\x00-\x08\x0a-\x1f\x7f])*"'
+#: A JSON media type with well-formed parameters (RFC 9110, 5.6.6 and 8.3.1).
+_JSON_MEDIA_RE = re.compile(
+    r"application/(?:[a-z0-9.!#$&^_-]+\+)?json[ \t]*"
+    rf"(?:;[ \t]*(?:{_TOKEN}=(?:{_TOKEN}|{_QUOTED})[ \t]*)?)*", re.I)
 
 
 def _json_content_type(resp: Response) -> bool:
-    """Explicit JSON media-type policy; parameters such as charset are allowed."""
+    """Explicit JSON media-type policy; well-formed parameters are allowed."""
     value = resp.header("Content-Type") if hasattr(resp, "header") else ""
     if not isinstance(value, str):
         return False
@@ -1016,6 +1045,10 @@ class AccessControlEngine(TestEngine):
             return self._inconclusive(
                 h, "cross-user marker is reflected from attacker-controlled input; "
                    "authoritative server state is not established", observations=observations)
+        if own_marker == probe.owner:
+            return self._inconclusive(
+                h, "attacker's own object carries the owner's marker; there is no "
+                   "cross-user boundary to compare", observations=observations)
         if cross_value == probe.owner:
             differential = {
                 "version": "authz-v1", "check": "horizontal_object",
@@ -1435,8 +1468,13 @@ class AccessControlEngine(TestEngine):
                                   step.headers, step.cookies)
                 if not _ok(resp) or _error_response(resp):
                     return False, f"control prerequisite {step.method} {step.url} failed", control
+            reason, _, ready, final_before = self._confirmed_workflow_state(http, probe, auth)
+            if reason:
+                return False, reason, control
+            if (ready, final_before) == (before, before_version):
+                return False, ("the configured valid_steps did not advance the workflow; "
+                               "the sequence is incomplete or its state is not observable"), control
             final = None
-            final_before = before_version
             if probe.attribution == "version":
                 stale = self._send_final(probe, http, auth,
                                          f'"pandemonium-stale-{secrets.token_hex(8)}"')

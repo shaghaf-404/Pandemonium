@@ -74,7 +74,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", cookie)
         if etag:
             self.send_header("ETag", etag)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", self.server.state["content_type"])
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         if self.command != "HEAD":
@@ -463,6 +463,7 @@ class AccessControlApp(ThreadingHTTPServer):
             "workflows": {name: "pending" for name in ACCOUNTS},
             "passwords": {name: "initial-lab-pass" for name in ACCOUNTS},
             "error_reads": 0,
+            "content_type": "application/json; charset=utf-8",
             # Whether /workflow/final evaluates If-Match (RFC 9110, 13.1.1).
             "honour_if_match": True,
             # "", "complete-before", "approve-before" or "noop-then-complete".
