@@ -301,18 +301,9 @@ python -m pytest -q
 | Allowlist enforcement | shared `HttpClient` | `test_out_of_scope_target_sends_no_request`; existing HTTP security suite | Implemented |
 | Credential redaction | shared `redaction` + result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results`, `test_sensitive_state_is_redacted_in_evidence_and_published_poc` | Implemented |
 
-## Known limitations
+## Resolved audit conditions
 
-An independent audit of this engine (`f50dcba` plus uncommitted changes)
-returned *ACCEPT WITH CONDITIONS*. The four conditions below are **still open**.
-Documenting them does not fix them; severities are the auditor's.
-
-| Limitation | Severity | Current behaviour | Until it is fixed |
-|---|---|---|---|
-| Probe cookies are dropped | Medium | When the account authenticates with a cookie, its `Cookie` header replaces the probe's `cookies` or `Cookie` header, with no warning. The account identity is kept, but the configured request context is not sent. Anonymous and bearer-token requests do send probe cookies. | Do not rely on probe cookies with cookie-authenticated accounts. |
-| Duplicate query parameters | Low–Medium | A `GET` probe's `data` replaces every existing parameter of the same name with one value. Separately, the evidence check accepts a resource id that matches any query value, so `?id=1001&id=1002` counts as naming `1001`. | Use URLs that name the resource once. Confirm by hand any finding whose URL repeats a parameter. |
-| Incomplete workflow control | Low–Medium | The control proves that `valid_steps` advances and completes the workflow, not that every required business step is listed. A sequence that omits a step can still support a verified, publishable workflow finding. | Check `valid_steps` against the application's real process before accepting a workflow finding. |
-| Cookie and body reflection tests | Low | Reflection checks include cookie, header and body inputs, but there are no dedicated regression tests for values reflected from cookies or bodies. | Treat this behaviour as untested when changing the reflection code. |
+The independent audit of this engine, at commit f50dcba, returned ACCEPT WITH CONDITIONS. All four conditions it raised were resolved in commit 7a04e34 and are covered by regression tests, pending an independent re-audit. Probe cookies are no longer dropped: they are merged with the authenticated account cookies, and a same-name conflict is refused. A duplicate identity query parameter such as id=1001 and id=1002 is now refused as inconclusive instead of being accepted. Workflow control gained a required_steps field, so every declared business step must appear before a control counts as complete. Dedicated reflection regression tests were added for values reflected from cookies, form bodies, JSON bodies and encoded query parameters.
 
 ## Deferred capabilities
 
