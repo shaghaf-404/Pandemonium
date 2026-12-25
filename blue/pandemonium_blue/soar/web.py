@@ -253,6 +253,8 @@ def create_app(soar: Soar, accounts: Accounts | None = None) -> FastAPI:
         for i, (key, label) in enumerate(STEPS, 1):
             cls = "done" if i < reached or (i == reached and not bad and st not in ("proposed", "approved", "applying", "rolling_back")) else (
                 "fail" if i == reached and bad else ("now" if i == reached else ""))
+            if key == "verify" and a["verified"] == 0:      # stays red after a rollback
+                cls = "fail"
             out.append(f"<li class='{cls}'><b>{e(label)}</b><small>{e((times.get(key) or '')[11:23])}</small></li>")
         return f"<ol class='steps' data-action='{e(a['action_id'])}'>{''.join(out)}</ol>"
 
