@@ -1,0 +1,136 @@
+[
+  {
+    "asset_id": "WEB-01",
+    "hostname": "web-01.dmz.lab",
+    "zone": "dmz",
+    "criticality_tier": "high",
+    "rto_minutes": 30,
+    "wrt_minutes": 15,
+    "rpo_minutes": 10,
+    "mtd_minutes": 60,
+    "data_classes": [
+      "pii",
+      "credentials"
+    ],
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "Egypt PDPL",
+      "GDPR",
+      "PCI-DSS"
+    ],
+    "owner": "Synthetic Web Service Owner",
+    "asset_type": "web_app",
+    "ip_or_url": "172.16.10.10"
+  },
+  {
+    "asset_id": "AI-01",
+    "hostname": "ai-01.dmz.lab",
+    "zone": "dmz",
+    "criticality_tier": "high",
+    "rto_minutes": 120,
+    "wrt_minutes": 60,
+    "rpo_minutes": 15,
+    "mtd_minutes": 480,
+    "data_classes": [
+      "model_prompts"
+    ],
+    "applicable_standards": [
+      "ISO/IEC 27001"
+    ],
+    "ip_or_url": "172.16.10.20",
+    "owner": "Synthetic AI Service Owner"
+  },
+  {
+    "asset_id": "WS-01",
+    "hostname": "ws-01.users.lab",
+    "zone": "users",
+    "criticality_tier": "medium",
+    "rto_minutes": 240,
+    "wrt_minutes": 120,
+    "rpo_minutes": 60,
+    "mtd_minutes": 1440,
+    "applicable_standards": [
+      "ISO/IEC 27001"
+    ],
+    "ip_or_url": "10.10.20.21",
+    "owner": "Synthetic Workplace Owner",
+    "data_classes": [
+      "internal"
+    ]
+  },
+  {
+    "asset_id": "WS-02",
+    "hostname": "ws-02.users.lab",
+    "zone": "users",
+    "criticality_tier": "medium",
+    "rto_minutes": 240,
+    "wrt_minutes": 120,
+    "rpo_minutes": 60,
+    "mtd_minutes": 1440,
+    "applicable_standards": [
+      "ISO/IEC 27001"
+    ],
+    "ip_or_url": "10.10.20.22",
+    "owner": "Synthetic Workplace Owner",
+    "data_classes": [
+      "internal"
+    ]
+  },
+  {
+    "asset_id": "DC-01",
+    "hostname": "dc-01.servers.lab",
+    "zone": "servers",
+    "criticality_tier": "critical",
+    "rto_minutes": 30,
+    "wrt_minutes": 20,
+    "rpo_minutes": 15,
+    "mtd_minutes": 60,
+    "data_classes": [
+      "credentials"
+    ],
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "NIST SP 800-53"
+    ],
+    "owner": "Synthetic Identity Owner",
+    "asset_type": "windows_ad",
+    "ip_or_url": "10.10.30.10"
+  },
+  {
+    "asset_id": "APP-01",
+    "hostname": "app-01.servers.lab",
+    "zone": "servers",
+    "criticality_tier": "critical",
+    "rto_minutes": 60,
+    "wrt_minutes": 30,
+    "rpo_minutes": 15,
+    "mtd_minutes": 240,
+    "data_classes": [
+      "pii"
+    ],
+    "applicable_standards": [
+      "ISO/IEC 27001",
+      "Egypt PDPL"
+    ],
+    "ip_or_url": "10.10.30.20",
+    "owner": "Synthetic Application Owner"
+  },
+  {
+    "asset_id": "JUMP-01",
+    "hostname": "jump-01.mgmt.lab",
+    "zone": "mgmt",
+    "criticality_tier": "high",
+    "rto_minutes": 60,
+    "wrt_minutes": 30,
+    "rpo_minutes": 15,
+    "mtd_minutes": 240,
+    "applicable_standards": [
+      "ISO/IEC 27001"
+    ],
+    "ip_or_url": "10.10.99.10",
+    "owner": "Synthetic Infrastructure Owner",
+    "data_classes": [
+      "internal"
+    ]
+  }
+]
