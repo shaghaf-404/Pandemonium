@@ -384,14 +384,12 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="synthetic mobile API fixture")
     parser.add_argument("profile", nargs="?", default="vulnerable",
                         choices=["vulnerable", "secure"])
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args(argv)
-    app = build(args.profile)
-    if not app.server_address[1]:
-        app.server_close()
-        app = (VulnerableApiApp(("127.0.0.1", args.port)) if args.profile == "vulnerable"
-               else SecureApiApp(("127.0.0.1", args.port)))
-    print(f"{args.profile} mobile API on http://127.0.0.1:{app.server_address[1]}")
+    app = (VulnerableApiApp((args.host, args.port)) if args.profile == "vulnerable"
+           else SecureApiApp((args.host, args.port)))
+    print(f"{args.profile} mobile API on http://{args.host}:{app.server_address[1]}")
     try:
         app.serve_forever()
     except KeyboardInterrupt:

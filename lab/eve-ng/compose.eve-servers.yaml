@@ -1,0 +1,9 @@
+# Blue's host: APP-01 in the Servers VLAN, behind FW-CORE.
+#
+#   EVE_SERVERS_PARENT=<interface or bridge that carries VLAN 30>
+#   docker compose -f docker-compose.yml -f lab/eve-ng/compose.eve-servers.yaml up -d app-01 app-01-api
+networks:
+  lab-servers: !override
+    driver: macvlan
+    driver_opts: { parent: "${EVE_SERVERS_PARENT:?set it to the interface or bridge that carries VLAN 30}" }
+    ipam: { config: [{ subnet: 10.10.30.0/24, gateway: 10.10.30.1 }] }

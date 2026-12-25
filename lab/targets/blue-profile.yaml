@@ -1,0 +1,9 @@
+# Used by the root docker-compose.yml only: Blue's always-on services wait for
+# the `blue` profile. blue/docker-compose.yml on its own is unchanged.
+services:
+  wazuh.manager: { profiles: [blue] }
+  wazuh.indexer: { profiles: [blue] }
+  wazuh.dashboard: { profiles: [blue] }
+  sensor-tap: { profiles: [blue] }
+  suricata: { profiles: [blue] }
+  zeek: { profiles: [blue] }
