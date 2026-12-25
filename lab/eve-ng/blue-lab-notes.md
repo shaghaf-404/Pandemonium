@@ -3,7 +3,7 @@
 Checked on the EVE-NG host on 2026-12-25 (EVE-NG PRO 7.4.0-2, Ubuntu 24.04.5, in VMware Workstation).
 `topology/Pandemonium.unl` is the team drawing with the Blue machines filled in, and `configs/` holds
 the settings of FW-CORE, CORE-SW, CTRL-BLUE and WS-01. DC-01 has no config file here.
-`topology/team-topology-2026-12-25-docker-clouds.png` shows this drawing running with DC-01 off;
+`topology/team-topology-2026-12-25-docker-clouds.png` shows this drawing running, before DC-01 was started;
 `topology/team-topology-running-2026-12-25.png` shows the drawing it replaced. The Docker files for the EVE host are in
 `blue/eve-host/`, and the test results in `blue/docs/eve-lab-evidence.md`.
 
@@ -17,7 +17,7 @@ WS-01's audit rules are the ones in `blue/configs/auditd/pandemonium.rules`.
 | CORE-SW_Collector | vyos-2026.11-key | VyOS 2026.11 | VyOS instead of the planned Cisco switch |
 | CTRL-BLUE | vyos-2026.11-key | VyOS 2026.11 | VyOS instead of the planned Cisco router |
 | WS-01 | linux-debian13-ws01 | Debian 13.8, Wazuh agent 4.14.11, auditd 4.0.2 | Linux instead of a Windows workstation |
-| DC-01 | winserver-2022-blue | Windows Server 2022 Datacenter Evaluation, Wazuh agent | standalone server, no Active Directory; its evaluation period has expired |
+| DC-01 | winserver-2022-blue | Windows Server 2022 Datacenter Evaluation, Sysmon 15.31, Wazuh agent | real domain controller for `pandemonium.lab` since the evening of 25 December, with DNS; its evaluation period has expired |
 
 All other nodes in the drawing have never been powered on this host and have no image set here:
 RED-EXT-01, SIM-EXT, INET-RTR, FW-EDGE_FortiGate, WS-02, JUMP-01, FW-CTRL, CTRL-GRC, CTRL-RED,
@@ -74,7 +74,7 @@ Wazuh 4.14.11 (manager and indexer) and Suricata 8.0.8 run in Docker on the EVE 
 
 - CORE-SW and CTRL-BLUE are VyOS, not Cisco. The mirror port is a VyOS port mirror, not Cisco SPAN.
 - WS-01 is Debian 13, not Windows.
-- DC-01 is a standalone server, not a domain controller.
+- DC-01 is the only machine in the `pandemonium.lab` domain. No workstation has joined it.
 - SIEM, IDS and SOAR are not nodes. Wazuh and Suricata run in Docker as described above. SOAR ran on the
   Windows PC that hosts EVE, and reached FW-CORE through the EVE host.
 - FW-CORE, CORE-SW, WS-01 and DC-01 (Host A in the plan) run on the same host as the Blue SOC (Host C).

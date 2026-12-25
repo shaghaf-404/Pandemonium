@@ -133,7 +133,7 @@ course rule. FW-CTRL and the other teams' nodes are still off (no images).
 
 ## DC-01: real Windows host
 
-- Standalone Windows Server 2022 (DomainRole 2, NOT a promoted domain
+- At the time of these tests: standalone Windows Server 2022 (DomainRole 2, NOT a promoted domain
   controller; eval expired). Its Wazuh agent name is DC-01.
 - 10.10.30.10 (Servers VLAN). Wazuh agent (ID 002, group lab-windows-dc) Active.
 - First DC-01 alerts: agent connected (rule 501), two Windows application
@@ -185,7 +185,7 @@ applied it to the real OPNsense firewall; Kareem rolled it back.
 
 # Second session, 25 Dec 2026 evening (times are UTC)
 
-Drawing with the Docker clouds (18 nodes, 20 networks). Running: FW-CORE, CORE-SW, CTRL-BLUE, WS-01.
+Drawing with the Docker clouds (18 nodes, 20 networks). Running: FW-CORE, CORE-SW, CTRL-BLUE, WS-01, later also DC-01.
 Blue code 60d0dc9 until 20:21, then 467a2c1. These are harmless single actions, not a full attack.
 Nothing was blocked and no SOAR action ran.
 
@@ -234,6 +234,29 @@ Blue was not run again on these three alerts.
 WS-01 (real) to APP-01 10.10.30.20 (stand-in) to 10.10.30.51 (stand-in), over SSH with one-time keys. Blue's
 graph: `10.10.20.1 -> WS-01 -> APP-01 -> standin-c`, 2 detections, both high. The first hop, 10.10.20.1, is
 the admin's own sign-in to WS-01 and not part of the test.
+
+## DC-01 as a real domain controller, 21:04 to 21:06
+
+Kareem set it up at the console: Windows Server 2022, domain `pandemonium.lab`, DNS on DC-01, audit policy on,
+Sysmon 15.31, Wazuh agent 002 active. The first try of the logging step failed, because the Wazuh service was
+slow to stop and stayed off. The second try worked. Blue code 467a2c1.
+
+| Test | Time | Wazuh rule (level) | Blue |
+|---|---|---|---|
+| Normal program start | 21:04:46 | 67027 | quiet, as intended |
+| PowerShell with an encoded command | 21:04:57 | 92057 (12) | detected |
+| certutil decodes a file | 21:05:08 | 92072 (4) | detected |
+| Kerberos ticket with RC4, the Kerberoasting pattern | 21:05:24 | 100312 (4) | detected |
+| User added to Domain Admins | 21:05:35 | 60159 (12) | detected |
+| Run key written with reg.exe | 21:05:45 | 92302 (6) | detected |
+| Run key written with PowerShell | 21:05:58 | 100320 (3) | detected |
+| WMI event subscription | 21:06:10 | 89502 (14) | detected |
+| 5 sign-ins with an unknown user | 21:06:25 | 60122 (5) | quiet, Blue's limit is 15 |
+
+7 of 7 attack tests detected and both quiet tests quiet. There were 10 detections; the 3 extra ones are second
+hits for the encoded command, certutil and WMI tests. These are single harmless actions with made-up accounts,
+not a full attack, and all test items were removed. No false alarm rate was measured. AS-REP roasting, DCSync
+and lsass access were not tested here.
 
 ## FortiGate logs
 

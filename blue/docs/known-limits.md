@@ -6,7 +6,7 @@ Found on 25 December 2026 by running Blue beside the EVE-NG lab.
 
 Seen working in EVE that evening, on the real Debian host WS-01: the shadow rule, one case from two sensors with
 the attacker's address, the Wazuh folders, the audit rules without `/srv/pii`, the quiet audit rule reload and the
-SSH key check ([eve-lab-evidence.md](eve-lab-evidence.md)). The other fixes were not repeated in EVE.
+SSH key check. The Windows fixes were seen working on DC-01 as a real domain controller ([eve-lab-evidence.md](eve-lab-evidence.md)). The other fixes were not repeated in EVE.
 
 | Problem | Fix | Checked how |
 |---|---|---|
@@ -36,6 +36,6 @@ they open two cases, and only the second one has the address.
 |---|---|---|
 | The scan rule needs 30 ports in a minute and Zeek records | A small scan of 6 ports was not detected | None; lowering it would raise false alarms |
 | The agents do not send Windows events 4656 and 5145, because there are too many | The lsass handle case and the ADMIN$ copy case are not seen that way | Sysmon events 10, 17 and 18 cover most of the same attacks |
-| The Windows rules were checked with made-up events through a real Wazuh, not with attacks on a real domain controller | Live results can be lower | DC-01 also has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
+| On the real domain controller, only 7 single test actions were run, all detected. AS-REP roasting, DCSync, lsass access and a full attack chain were not run there | Live results for those can be lower than on recordings | DC-01 has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
 | Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is not linked. A device's sign-in log gives its name, its next session gives its address, and the asset list has no entry that joins them | Only chains between known hosts raise the alert | Add the device's name and addresses to the asset list |
 | The lateral movement graph has no measured false-alarm rate | A person must judge each alert | SOAR never acts on it alone |
