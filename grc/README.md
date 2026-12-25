@@ -4,6 +4,28 @@ GRC turns verified Red findings and Blue incidents into risk, compliance and rec
 service with a SQLite database and a dashboard. It works alone with synthetic data, or connected to Red and Blue.
 The interface, documents and output are in English; documents in other languages are refused.
 
+## Standalone Docker demo on Linux with RBAC and Ollama
+
+From the repository root, use Bash with Docker Engine and the Compose plugin.
+
+```bash
+bash grc/setup-demo.sh
+```
+
+Run as your normal user. The first run needs internet access for images and Qwen.
+The script uses the standalone Compose project `grc` and reuses its named volumes.
+It may recreate the service containers. Avoid running another stack on port 8765.
+New accounts are created only when no users file exists. Keep the private
+`~/.grc-demo/tokens.txt` outside Git and out of screenshots. Existing tokens
+cannot be recovered from the database. Never use `down -v` to restart this demo.
+
+Open http://127.0.0.1:8765/ on the Docker host or forward that loopback port
+over SSH. Sign in with the token for compliance-01. The startup probe checks
+model availability. To test inference, ask a compliance question and check
+`/api/v1/ai/status?probe=1` for a successful request and token usage.
+This setup does not seed incidents, start other teams' services or test integration.
+Run the same script again to start the demo after a stop.
+
 ## Start
 
 **Docker** (from the repository root; nothing else to install):

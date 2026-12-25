@@ -4,3 +4,10 @@ grc/.env
 grc/var
 grc/.venv
 grc/docs
+grc/**/.env*
+grc/**/tokens.txt
+grc/**/tokens.json
+grc/**/users.json
+grc/**/*.sqlite3*
+grc/**/*.pem
+grc/**/*.key
