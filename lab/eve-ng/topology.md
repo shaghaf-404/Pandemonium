@@ -7,13 +7,13 @@ Full node and link map of the EVE-NG lab, aligned to the zone/IP plan in
 
 | Zone | Subnet | Nodes |
 |------|--------|-------|
-| Simulated internet | 203.0.113.0/24 | `RED-EXT-01`, `SIM-EXT` |
+| Simulated internet | 203.0.113.0/24 | `SIM-EXT`, Red's attacker (Docker) |
 | DMZ | 172.16.10.0/24 | `WEB-01`, `AI-01` (Docker) |
 | Users VLAN | 10.10.20.0/24 | `WS-01`, `WS-02` |
 | Servers VLAN | 10.10.30.0/24 | `DC-01`, `APP-01` (Docker) |
 | SOC | 10.10.40.0/24 | `SIEM`, `IDS`, `SOAR` (Docker) |
 | Management | 10.10.99.0/24 | `JUMP-01` |
-| Control plane (OOB) | 192.168.100.0/24 | `ORCH-01`, `GRC-01`, `BLUE-SOC-01`, `RED-OPS-01`, `CTRL-*` |
+| Control plane (OOB) | 192.168.100.0/24 | `CTRL-*`; GRC, the orchestrator, Red and the SOC console (Docker) |
 
 Infrastructure that spans zones: `FW-EDGE_FortiGate`, `FW-CORE`, `FW-CTRL`,
 `INET-RTR`, `CORE-SW`, `CTRL-GRC`, `CTRL-RED`, `CTRL-BLUE`.
@@ -21,25 +21,23 @@ Infrastructure that spans zones: `FW-EDGE_FortiGate`, `FW-CORE`, `FW-CTRL`,
 ## Link map
 
 ```
-Net (internet) ── INET-RTR fa0/0
-                  INET-RTR fa0/1 ── FortiGate port1
+DOCKER-INTERNET (cloud pnet5) ── INET-RTR fa0/0, SIM-EXT
+INET-RTR fa0/1 ── FortiGate port1
 
 FortiGate port2 ── FW-CORE vtnet0
 FortiGate port3 ── DOCKER-DMZ        (cloud pnet6: WEB-01, AI-01)
 
 FW-CORE vtnet1 ── CORE-SW eth8
 
-CORE-SW eth0 ── WS-01        eth2 ── DOCKER-SIEM (cloud pnet9)
+CORE-SW eth0 ── WS-01        eth2 ── DOCKER-SOC  (cloud pnet9)
 CORE-SW eth1 ── WS-02        eth3 ── DOCKER-IDS  (cloud pnet8, mirror port)
 CORE-SW eth5 ── DC-01        eth6 ── DOCKER-APP  (cloud pnet7: APP-01)
 CORE-SW eth7 ── JUMP-01      eth9 ── FW-CTRL vtnet0
 
-FW-CTRL vtnet1 ── CTRL-GRC  fa1/0   (fa0/0 ── GRC-01,  fa0/1 ── ORCH-01)
-FW-CTRL vtnet2 ── CTRL-RED  fa0/0   (fa0/1 ── RED-OPS-01)
+FW-CTRL vtnet1 ── CTRL-GRC  fa1/0   (fa0/0 ── DOCKER-GRC, cloud pnet1)
+FW-CTRL vtnet2 ── CTRL-RED  fa0/0   (fa0/1 ── DOCKER-RED, cloud pnet2)
 FW-CTRL vtnet3 ── VPN-FABRIC (cloud pnet3, cross-host) ── CTRL-BLUE eth1
-CTRL-BLUE eth0 ── DOCKER-SOC (cloud pnet9) ── BLUE-SOC-01
-
-Net (internet) ── RED-EXT-01, SIM-EXT   (external attackers)
+CTRL-BLUE eth0 ── DOCKER-SOC (cloud pnet9)
 ```
 
 ## SRS module mapping
@@ -57,6 +55,8 @@ Zone ↔ Pandemonium component:
 - GRC + ORCH = coach (orchestrator) + scribe (report / ledger / traceability)
 
 ## Fixes applied to the draft topology
+
+`RED-EXT-01`, `RED-OPS-01` and `BLUE-SOC-01` below are roles that now run in Docker, not nodes in the drawing.
 
 1. **Naming** — external attacker = `RED-EXT-01`, internal red host =
    `RED-OPS-01`, control router stays `CTRL-RED`. (The draft table in

@@ -258,6 +258,13 @@ hits for the encoded command, certutil and WMI tests. These are single harmless 
 not a full attack, and all test items were removed. No false alarm rate was measured. AS-REP roasting, DCSync
 and lsass access were not tested here.
 
+## The final drawing, 21:42 to 21:50
+
+After the drawing was matched to the team's (13 nodes, 18 networks), FW-CORE, CORE-SW, CTRL-BLUE and WS-01 were
+started again. FW-CORE's static routes were still there and WS-01 reported to Wazuh. The same harmless web attack from
+WS-01, with Blue as in main 01c12a8 (the same package as 467a2c1), gave one case with 6 detections, and SOAR proposed
+isolating 10.10.20.21 as a dry run. The SSH sign-in raised no false `/etc/shadow` case. DC-01 was not started again.
+
 ## FortiGate logs
 
 Not proven. A stand-in for the FortiGate never reached FW-CORE, so no log came through the new UDP 514 rule.
