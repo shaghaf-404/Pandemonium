@@ -1,8 +1,18 @@
 positive:
   - name: cat /etc/shadow
     event: {sensor: wazuh, category: audit, kind: alert, source: {user: "1001"}, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/bin/cat, command: cat /etc/shadow}}
+  - name: program with a trusted name in the wrong folder
+    event: {sensor: wazuh, category: audit, kind: alert, source: {user: "1001"}, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /tmp/wazuh-modulesd}}
 negative:
   - name: passwd changing a password
     event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/bin/passwd}}
   - name: FIM change report without an audit record
     event: {sensor: wazuh, category: fim, kind: alert, details: {file: /etc/shadow, fim_event: modified}}
+  - name: sshd-session checking a login
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/lib/openssh/sshd-session}}
+  - name: systemd-executor starting a service
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /usr/lib/systemd/systemd-executor}}
+  - name: Wazuh agent inventory scan
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /var/ossec/bin/wazuh-modulesd}}
+  - name: Wazuh agent file integrity scan
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/shadow, image: /var/ossec/bin/wazuh-syscheckd}}

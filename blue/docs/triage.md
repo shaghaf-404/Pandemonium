@@ -181,6 +181,32 @@ The main run used hybrid retrieval. Source: `experiments/e6-llm-triage/`.
 
 A valid citation means the evidence and the technique exist. It does not mean the conclusion is right.
 
+### Why technique agreement is only 24%
+
+The score covers the 25 incidents that have a reference technique, and 6 answers match by parent technique. Each row
+is in `experiments/e6-llm-triage/incidents.csv`; nothing was re-run or re-scored for this breakdown.
+
+| Was the right technique among the ones the model could choose? | Incidents | Right answer |
+|---|---|---|
+| Yes | 12 | 6 (50%) |
+| No | 13 | 0 |
+
+* **Most of the loss is before the model answers.** The model may only choose from the techniques on the rule that
+  fired and on the ATT&CK pages retrieval found. For 13 of 25 incidents the right one was in neither, so no model could
+  have scored above 48% on this input.
+* **It follows the detector.** Incidents found by a rule carry the rule's technique: it was available in 11 of 12, and
+  5 of 12 answers match. Incidents found only by ML carry no technique, only flow features. It was available in 1 of
+  13, and 1 of 13 matches. The model then mostly guessed a flood or a brute force.
+* **The model still picks wrong half the time when it could be right.** Both port scans found by a rule were
+  called port knocking (T1205.001) instead of T1046.
+* **The reference is coarse.** It comes from the dataset's class names, not from an analyst. All five UNSW-NB15 SMB
+  fuzzing incidents have the reference T1595.002, vulnerability scanning; two were answered T1190, exploiting a public
+  application, and count as wrong.
+
+What this means in use: the technique SOAR uses comes from the detectors, never from the model. The model's own pick is
+shown beside it as advice. The first improvement to try is better candidates for ML-only incidents, then a larger model. Neither has been
+tested.
+
 ### Are the explanations right?
 
 * **Rules** show the fields that matched, so the explanation is the rule's own condition.

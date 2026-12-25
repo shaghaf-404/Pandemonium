@@ -85,6 +85,26 @@ def test_manager_reads_sensor_output():
     assert "/var/log/pandemonium/ingest/zeek-notice.json" in locations
 
 
+def test_live_suricata_can_widen_external_net_and_replays_cannot():
+    services = _compose()["services"]
+    arg = "vars.address-groups.EXTERNAL_NET=${SURICATA_EXTERNAL_NET:-!$$HOME_NET}"
+    assert arg in services["suricata"]["command"]
+    assert "EXTERNAL_NET" not in str(services["suricata-offline"])
+    base = yaml.safe_load((CONFIGS / "suricata" / "pandemonium.yaml").read_text(encoding="utf-8"))
+    assert base["vars"]["address-groups"]["EXTERNAL_NET"] == "!$HOME_NET"      # the default is the file's own value
+
+
+def test_wazuh_groups_are_handed_to_the_wazuh_user():
+    assert "./configs/wazuh/entrypoint:/entrypoint-scripts:ro" in _compose()["services"]["wazuh.manager"]["volumes"]
+    script = (CONFIGS / "wazuh" / "entrypoint" / "10-shared-groups.sh").read_bytes()
+    assert b"chown -R wazuh:wazuh" in script and b"\r" not in script
+
+
+def test_audit_rules_survive_a_missing_folder():
+    lines = (CONFIGS / "auditd" / "pandemonium.rules").read_text(encoding="utf-8").splitlines()
+    assert "-i" in lines and lines.index("-i") < next(i for i, x in enumerate(lines) if x.startswith("-w"))
+
+
 def test_suricata_local_rules_sids():
     sids = []
     for line in (CONFIGS / "suricata" / "rules" / "local.rules").read_text().splitlines():

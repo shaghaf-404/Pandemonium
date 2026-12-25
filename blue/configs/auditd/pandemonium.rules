@@ -9,6 +9,10 @@
 -D
 -b 8192
 -f 1
+## Skip a rule that this host cannot take instead of dropping the rest of the
+## file: the canary watch at the end needs /srv/pii, which only APP-01 has.
+## `auditctl -l` shows what really loaded; reload after creating the folder.
+-i
 
 ## Synthetic PII folder (S5): every read, write and permission change.
 -w /srv/pii -p r -k audit-wazuh-r

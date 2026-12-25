@@ -52,8 +52,8 @@ FW-CORE logged 426 blocked packets from WS-01.
 * This is one run.
 
 Also seen that day in Wazuh: OPNsense and VyOS logs, an audit event from WS-01, and from a real Windows Server 2022 some
-Application events and one Security event (4616, time changed). No System or Sysmon events were seen from it, and it is not
-a domain controller, so there are no Active Directory events.
+Application events and three Security events (4625 and 4624, a failed and a successful sign-in; 4616, time changed). No
+System or Sysmon events were seen from it, and it is not a domain controller, so there are no Active Directory events.
 
 ## Before and after in the Docker lab
 

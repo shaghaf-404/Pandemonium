@@ -237,12 +237,25 @@ def _contract_ts(v: str | None) -> str | None:
 # --------------------------------------------------------------------------- sections
 
 
+def _applied_live(actions: list[dict[str, Any]]) -> bool:
+    """True once a live action was really sent; a live proposal alone changed nothing."""
+    return any(a["mode"] == "live" and (a.get("timeline") or {}).get("t_contain") for a in actions)
+
+
+def _mode_text(actions: list[dict[str, Any]]) -> tuple[str, str]:
+    """(short badge, full sentence) on whether anything was sent to a device."""
+    if _applied_live(actions):
+        return "containment ran live", "Containment ran live."
+    if any(a["mode"] == "live" for a in actions):
+        return "live action not applied", "A live action was proposed, but no containment has been applied."
+    return "dry run: nothing was sent", ("Dry-run only: every call below was rendered exactly as it would be sent, "
+                                         "and nothing was sent.")
+
+
 def sections(data: dict[str, Any]) -> list[tuple[str, list[tuple[str, Any]]]]:
     case, facts, inc = data["case"], data["case"]["facts"], data["case"]["incident"]
-    live = [a for a in data["actions"] if a["mode"] == "live"]
     s: list[tuple[str, list[tuple[str, Any]]]] = []
-    mode_note = ("Containment ran live." if live else
-                 "Dry-run only: every call below was rendered exactly as it would be sent, and nothing was sent.")
+    mode_note = _mode_text(data["actions"])[1]
     s.append(("1. Incident summary", [
         ("kv", [("Incident", case["case_id"]), ("Status", case["status"]), ("Environment", case["env"]),
                 ("Source of the incident", case.get("dataset")), ("Exercise run", inc.get("exercise_run_id")),
@@ -471,7 +484,6 @@ def to_html(data: dict[str, Any], css_href: str | None = None, back: str | None 
     e = html.escape
     case, facts, inc = data["case"], data["case"]["facts"], data["case"]["incident"]
     acts = data["actions"]
-    live = any(a["mode"] == "live" for a in acts)
     a0 = acts[0] if acts else None
     t0 = a0["timeline"] if a0 else {}
     style = f"<link rel='stylesheet' href='{e(css_href)}'>" if css_href else f"<style>{CSS}</style>"
@@ -482,7 +494,7 @@ def to_html(data: dict[str, Any], css_href: str | None = None, back: str | None 
            f"<title>Incident report {e(case['case_id'])}</title>{style}</head><body><article class='rp'>",
            f"<header class='rp-head'><div class='rp-kicker'>Incident report / NIST SP 800-61r3</div><h1>{e(title)}</h1>"
            f"<div class='rp-meta'><span class='pill {pill}'>{e(status)}</span><code>{e(case['case_id'])}</code>"
-           f"<span>environment {e(case['env'])}</span><span>{'containment ran live' if live else 'dry run: nothing was sent'}</span>"
+           f"<span>environment {e(case['env'])}</span><span>{e(_mode_text(acts)[0])}</span>"
            f"<span>opened {e(str(case.get('created_at') or '')[:19].replace('T', ' '))} UTC</span></div></header>"]
     if back:
         out.append(f"<nav class='rp-nav'><a href='{e(back)}'>&larr; back to the case</a><a href='/reports'>all reports</a>"

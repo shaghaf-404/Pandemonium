@@ -234,3 +234,17 @@ def test_evtx_record_goes_through_the_wazuh_path():
     rs = RuleSet.load(ruletest.SIGMA_DIR)
     fired = {d["rule_title"] for d in ruletest.run_events(rs, [event])}
     assert any("Kerberoasting" in t for t in fired) and any("honey" in t.lower() for t in fired), fired
+
+
+def test_incident_takes_the_first_address_any_detection_brings():
+    from pandemonium_blue.correlate import incidents_from_detections
+
+    def det(n, minute, ip):
+        t = f"2026-12-25T11:{minute:02d}:00Z"
+        return {"detection_id": f"det-{n:016x}", "layer": "rule", "detector": "sigma:x", "rule_title": f"r{n}",
+                "severity": "high", "mitre_techniques": [], "timestamp": t, "t_detect": t, "exercise_run_id": "run-0001",
+                "asset_id": "WS-01", "dataset": None, "source": {"ip": ip} if ip else {}, "event_ids": []}
+    host, net, later = det(1, 0, None), det(2, 1, "10.10.20.21"), det(3, 2, "10.10.20.22")
+    inc, = incidents_from_detections([later, net, host])
+    assert inc["source_ip"] == "10.10.20.21"
+    assert inc["incident_id"] == incidents_from_detections([host])[0]["incident_id"]

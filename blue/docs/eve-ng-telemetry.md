@@ -75,6 +75,7 @@ Then in `blue/.env`:
 SENSOR_NETWORK_MODE=host
 SENSOR_IFACE=ens4
 SENSOR_NAME=ids-01
+SURICATA_EXTERNAL_NET=any
 BLUE_BIND_ADDR=10.10.40.11
 ```
 
@@ -129,6 +130,9 @@ sudo apt-get install -y auditd
 sudo cp blue/configs/auditd/pandemonium.rules /etc/audit/rules.d/
 sudo augenrules --load && sudo auditctl -l | head
 ```
+
+A host without `/srv/pii` skips the canary file rule and loads the rest. After creating the folder, run
+`augenrules --load` again.
 
 ### Windows (PowerShell as administrator)
 

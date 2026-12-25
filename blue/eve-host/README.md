@@ -19,8 +19,9 @@ These steps were done by hand there and are **not** in the scripts:
 
 - Routes to the lab networks, needed after every EVE start:
   `for n in 10.10.20.0/24 10.10.30.0/24 10.10.99.0/24; do ip route replace $n via 10.10.40.1 dev pnet9; done`
-- Suricata's `EXTERNAL_NET` set to `any`. With the default, most web attack rules skip attacks between two lab networks.
-- Owner and mode of Wazuh's `lab-*` shared folders. See `../docs/known-limits.md`.
+
+Two more steps done by hand that day are now automatic: Suricata's `EXTERNAL_NET` is `any` in `eve.env`, and the Wazuh
+container gives its `lab-*` shared folders to the right user. See `../docs/known-limits.md`.
 
 ## Steps
 
