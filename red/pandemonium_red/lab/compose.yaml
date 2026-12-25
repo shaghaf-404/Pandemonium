@@ -1,0 +1,36 @@
+# Pandemonium Red — embedded victim lab.
+#
+# Brought up by `pandemo lab up`. Pulls ONE prebuilt image from the registry
+# and publishes the deliberately-vulnerable apps on 127.0.0.1 so the native
+# `pandemo` tool can attack them. The tool orchestrates Docker; it does not
+# contain a Docker engine, so the host must have Docker installed.
+name: pandemo-lab
+
+x-img: &img ghcr.io/shaghaf-404/pandemonium-targets:${PANDEMO_TARGETS_TAG:-latest}
+
+services:
+  web-01:                       # Web & Session engine  ->  pandemo webcheck http://localhost:3000/
+    image: *img
+    command: ["webapps.py", "vuln", "--host", "0.0.0.0", "--port", "3000"]
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+
+  ai-01:                        # LLM & RAG engine      ->  pandemo llmcheck http://localhost:8081/
+    image: *img
+    command: ["llm_rag_app.py", "vulnerable-chatbot", "--host", "0.0.0.0", "--port", "80"]
+    ports: ["127.0.0.1:8081:80"]
+    restart: unless-stopped
+
+  app-01:                       # Access Control engine ->  pandemo accesscheck http://localhost:8080/
+    image: *img                 # also hosts the API on :8090 (app-01-api shares its netns)
+    command: ["access_control_app.py", "vulnerable", "--host", "0.0.0.0", "--port", "80"]
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8090:8090"
+    restart: unless-stopped
+
+  app-01-api:                   # Mobile/API engine     ->  pandemo apicheck http://localhost:8090/
+    image: *img
+    command: ["vuln_api.py", "vulnerable", "--host", "0.0.0.0", "--port", "8090"]
+    network_mode: "service:app-01"
+    restart: unless-stopped
