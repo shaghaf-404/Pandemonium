@@ -73,7 +73,14 @@ Wazuh 4.14.11 (manager and indexer) and Suricata 8.0.8 run in Docker on the EVE 
 ## VPN
 
 On 2026-12-25 ZeroTier was installed on this EVE host and had joined the team network. It was not yet
-authorised and not tested between hosts. It is bridged into pnet3, while VPN-FABRIC in the drawing uses pnet1, so no node is connected to it yet.
+authorised and not tested between hosts. It is bridged into pnet3.
+
+Decided with Sheghaf on 2026-12-25, not yet applied in this drawing:
+
+- VPN-FABRIC carries only the control network, 192.168.100.0/24, on Cloud3 (pnet3). The drawing still has
+  it on pnet1.
+- INET-RTR does not connect to it. The drawing still has that link.
+- CTRL-BLUE eth1 connects to it for a ping test. The drawing still connects eth1 to FW-CTRL.
 
 ## Removed from the files here
 
