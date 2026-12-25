@@ -35,6 +35,7 @@ from .engines import (
     ClickjackingProbe,
     HttpClient,
     LLMRagConfig,
+    LLMRagError,
     OOBServer,
     RequestBudget,
     SessionHijackProbe,
@@ -238,7 +239,7 @@ def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) ->
     if settings.get("llm_config"):
         try:
             llm_config = _load_llm_config(settings["llm_config"])
-        except (OSError, ValueError, json.JSONDecodeError, KeyError) as exc:
+        except LLMRagError as exc:
             print(_bad(f"  LLM/RAG config could not be loaded: {exc}"))
             return 2
     # The offline demo keeps its mock targets: no real HTTP engine traffic there.
@@ -489,9 +490,17 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
 
 
 def _load_llm_config(path: str) -> LLMRagConfig:
-    """Load an operator-supplied M02-04 JSON config (synthetic lab data only)."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return LLMRagConfig.from_dict(data)
+    """Load an operator-supplied M02-04 JSON config (synthetic lab data only).
+
+    Every unusable file is reported as ``LLMRagError``.
+    """
+    try:
+        config = LLMRagConfig.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise LLMRagError(f"{type(exc).__name__}: {exc}") from exc
+    if not config.configured:
+        raise LLMRagError("the config has no targets")
+    return config
 
 
 def _run_llmcheck(settings: dict, allowlist, args) -> int:
@@ -512,7 +521,7 @@ def _run_llmcheck(settings: dict, allowlist, args) -> int:
                 return 2
             try:
                 config = _load_llm_config(args.config)
-            except (OSError, ValueError, json.JSONDecodeError, KeyError) as exc:
+            except LLMRagError as exc:
                 print(_bad(f"  LLM/RAG config could not be loaded: {exc}"))
                 return 2
             target_label = f"{len(config.targets)} configured endpoint(s)"
