@@ -9,6 +9,7 @@ from pandemonium_blue.cli import main
 from pandemonium_blue.detect import lateral
 from pandemonium_blue.normalize import AssetInventory, Normalizer
 from pandemonium_blue.soar import abuse, autonomy, watch
+from pandemonium_blue.soar.engine import SoarError
 
 BLUE = Path(__file__).resolve().parents[1]
 T0 = datetime(2026, 12, 8, 10, 0, 0, tzinfo=timezone.utc)
@@ -80,6 +81,47 @@ def test_detections_match_the_schema():
 ], ids=["order", "window", "reply", "jump", "normal", "refused", "service", "outbound"])
 def test_normal_shapes_stay_quiet(records):
     assert lateral.detect(_events(records)) == []
+
+
+def _device(sec, src, host):
+    """A device's sign-in line over syslog: its name is there, its address is not."""
+    _, rec = _sshd(sec, src, host, None)
+    rec.update(agent={"id": "000", "name": "wazuh.manager"}, manager={"name": "wazuh.manager"}, location="172.25.0.1",
+               predecoder={"hostname": host, "program_name": "sshd"})
+    return "wazuh", rec
+
+
+@pytest.mark.parametrize("second", [_device(90, "10.10.99.4", "ctrl-blue"), _conn(90, "192.168.100.34", "10.10.40.30", 22)],
+                         ids=["syslog", "zeek"])
+def test_a_chain_through_a_switch_is_one_path(second):
+    d, = lateral.detect(_events([_device(0, WS1, "core-sw"), second]))
+    assert d["explanation"]["matched"]["path"] == ["WS-01", "CORE-SW", "CTRL-BLUE"]
+    assert d["severity"] == "high" and d["asset_id"] == "WS-01"      # GRC lists no network device
+
+
+def test_a_device_is_one_node_whichever_address_it_uses():
+    ev = _events([_conn(0, WS1, "10.10.99.1", 22), _conn(60, "10.10.30.1", DC, 445)])
+    d, = lateral.detect(ev)
+    assert d["explanation"]["matched"]["path"] == ["WS-01", "FW-CORE", "DC-01"] and d["asset_id"] == "DC-01"
+    moves = _events([_conn(0, "10.10.20.1", "10.10.99.1", 22)])
+    assert lateral.sessions(moves) == []                             # the device talking to itself
+
+
+def test_an_admin_on_the_jump_host_may_use_the_switch():
+    assert lateral.detect(_events([_device(0, JUMP, "core-sw"), _device(60, JUMP, "ctrl-blue")])) == []
+
+
+def test_soar_refuses_to_isolate_a_network_device(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORTIGATE_TOKEN", "test-token-not-real")
+    soar, _ = abuse._soar(tmp_path)
+    recs = [_device(0, WS1, "core-sw"), _device(90, "10.10.99.4", "ctrl-blue")]
+    w = watch.Watcher(soar, lambda since: [(c, f"r{i}", r) for i, (c, r) in enumerate(recs)], env="lab", window=3600,
+                      clock=lambda: T0.timestamp() + 600, log=lambda m: None)
+    assert w.poll()["opened"] == 1
+    case = soar.store.cases()[0]
+    assert case["facts"]["asset_id"] == "WS-01"
+    with pytest.raises(SoarError, match="protected"):
+        soar.propose(case["case_id"], "isolate_host_core")
 
 
 def test_a_kerberos_ticket_is_not_a_logon():
