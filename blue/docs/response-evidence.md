@@ -4,7 +4,7 @@ For SRS M07 and the CNC 411 demo. Each row names the file or test behind it.
 
 | Word | Meaning |
 |---|---|
-| Measured | The change was made on running machines and checked from outside. "Docker lab" is `docker/soarlab/`: Linux containers behind an iptables firewall. |
+| Measured | The change was made on running machines and checked from outside. "Docker lab" is `docker/soarlab/`: Linux containers behind an iptables firewall. "EVE lab" is the team's EVE-NG topology. |
 | Replayed | Recorded logs went through the real detection code. |
 | Dry run | The exact vendor call was built and shown. Nothing was sent. |
 | Assumed | A model input, not an observation. |
@@ -13,17 +13,49 @@ For SRS M07 and the CNC 411 demo. Each row names the file or test behind it.
 
 | Item | Docker lab (measured) | EVE-NG or vendor device |
 |---|---|---|
-| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | FortiGate and OPNsense calls: dry run |
+| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured once** on a real FW-CORE (below). FortiGate: dry run |
 | Account containment | `disable_ad_account` 8 of 8, on a Linux account that stands in for AD | `Disable-ADAccount`: dry run |
 | Host isolation | `kill_process_isolate_endpoint` 7 of 7, `quarantine_switchport` 8 of 8 | Wazuh active response and Cisco IOS: dry run |
-| Human approval | Enforced in every run. In drills a script gives it | The approval times in `experiments/e7-approval` are assumed |
+| Human approval | Enforced in every run. In drills a script gives it | A person approved the EVE run after 262 s. The approval times in `experiments/e7-approval` are assumed |
 | False positives | Reject closes the case, records the rule in `var/soar/feedback/false_positives.jsonl` and reports it to GRC (`test_priority_delivery`) | same code |
-| Rollback | 47 of 47 drills, 9 of 9 chains | FortiGate, OPNsense, IOS and AD undo calls: dry run |
+| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured once. FortiGate, IOS and AD undo calls: dry run |
 | Protected assets | 38 of 38 attacks on SOAR held (`experiments/p5-soar/abuse.csv`) | same guards |
 
 Drill counts are in `experiments/p5-soar/drills.csv`, chains in `chains.csv`.
 
-## Before and after
+## A real firewall in the EVE lab
+
+On 25 December 2026 the attack ran from WS-01, a real Debian host, against a stand-in web server in the servers network.
+Blue opened the case by itself about 19 s after the first alert and proposed `isolate_host_core`. Kareem approved it in
+the console, SOAR changed FW-CORE (OPNsense 26.7), and Kareem rolled it back.
+
+| Step | Cairo time | Duration |
+|---|---|---|
+| First high alert | 13:46:55 | |
+| Approved by a person | 13:52:00 | waited 262 s |
+| FW-CORE blocked WS-01 | 13:52:04 | 3.9 s to apply; MTTC 308.8 s |
+| Rolled back by a person | 14:10:19 | 0.6 s to apply; MTTR 1,095.8 s |
+
+| Check, made from the hosts | Before | While isolated | After rollback |
+|---|---|---|---|
+| WS-01 reaches the web server | yes | no | yes, about 1 s later |
+| WS-01 reaches the SOC | yes | no | |
+| The SOC reaches WS-01 | | yes | |
+
+FW-CORE logged 426 blocked packets from WS-01.
+
+* **SOAR's own check failed.** Its request to read the block list carried a JSON header without a body, and OPNsense
+  answered 400. The state was `verify_failed`, so the case counts as `partially_contained`. The block itself was proven by
+  the connection tests above. The header is fixed since (`test_https_call_announces_json_only_with_a_body`), but the fix has
+  not run against the real firewall.
+* The MTTR is long because the block was held on purpose to record the "while isolated" column.
+* This is one run.
+
+Also seen that day in Wazuh: OPNsense and VyOS logs, an audit event from WS-01, and from a real Windows Server 2022 some
+Application events and one Security event (4616, time changed). No System or Sysmon events were seen from it, and it is not
+a domain controller, so there are no Active Directory events.
+
+## Before and after in the Docker lab
 
 A containment counts only if the attack step fails afterwards. A rollback counts only if normal access returns.
 
@@ -76,6 +108,7 @@ pandemonium-blue grc kpis --out grc-kpis.csv             # MTTD, MTTC, MTTR and 
 
 ## Still open
 
-* A SOAR containment that changes a real FortiGate, OPNsense, switch or domain controller.
-* Windows events from a live domain controller.
+* A SOAR containment that changes a real FortiGate, switch or domain controller.
+* A second OPNsense run in which SOAR's own check passes.
+* Active Directory events from a live domain controller.
 * A re-test with a verified Red finding.
