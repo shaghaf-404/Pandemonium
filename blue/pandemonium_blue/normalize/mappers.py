@@ -367,6 +367,18 @@ def _lenient_ip(value: Any) -> str | None:
         return None  # Windows writes "::1", "-" or host names here; not fatal for a host alert.
 
 
+def _syslog_device(alert: dict[str, Any]) -> str | None:
+    """Name of the device that sent a syslog line to the manager.
+
+    Wazuh books such lines on itself and keeps only the sender's address, which
+    is Docker's own gateway when the manager runs in a container. The device's
+    name is in the syslog header. A file path as location is not syslog input.
+    """
+    if _lenient_ip(alert.get("location")) is None:
+        return None
+    return _str(get(alert, "predecoder.hostname"))
+
+
 def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     if not isinstance(alert.get("rule"), dict):
         raise MappingError("wazuh alert without rule")
@@ -403,7 +415,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     src_ip = _lenient_ip(_first(data, _SRC_IP_KEYS))
     dst_ip = _lenient_ip(_first(data, _DST_IP_KEYS))
     agent_host = agent.get("name") if agent.get("id") not in (None, "000") else (
-        get(alert, "manager.name") or agent.get("name"))
+        _syslog_device(alert) or get(alert, "manager.name") or agent.get("name"))
     source = Endpoint(ip=src_ip, port=_lenient_port(_first(data, _SRC_PORT_KEYS)),
                       user=_str(_first(data, _SRC_USER_KEYS)))
     if dst_ip is not None:
@@ -422,7 +434,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     event = BlueEvent(
         event_id=make_event_id(alert), timestamp=iso(arrival), sensor=sensor,
         category=cats.wazuh_category(groups), raw_ref=raw_ref, source=source, destination=destination,
-        kind=kind, observer=agent.get("name"), protocol=proto_name(data.get("protocol")) if data.get("protocol") else None,
+        kind=kind, observer=agent_host, protocol=proto_name(data.get("protocol")) if data.get("protocol") else None,
         severity=severity_from_level(rule.get("level")), rule_id=str(rule.get("id")) if rule.get("id") else None,
         rule_name=rule.get("description"), message=rule.get("description"),
         mitre_technique=technique(mitre_ids),

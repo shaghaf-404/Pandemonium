@@ -375,3 +375,17 @@ def test_grc_inventory_with_ip_or_url(tmp_path):
     p = tmp_path / "a.json"
     p.write_text(json.dumps([{"asset_id": "APP-01", "ip_or_url": "10.10.30.20", "criticality_tier": "critical"}]))
     assert AssetInventory.load(p).lookup("10.10.30.20").asset_id == "APP-01"
+
+
+def test_syslog_device_keeps_its_own_name_behind_a_docker_gateway():
+    alert = {"timestamp": "2026-12-25T11:02:09.134+0000", "id": "1.1",
+             "rule": {"id": "5715", "level": 3, "description": "sshd: authentication success.",
+                      "groups": ["syslog", "sshd", "authentication_success"]},
+             "agent": {"id": "000", "name": "wazuh.manager"}, "manager": {"name": "wazuh.manager"},
+             "predecoder": {"hostname": "core-sw", "program_name": "sshd"}, "decoder": {"name": "sshd"},
+             "data": {"srcip": "10.10.99.10", "dstuser": "vyos"}, "location": "172.25.0.1"}
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh(alert, "t:1").event
+    assert ev.destination.host == "core-sw" and ev.observer == "core-sw"
+    own = {**alert, "location": "/var/log/auth.log"}            # the manager's own log file
+    assert map_wazuh(own, "t:2").event.destination.host == "wazuh.manager"

@@ -12,6 +12,7 @@ Found on 25 December 2026 by running Blue beside the EVE-NG lab.
 | The audit rules failed to load when `/srv/pii` was missing | A rule the host cannot take is skipped | Real `auditctl` and `augenrules`: exit code 1 before, 0 after |
 | The case report said "Containment ran live." for a live proposal nobody had approved | It says so only after an action was applied | `test_soar` |
 | Suricata's `EXTERNAL_NET` leaves out the lab networks, so most web attack rules skip attacks between two of them | `SURICATA_EXTERNAL_NET=any` for the live sensor, set in `eve-host/eve.env`. The default and the dataset replays are unchanged | The real 8.0.8 image on one internal request: 0 alerts by default, 1 with `any` |
+| On the EVE host, Wazuh gives `172.25.0.1` as the location of all device logs, because Docker there forwards them from its own address. Blue's cases then named the manager instead of the device | Blue takes the device's name from the log line's header. Wazuh's own screens still show the address | `test_normalize`, and test log lines through a running Wazuh |
 
 The address fix works inside one incident. If the host alert and the network alert reach the watcher in different polls,
 they open two cases, and only the second one has the address.
@@ -20,6 +21,5 @@ they open two cases, and only the second one has the address.
 
 | Limit | Effect | Way around it |
 |---|---|---|
-| On the EVE host, Wazuh shows `172.25.0.1` as the location of all device logs, because Docker there forwards them from its own address | The sender's address is hidden | Use the host name in the log line |
 | The scan rule needs 30 ports in a minute and Zeek records | A small scan of 6 ports was not detected | None; lowering it would raise false alarms |
 | The lateral movement graph has no measured false-alarm rate | A person must judge each alert | SOAR never acts on it alone |
