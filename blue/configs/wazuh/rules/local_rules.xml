@@ -126,3 +126,93 @@
     <options>no_full_log</options>
   </rule>
 </group>
+
+<!-- Domain controller events that Wazuh's stock rules keep silent (60103, level 0).
+     These rules only make them alerts. Blue's Sigma rules win_asrep_roasting and win_dcsync decide. -->
+<group name="windows,windows_security,pandemonium,">
+  <!-- 4768: a Kerberos ticket was given without pre-authentication -->
+  <rule id="100310" level="5">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4768$</field>
+    <field name="win.eventdata.preAuthType">^0$</field>
+    <description>Kerberos ticket without pre-authentication for $(win.eventdata.targetUserName) from $(win.eventdata.ipAddress)</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1558.004</id>
+    </mitre>
+  </rule>
+
+  <!-- 4662: directory replication rights used by an account that is not a computer account -->
+  <rule id="100311" level="5">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4662$</field>
+    <field name="win.eventdata.properties" type="pcre2">(?i)(1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c)</field>
+    <field name="win.eventdata.subjectUserName" type="pcre2" negate="yes">\$$</field>
+    <description>Directory replication requested by $(win.eventdata.subjectUserName)</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1003.006</id>
+    </mitre>
+  </rule>
+</group>
+
+<!-- More Windows events that Blue's Sigma rules read and the stock rules keep at level 0.
+     Blue only sees events that Wazuh turns into alerts, so without these the matching Sigma
+     rules cannot fire on live logs. Level 3 or 4 means "keep it", not "this is an attack": a stock
+     rule with a higher level still wins, and Blue decides. -->
+<group name="windows,windows_security,pandemonium,">
+  <!-- 4769 with RC4, not for a computer account or krbtgt (win_kerberoasting) -->
+  <rule id="100312" level="4">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4769$</field>
+    <field name="win.eventdata.ticketEncryptionType" type="pcre2">(?i)^0x17$</field>
+    <field name="win.eventdata.serviceName" type="pcre2" negate="yes">(?i)(\$$|^krbtgt)</field>
+    <description>Kerberos service ticket with RC4 for $(win.eventdata.serviceName)</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Any use of a honey account (detect/deception/honeytokens.yaml) -->
+  <rule id="100313" level="4">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4648$|^4768$|^4776$</field>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)(adm_helpdesk2|svc_sqlbackup)</field>
+    <description>Honey account $(win.eventdata.targetUserName) used</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100314" level="4">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4769$</field>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)svc_sqlbackup</field>
+    <description>Service ticket for the honey account $(win.eventdata.serviceName)</description>
+    <options>no_full_log</options>
+  </rule>
+</group>
+
+<group name="windows,sysmon,pandemonium,">
+  <!-- Sysmon 1 process, 13 registry value, 17 and 18 named pipe, 21 WMI binding.
+       The 92xxx parents are stock rules at level 0 that would otherwise swallow the event. -->
+  <rule id="100320" level="3">
+    <if_sid>61603, 61615, 61645, 61646, 61649, 92025, 92028, 92042, 92069, 92300</if_sid>
+    <description>Sysmon event $(win.system.eventID) from $(win.eventdata.image)</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Sysmon 10, only when lsass is the target (win_lsass_dump) -->
+  <rule id="100321" level="3">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)lsass\.exe$</field>
+    <description>Sysmon: $(win.eventdata.sourceImage) opened lsass</description>
+    <options>no_full_log</options>
+  </rule>
+</group>
+
+<group name="windows,powershell,pandemonium,">
+  <!-- PowerShell script block log -->
+  <rule id="100322" level="3">
+    <if_sid>91801, 91802, 91807, 91812</if_sid>
+    <field name="win.system.eventID">^4104$</field>
+    <description>PowerShell script block</description>
+    <options>no_full_log</options>
+  </rule>
+</group>

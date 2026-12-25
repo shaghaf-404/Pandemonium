@@ -37,9 +37,9 @@ def _sshd(sec, src, host, ip):
                      "decoder": {"name": "sshd"}, "location": "/var/log/auth.log"}
 
 
-def _logon(sec, src, logon_type):
+def _logon(sec, src, logon_type, code="4624"):
     host, rec = _sshd(sec, src, "dc-01", DC)
-    rec["data"] = {"win": {"system": {"eventID": "4624"},
+    rec["data"] = {"win": {"system": {"eventID": code},
                            "eventdata": {"logonType": logon_type, "ipAddress": src, "targetUserName": "jdoe"}}}
     rec["decoder"] = {"name": "windows_eventchannel"}
     return host, rec
@@ -80,6 +80,12 @@ def test_detections_match_the_schema():
 ], ids=["order", "window", "reply", "jump", "normal", "refused", "service", "outbound"])
 def test_normal_shapes_stay_quiet(records):
     assert lateral.detect(_events(records)) == []
+
+
+def test_a_kerberos_ticket_is_not_a_logon():
+    ev = _events([_logon(0, WS1, None, code="4769"), _logon(5, WS1, "3")])
+    assert [e["category"] for e in ev] == ["auth_success"] * 2
+    assert [s.event["event_id"] for s in lateral.sessions(ev)] == [ev[1]["event_id"]]
 
 
 def test_fan_out_counts_hosts_not_sessions():

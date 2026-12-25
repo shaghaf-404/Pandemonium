@@ -148,11 +148,12 @@ Sysmon with the SwiftOnSecurity config (see `blue/configs/sysmon/README.md`):
 ```
 
 DC-01 needs the advanced audit policy for the S4 event ids (4625, 4769,
-4728, 4732, 4662):
+4728, 4732, 4662, 4768):
 
 ```powershell
 auditpol /set /subcategory:"Logon" /success:enable /failure:enable
 auditpol /set /subcategory:"Kerberos Service Ticket Operations" /success:enable /failure:enable
+auditpol /set /subcategory:"Kerberos Authentication Service" /success:enable /failure:enable
 auditpol /set /subcategory:"Security Group Management" /success:enable
 auditpol /set /subcategory:"Directory Service Access" /success:enable /failure:enable
 ```

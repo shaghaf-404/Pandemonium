@@ -83,6 +83,8 @@ def _kind(event: dict[str, Any]) -> tuple[str, str] | None:
     cat, d = event.get("category"), event.get("details") or {}
     port = (event.get("destination") or {}).get("port")
     if cat == "auth_success":
+        if d.get("event_code") not in (None, 4624):
+            return None                 # Wazuh also files Kerberos tickets (4769) under logon success
         logon = str(d.get("logon_type") or "")
         if logon:                       # Windows: 3 network, 10 remote interactive; the rest are local or services
             return {"3": ("T1021.002", "logon"), "10": ("T1021.001", "logon")}.get(logon)

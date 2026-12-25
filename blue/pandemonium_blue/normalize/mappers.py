@@ -386,13 +386,12 @@ def _single_backslashes(value: Any) -> Any:
     Wazuh's eventchannel decoder escapes them once more than JSON needs, so
     ``C:\\Windows`` arrives as ``C:\\\\Windows`` and path rules miss it. Only a
     value whose every run of backslashes has an even length is touched, which
-    leaves normally written paths alone. A lone pair at the start is a recorded
-    share name (``\\\\srv``; live it has four), so it stays too.
+    leaves normally written paths alone. A lone pair at the start is read as a live
+    pipe name (``\\\\PSEXESVC``), so a recorded bare server name loses one.
     """
     if not isinstance(value, str) or "\\" not in value:
         return value
-    runs = re.findall(r"\\+", value)
-    if any(len(run) % 2 for run in runs) or (runs == ["\\\\"] and value.startswith("\\")):
+    if any(len(run) % 2 for run in re.findall(r"\\+", value)):
         return value
     return value.replace("\\\\", "\\")
 

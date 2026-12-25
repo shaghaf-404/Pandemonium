@@ -13,7 +13,8 @@ Found on 25 December 2026 by running Blue beside the EVE-NG lab.
 | The case report said "Containment ran live." for a live proposal nobody had approved | It says so only after an action was applied | `test_soar` |
 | Suricata's `EXTERNAL_NET` leaves out the lab networks, so most web attack rules skip attacks between two of them | `SURICATA_EXTERNAL_NET=any` for the live sensor, set in `eve-host/eve.env`. The default and the dataset replays are unchanged | The real 8.0.8 image on one internal request: 0 alerts by default, 1 with `any` |
 | On the EVE host, Wazuh gives `172.25.0.1` as the location of all device logs, because Docker there forwards them from its own address. Blue's cases then named the manager instead of the device | Blue takes the device's name from the log line's header. Wazuh's own screens still show the address | `test_normalize`, and test log lines through a running Wazuh |
-| Live Wazuh doubles the backslashes in Windows paths, so rules that match a path missed them. The 49 public attack logs, rewritten in that format, gave 37 caught instead of 42 | The doubled backslashes are undone before the rules run | `test_normalize`. The 49 logs have not been rerun in the live format with this fix |
+| Wazuh drops most Windows events that are not suspicious on their own, and Blue only reads Wazuh's alerts. Of 40 made-up events, one for each positive Windows rule case, 26 never reached Blue, among them AS-REP roasting, DCSync, encoded PowerShell and lsass access | Local Wazuh rules 100310 to 100322 keep the events Blue reads | `test_wazuh_windows`, on the real 4.14.11 image: 38 of 40 now arrive. The other 2 are the ones the agents do not send |
+| Live Wazuh doubles the backslashes in Windows paths, so rules that match a path missed them. The 49 public attack logs, rewritten in that format, gave 37 caught instead of 42 | The doubled backslashes are undone before the rules run | `test_normalize`. The same rule written separately on the lab PC brought the 49 logs back to 42; this version has not been rerun on them |
 
 The address fix works inside one incident. If the host alert and the network alert reach the watcher in different polls,
 they open two cases, and only the second one has the address.
@@ -23,6 +24,7 @@ they open two cases, and only the second one has the address.
 | Limit | Effect | Way around it |
 |---|---|---|
 | The scan rule needs 30 ports in a minute and Zeek records | A small scan of 6 ports was not detected | None; lowering it would raise false alarms |
-| Wazuh raises no alert for the Windows events behind the AS-REP roasting and DCSync rules (4768 and 4662) | Those two rules work on recorded logs but cannot fire live | Local Wazuh rules are being written |
+| The agents do not send Windows events 4656 and 5145, because there are too many | The lsass handle case and the ADMIN$ copy case are not seen that way | Sysmon events 10, 17 and 18 cover most of the same attacks |
+| The Windows rules were checked with made-up events through a real Wazuh, not with attacks on a real domain controller | Live results can be lower | DC-01 also has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
 | Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is not linked. A device's sign-in log gives its name, its next session gives its address, and the asset list has no entry that joins them | Only chains between known hosts raise the alert | Add the device's name and addresses to the asset list |
 | The lateral movement graph has no measured false-alarm rate | A person must judge each alert | SOAR never acts on it alone |
