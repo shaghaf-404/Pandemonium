@@ -82,10 +82,10 @@ def publication_failed(nonce: str, finding_id: str) -> None:
 def observation_payload(*, engine: str, claim: str, check: str, run_id: str,
                         asset: str, probe: str, resource: str, request: dict,
                         observations: object, differential: object,
-                        observed: str) -> dict:
+                        observed: str, version: str = _VERSION) -> dict:
     """Build the non-secret payload an engine signs after a real observation."""
     return {
-        "version": _VERSION,
+        "version": version,
         "engine": engine,
         "claim": claim,
         "check": check,

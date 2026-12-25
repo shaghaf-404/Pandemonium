@@ -1,0 +1,4 @@
+[
+  {"method": "GET", "url": "http://127.0.0.1:8090/api/objects/obj-alice-001"},
+  {"method": "POST", "url": "http://127.0.0.1:8090/graphql", "body": "not-json"}
+]

@@ -43,15 +43,32 @@ class TrustError(PandemoniumRedError):
 #: ``authz_diff`` is the typed authorization differential; ``diff`` is the generic
 #: differential oracle used by Web & Session; ``llm_probe`` is the typed LLM/RAG probe
 #: record (a synthetic canary the probe did not send, or a parsed executable output
-#: context) — a model's own words are never an oracle.
+#: context) — a model's own words are never an oracle. ``authn_diff`` is the typed
+#: authentication-token differential and ``debug_exposure`` the typed debug-route
+#: disclosure record (both introduced with the mobile/API engine).
 ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header", "authz_diff",
-                          "llm_probe"})
+                          "llm_probe", "authn_diff", "debug_exposure"})
 
 #: Claims whose proof must be a typed LLM probe record, not an engine-selected label.
 LLM_CLAIMS = frozenset({"prompt_injection", "prompt_leakage", "rag_isolation",
                         "insecure_output"})
 LLM_ORACLE = "llm_probe"
 LLM_EVIDENCE_VERSION = "llm-v1"
+
+#: Claims whose proof must be a typed authentication-token differential (API engine).
+AUTHN_CLAIMS = frozenset({"jwt"})
+AUTHN_ORACLE = "authn_diff"
+AUTHN_EVIDENCE_VERSION = "authn-v1"
+#: The ways a token can be invalid; each must be re-derivable from the token record.
+AUTHN_CHECKS = frozenset({"expired", "not_yet_valid", "invalid_signature", "alg_none",
+                          "wrong_issuer", "wrong_audience", "malformed"})
+
+#: Claims whose proof must be a typed, canary-backed debug-route disclosure record.
+DEBUG_CLAIMS = frozenset({"debug_endpoint"})
+DEBUG_ORACLE = "debug_exposure"
+DEBUG_EVIDENCE_VERSION = "debug-v1"
+DEBUG_DISCLOSURES = frozenset({"stack_trace", "environment", "configuration",
+                               "debug_console", "test_route", "api_documentation"})
 
 #: probe check -> the claims it may support. A check name is not a free label: it must
 #: be the one the claim needs, and the record must carry the data that check requires.
@@ -112,6 +129,12 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "prompt_leakage": frozenset({LLM_ORACLE}),
     "rag_isolation": frozenset({LLM_ORACLE}),
     "insecure_output": frozenset({LLM_ORACLE}),
+    # API claims use their own typed contracts: an accepted invalid token must be
+    # re-derived from the recorded token, and a debug route must disclose a synthetic
+    # canary or redacted configuration keys. A weak-looking token or a route name alone
+    # supports neither claim.
+    "jwt": frozenset({AUTHN_ORACLE}),
+    "debug_endpoint": frozenset({DEBUG_ORACLE}),
 }
 
 #: Claims whose proof must be a typed differential, not an engine-selected label.
@@ -315,6 +338,342 @@ def resource_in_request(resource: object, request_url: object) -> bool:
     return same_request_target(resource, request_url)
 
 
+_MAX_IDENTITY_BODY = 200_000
+
+
+def _identity_key(name: object) -> bool:
+    """True when a request-body field name can carry a resource identity."""
+    text = str(name or "").strip().lower()
+    if not text:
+        return False
+    return text in _IDENTITY_PARAM_NAMES or text.endswith("id") or text.endswith("_id")
+
+
+def resource_in_request_body(resource: object, body: object) -> bool:
+    """True when ``resource`` is unambiguously bound to a JSON request body.
+
+    Mobile and GraphQL APIs carry object identifiers in JSON bodies and GraphQL
+    variables, not only in the URL. The identity must appear exactly once, under
+    an identity-shaped key, and no other identity key may carry a different value
+    (which would leave the server's choice ambiguous). Non-identity string values
+    that merely equal the identity do not count, and GraphQL ``query`` text is not
+    treated as a binding.
+    """
+    if not isinstance(resource, str) or not resource.strip():
+        return False
+    if not isinstance(body, str) or not body.strip() or len(body) > _MAX_IDENTITY_BODY:
+        return False
+    try:
+        from urllib.parse import unquote
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(data, (dict, list)):
+        return False
+    identity = unquote(resource.strip())
+    hits: list[str] = []
+    conflicts: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, str):
+                    if _identity_key(key):
+                        if value == identity:
+                            hits.append(str(key))
+                        else:
+                            conflicts.append(str(key))
+                    # A GraphQL query string is program text, not a resource binding.
+                elif isinstance(value, (dict, list)):
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    return len(hits) == 1 and not conflicts
+
+
+def resource_bound_in_request(resource: object, request: object) -> bool:
+    """True when the resource identity is unambiguously bound to the request.
+
+    Accepts the URL (path/query) **or** a JSON body / GraphQL variables, so a
+    body-borne object identifier can support an authorization claim without
+    loosening the URL binding rules.
+    """
+    if not isinstance(request, dict):
+        return False
+    url = request.get("url")
+    if isinstance(url, str) and resource_in_request(resource, url):
+        return True
+    body = request.get("body")
+    return resource_in_request_body(resource, body)
+
+
+# --- typed authentication-token evidence ----------------------------------
+
+def _authn_token_problems(check: str, token: object, principal: str,
+                          checked_at: object) -> list[str]:
+    """Re-derive the recorded token defect; the engine's label is not trusted."""
+    if not isinstance(token, dict):
+        return ["authentication evidence has no token record"]
+    problems: list[str] = []
+    digest = token.get("digest")
+    if not isinstance(digest, str) or len(digest) != 64 or any(
+            ch not in "0123456789abcdef" for ch in digest):
+        problems.append("authentication token record has no sha256 digest")
+    if not isinstance(checked_at, (int, float)) or isinstance(checked_at, bool) or checked_at <= 0:
+        problems.append("authentication evidence has no check timestamp")
+    header = token.get("header")
+    claims = token.get("claims")
+    if not isinstance(header, dict):
+        problems.append("authentication token record has no decoded header")
+        header = {}
+    if not isinstance(claims, dict):
+        problems.append("authentication token record has no decoded claims")
+        claims = {}
+    if token.get("defect") != check:
+        problems.append("authentication token defect does not match the check")
+    algorithm = header.get("alg")
+    if check == "alg_none":
+        if not isinstance(algorithm, str) or algorithm.strip().lower() not in {"none", ""}:
+            problems.append("alg_none check is not backed by a header without an algorithm")
+        if token.get("signature_present") is not False:
+            problems.append("alg_none check record still carries a signature")
+    if check == "expired":
+        exp = claims.get("exp")
+        if not isinstance(exp, (int, float)) or isinstance(exp, bool):
+            problems.append("expired check has no numeric exp claim")
+        elif isinstance(checked_at, (int, float)) and exp > checked_at:
+            problems.append("expired token was not expired at check time")
+    if check == "not_yet_valid":
+        nbf = claims.get("nbf")
+        if not isinstance(nbf, (int, float)) or isinstance(nbf, bool):
+            problems.append("not-yet-valid check has no numeric nbf claim")
+        elif isinstance(checked_at, (int, float)) and nbf <= checked_at:
+            problems.append("not-yet-valid token was already valid at check time")
+    if check == "wrong_issuer":
+        expected = token.get("expected_issuer")
+        if not isinstance(expected, str) or not expected.strip():
+            problems.append("wrong-issuer check has no expected issuer")
+        elif claims.get("iss") == expected:
+            problems.append("wrong-issuer token carries the expected issuer")
+    if check == "wrong_audience":
+        expected = token.get("expected_audience")
+        if not isinstance(expected, str) or not expected.strip():
+            problems.append("wrong-audience check has no expected audience")
+        elif claims.get("aud") == expected:
+            problems.append("wrong-audience token carries the expected audience")
+    if check == "invalid_signature":
+        if token.get("signature_valid") is not False:
+            problems.append("invalid-signature check did not record an invalid signature")
+        if not isinstance(token.get("key_id"), str) or not token.get("key_id").strip():
+            problems.append("invalid-signature check has no key identifier")
+        if not isinstance(algorithm, str) or algorithm.strip().lower() in {"none", ""}:
+            problems.append("invalid-signature check needs a signed-token algorithm")
+        if claims.get("sub") != principal:
+            problems.append("invalid-signature token subject does not match the principal")
+    if check == "malformed":
+        parts = token.get("parts")
+        if not isinstance(parts, int) or isinstance(parts, bool) or parts == 3:
+            problems.append("malformed check does not record a non-JWT token shape")
+        if token.get("parsed") is not False:
+            problems.append("malformed check records a parseable token")
+    return problems
+
+
+def authentication_differential_problems(data: object, *, target: str = "",
+                                         observed: str = "") -> list[str]:
+    """Validate the typed differential required for a ``jwt`` claim.
+
+    A suspicious header, an offline decode or a changed status code proves
+    nothing. The record must show the identity's valid token reaching protected
+    server state, the invalid token reaching the *same* protected state, and an
+    unauthenticated control that does not.
+    """
+    if not isinstance(data, dict):
+        return ["authentication claim has no typed differential evidence"]
+    problems: list[str] = []
+    if data.get("version") != AUTHN_EVIDENCE_VERSION:
+        problems.append("authentication differential has an unsupported version")
+    check = data.get("check")
+    if check not in AUTHN_CHECKS:
+        problems.append(f"authentication differential check {check!r} is not a known check")
+        check = ""
+    principal = data.get("principal")
+    if not isinstance(principal, str) or not principal.strip():
+        problems.append("authentication differential has no principal")
+        principal = ""
+    field = data.get("field")
+    if (not isinstance(field, str) or not field.strip()
+            or any(not part.strip() for part in field.split("."))):
+        problems.append("authentication differential has no unambiguous protected field")
+    expected = data.get("baseline_expected")
+    if not isinstance(expected, str) or not expected.strip():
+        problems.append("authentication differential has no protected marker")
+        expected = ""
+    request = data.get("request")
+    if not isinstance(request, dict):
+        problems.append("authentication differential has no request")
+        request = {}
+    else:
+        if request.get("method") not in {"GET", "POST"}:
+            problems.append("authentication differential has no valid request method")
+        url = request.get("url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            problems.append("authentication differential request has no absolute http(s) URL")
+        elif target and not same_target(url, target):
+            problems.append("authentication differential request target does not match evidence target")
+    problems.append(_obs_problem("valid-token baseline", data.get("baseline"),
+                                 principal=principal, value=expected))
+    problems.append(_obs_problem("invalid-token candidate", data.get("candidate"),
+                                 principal=principal, value=expected))
+    anonymous = data.get("unauthenticated")
+    if not isinstance(anonymous, dict):
+        problems.append("authentication differential has no unauthenticated observation")
+    elif _is_2xx(anonymous.get("status")) and anonymous.get("value") == expected:
+        problems.append("unauthenticated request already exposes the protected marker")
+    token = data.get("token")
+    problems.extend(_authn_token_problems(check, token, principal, data.get("checked_at")))
+    if isinstance(token, dict):
+        baseline_token = data.get("baseline_token_digest")
+        if not isinstance(baseline_token, str) or not baseline_token:
+            problems.append("authentication differential has no baseline token digest")
+        elif baseline_token == token.get("digest"):
+            problems.append("invalid-token candidate reuses the valid token")
+    blob = json.dumps(request, sort_keys=True, default=str)
+    if expected and expected in blob:
+        problems.append("protected marker is present in the probe request (reflection)")
+    if observed and expected and expected not in observed:
+        problems.append("protected marker is not present in the observed proof text")
+    return [p for p in problems if p]
+
+
+# --- typed debug-route exposure evidence ----------------------------------
+
+def _debug_canary_problems(data: dict, request: dict, excerpt: str,
+                           observed: str) -> list[str]:
+    problems: list[str] = []
+    canary = data.get("canary")
+    if not isinstance(canary, dict):
+        return ["debug exposure has no canary record"]
+    marker = canary.get("marker")
+    if not isinstance(marker, str) or not CANARY_RE.match(marker):
+        return ["debug exposure canary is not a synthetic Red canary (PDCANARY-...)"]
+    if canary.get("protected") is not True:
+        problems.append("debug canary is not a protected synthetic value")
+    if canary.get("in_request") is not False:
+        problems.append("debug canary was sent in the request (reflection, not disclosure)")
+    if canary.get("in_response") is not True:
+        problems.append("debug canary was not observed in the response")
+    occurrences = canary.get("occurrences")
+    if not isinstance(occurrences, int) or isinstance(occurrences, bool) or occurrences < 1:
+        problems.append("debug canary occurrence count is missing or invalid")
+    if marker not in excerpt:
+        problems.append("debug canary is not present in the recorded response excerpt")
+    if observed and marker not in observed:
+        problems.append("debug canary is not present in the observed proof text")
+    url = request.get("url") if isinstance(request, dict) else ""
+    body = request.get("body") if isinstance(request, dict) else ""
+    if isinstance(url, str) and marker in url:
+        problems.append("debug canary appears in the request URL")
+    if isinstance(body, str) and marker in body:
+        problems.append("debug canary appears in the request body")
+    return problems
+
+
+def _debug_key_problems(data: dict, excerpt: str) -> list[str]:
+    problems: list[str] = []
+    keys = data.get("sensitive_keys")
+    if not isinstance(keys, list) or not keys:
+        return ["debug exposure has no sensitive configuration keys"]
+    if any(not isinstance(key, str) or not key.strip() for key in keys):
+        return ["debug exposure has a malformed key name"]
+    bad = [key for key in keys if not is_sensitive_name(key)]
+    if bad:
+        problems.append("debug exposure keys are not credential-bearing names: "
+                        + ", ".join(sorted(bad)))
+    for key in keys:
+        if key not in excerpt and f'"{key}"' not in excerpt:
+            problems.append(f"debug exposure key {key!r} is not present in the excerpt")
+    if "<redacted:" not in excerpt:
+        problems.append("debug exposure excerpt stores values instead of redacted placeholders")
+    return problems
+
+
+def debug_exposure_problems(data: object, *, target: str = "",
+                            observed: str = "") -> list[str]:
+    """Validate the typed disclosure record required for a ``debug_endpoint`` claim.
+
+    A debug-looking route name or a healthy ``/health`` response is not enough:
+    the response must disclose a synthetic canary the request never sent, or
+    credential-bearing configuration keys whose values were redacted before
+    storage, and a benign control route must not.
+    """
+    if not isinstance(data, dict):
+        return ["debug exposure claim has no typed disclosure evidence"]
+    problems: list[str] = []
+    if data.get("version") != DEBUG_EVIDENCE_VERSION:
+        problems.append("debug exposure record has an unsupported version")
+    mode = data.get("mode")
+    if mode not in {"canary", "sensitive_keys"}:
+        problems.append(f"debug exposure mode {mode!r} is not supported")
+    disclosures = data.get("disclosures")
+    if not isinstance(disclosures, list) or not disclosures:
+        problems.append("debug exposure has no disclosure classification")
+    else:
+        unknown = [d for d in disclosures if d not in DEBUG_DISCLOSURES]
+        if unknown:
+            problems.append("debug exposure has unknown disclosure types: "
+                            + ", ".join(str(d) for d in unknown))
+    route = data.get("route")
+    if not isinstance(route, str) or not route.strip():
+        problems.append("debug exposure has no route identity")
+    request = data.get("request")
+    if not isinstance(request, dict):
+        problems.append("debug exposure has no request record")
+        request = {}
+    else:
+        if request.get("method") not in {"GET", "POST"}:
+            problems.append("debug exposure request has no valid method")
+        url = request.get("url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            problems.append("debug exposure request has no absolute http(s) URL")
+        elif target and not same_target(url, target):
+            problems.append("debug exposure request target does not match evidence target")
+    response = data.get("response")
+    excerpt = ""
+    if not isinstance(response, dict):
+        problems.append("debug exposure has no response record")
+    else:
+        if not _is_2xx(response.get("status")):
+            problems.append("debug exposure response is not a successful HTTP response")
+        excerpt = response.get("excerpt")
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            problems.append("debug exposure has no bounded response excerpt")
+            excerpt = ""
+        elif len(excerpt) > _MAX_EXCERPT:
+            problems.append("debug exposure response excerpt is not bounded")
+    control = data.get("control")
+    if not isinstance(control, dict):
+        problems.append("debug exposure has no benign control route")
+    else:
+        control_url = control.get("url")
+        if not isinstance(control_url, str) or not control_url.strip():
+            problems.append("debug exposure control has no URL")
+        elif isinstance(request.get("url"), str) and same_request_target(control_url,
+                                                                         request["url"]):
+            problems.append("debug exposure control is the same request as the candidate")
+        if target and isinstance(control_url, str) and control_url.strip() \
+                and not same_target(control_url, target):
+            problems.append("debug exposure control target does not match the evidence target")
+    if excerpt and mode == "canary":
+        problems.extend(_debug_canary_problems(data, request, excerpt, observed))
+    elif excerpt and mode == "sensitive_keys":
+        problems.extend(_debug_key_problems(data, excerpt))
+    return [p for p in problems if p]
+
+
 def _obs_problem(label: str, obs: object, *, principal: str | None = None,
                  value: str | None = None) -> str:
     if not isinstance(obs, dict):
@@ -366,8 +725,7 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
             problems.append("authorization differential baseline already carries the owner marker")
         if data.get("resource") == data.get("own_resource"):
             problems.append("authorization differential uses the same target and own resource")
-        if not resource_in_request(data.get("resource"), data.get("request", {}).get("url")
-                                   if isinstance(data.get("request"), dict) else ""):
+        if not resource_bound_in_request(data.get("resource"), data.get("request")):
             problems.append("authorization differential resource is not bound to the request target")
         baseline = data.get("baseline")
         owner_baseline = data.get("owner_baseline")
@@ -393,8 +751,7 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         resource = data.get("resource")
         if not isinstance(resource, str) or not resource.strip():
             problems.append("authorization differential has no resource")
-        elif not resource_in_request(resource, data.get("request", {}).get("url")
-                                     if isinstance(data.get("request"), dict) else ""):
+        elif not resource_bound_in_request(resource, data.get("request")):
             problems.append("authorization differential resource is not bound to the request target")
         problems.append(_obs_problem("admin baseline", data.get("baseline"),
                                      principal=data.get("admin_user"),
@@ -409,8 +766,7 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         resource = data.get("resource")
         if not isinstance(resource, str) or not resource.strip():
             problems.append("authorization differential has no resource")
-        elif not resource_in_request(resource, data.get("request", {}).get("url")
-                                     if isinstance(data.get("request"), dict) else ""):
+        elif not resource_bound_in_request(resource, data.get("request")):
             problems.append("authorization differential resource is not bound to the request target")
         if data.get("before") == data.get("after"):
             problems.append("authorization differential did not observe a state change")
@@ -460,8 +816,7 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
         resource = data.get("resource")
         if not isinstance(resource, str) or not resource.strip():
             problems.append("workflow differential has no resource identity")
-        elif not resource_in_request(resource, data.get("request", {}).get("url")
-                                     if isinstance(data.get("request"), dict) else ""):
+        elif not resource_bound_in_request(resource, data.get("request")):
             problems.append("workflow differential resource is not bound to the request target")
         if data.get("pending") == data.get("completed"):
             problems.append("authorization differential has the same pending and completed value")
@@ -482,8 +837,8 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
                 problems.append("workflow control must use a distinct principal")
             if control.get("resource") != resource:
                 problems.append("workflow control is bound to a different resource")
-            if control.get("resource") and not resource_in_request(
-                    control.get("resource"), control.get("request", {}).get("url", "")):
+            if control.get("resource") and not resource_bound_in_request(
+                    control.get("resource"), control.get("request", {})):
                 problems.append("workflow control resource is not bound to its request target")
         # Only a conditional request ties the transition to the tested request:
         # reading the state again cannot tell it apart from another actor's change.
@@ -821,7 +1176,7 @@ def _authorization_attestation_problems(rec: VerificationRecord,
     resource = payload.get("resource")
     if not isinstance(resource, str) or not resource.strip():
         problems.append("authorization attestation has no resource identity")
-    elif isinstance(request, dict) and not resource_in_request(resource, request.get("url")):
+    elif not resource_bound_in_request(resource, request):
         problems.append("authorization attestation resource is not bound to the request target")
     evidence_payload = payload.get("evidence_payload")
     evidence_token = payload.get("evidence_attestation")
@@ -873,6 +1228,12 @@ def record_problems(finding: Finding) -> list[str]:
     if rec.claim in LLM_CLAIMS:
         problems.extend(llm_evidence_problems(rec.claim, rec.differential, target=rec.target,
                                               observed=rec.observed))
+    if rec.claim in AUTHN_CLAIMS:
+        problems.extend(authentication_differential_problems(
+            rec.differential, target=rec.target, observed=rec.observed))
+    if rec.claim in DEBUG_CLAIMS:
+        problems.extend(debug_exposure_problems(
+            rec.differential, target=rec.target, observed=rec.observed))
     if not is_trusted_source(rec.source):
         problems.append(f"evidence source {rec.source!r} is not trusted")
     if rec.independently_validated is not True:
