@@ -396,7 +396,10 @@ def test_syslog_device_keeps_its_own_name_behind_a_docker_gateway():
     (r"C:\Windows\System32\cmd.exe", r"C:\Windows\System32\cmd.exe"),          # as a recording has it
     (r"\\\\dc-01\\ADMIN$", r"\\dc-01\ADMIN$"),
     (r"\\dc-01\ADMIN$", r"\\dc-01\ADMIN$"),
-], ids=["live", "recorded", "live-share", "recorded-share"])
+    (r"\\\\dc-01", r"\\dc-01"),
+    (r"\\dc-01", r"\\dc-01"),
+    (r"LAB\\jdoe", r"LAB\jdoe"),
+], ids=["live", "recorded", "live-share", "recorded-share", "live-server", "recorded-server", "live-account"])
 def test_windows_paths_read_the_same_live_and_recorded(sent, kept):
     from pandemonium_blue.normalize.mappers import map_wazuh
     ev = map_wazuh({"timestamp": "2026-12-25T11:00:00.000+0000", "id": "1.9",
