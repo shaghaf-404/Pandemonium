@@ -199,9 +199,14 @@ class SrsTest(GrcFixture):
         self.assertTrue(log["chain_valid"])
         self.assertEqual([e["actor"] for e in log["entries"]][:2],
                          ["red-team (unauthenticated)", "blue-team (unauthenticated)"])
+        # The storage trigger refuses a rewrite; an attacker who drops it is still caught by the chain.
         with closing(sqlite3.connect(self.database)) as db, db:
+            self.assertRaises(sqlite3.DatabaseError, db.execute,
+                              "UPDATE audit_log SET entry = replace(entry, 'inc-0042', 'inc-9999') WHERE seq = 2")
+            db.execute("DROP TRIGGER audit_log_no_update")
             db.execute("UPDATE audit_log SET entry = replace(entry, 'inc-0042', 'inc-9999') WHERE seq = 2")
         self.assertFalse(self.get("/api/v1/audit-log")[1]["chain_valid"])
+        self.assertEqual(self.get("/api/v1/audit-log/verify")[1]["first_broken"]["seq"], 2)
 
     def test_seed_loads_controls_and_ai_register_once(self):
         server.seed(self.database)

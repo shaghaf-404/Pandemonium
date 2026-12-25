@@ -19,7 +19,7 @@ is added to the server without being documented, or if the YAML file is out of d
 | Server errors | `503 {"error": "Storage temporarily unavailable; retry later", "reference": "…"}` or `500 {"error": "Internal error", "reference": "…"}`. No stack traces. |
 | Slow clients | A connection silent for 30 seconds is closed (408 if the body is incomplete). |
 | Limits | Body ≤ `GRC_MAX_BODY_MB` (1 MB); `/compliance/map` and `/sla/audit` ≤ `GRC_MAX_UPLOAD_MB` (40 MB). Larger or empty bodies get 422. |
-| Audit | Every write is appended to a hash-chained audit log (`GET /audit-log`) before the response is sent. |
+| Audit | Every write is appended to a hash-chained audit log (`GET /audit-log`) before the response is sent. The log is append-only in storage, and `GET /audit-log/verify` reports `OK` or the first broken link. |
 
 ## Shared contract endpoints (Red and Blue)
 
@@ -114,6 +114,7 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/incidents` | Blue incidents with their explanation, or a note that none was provided |
 | GET | `/api/v1/whoami` | Current user, roles and permissions |
 | GET | `/api/v1/audit-log` | Hash-chained audit log with integrity check |
+| GET | `/api/v1/audit-log/verify` | Append-only chain verifier: `OK` or the first broken link |
 | GET | `/api/v1/health` | Storage, LLM, corpus and auth health |
 | GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens (probe=1 checks the endpoint) |
 | GET | `/api/v1/diagnostics` | PDF and OCR availability, installed languages, dependency versions |
@@ -131,6 +132,8 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/org-controls` | Organizational controls |
 | POST | `/api/v1/org-controls` | Store organizational controls |
 | GET | `/api/v1/traceability` | Clause -> control -> policy -> Red/Blue evidence -> risk -> treatment -> AAR |
+| GET | `/api/v1/timeline` | One executive timeline per exercise run with the before/after risk delta (E07-01) |
+| GET | `/timeline` | Server-rendered HTML of the unified end-to-end timeline (filters: `asset_id`, `exercise_run_id`) |
 | GET | `/api/v1/policies` | Latest version of each generated policy |
 | POST | `/api/v1/policies/generate` | Generate a versioned policy -> standard -> SOP hierarchy |
 | POST | `/api/v1/policies/approve` | CISO approval or rejection of a policy version (signed) |
