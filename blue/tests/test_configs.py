@@ -138,3 +138,10 @@ def test_zeek_site_loads_every_local_script():
 def test_shell_scripts_use_lf():
     for path in list(BLUE.rglob("*.sh")) + list(CONFIGS.rglob("*.zeek")):
         assert b"\r\n" not in path.read_bytes(), f"{path} has CRLF line endings"
+
+
+def test_the_canary_is_watched_before_its_folder():
+    """The kernel gives an event the key of the first audit rule that matches."""
+    lines = (CONFIGS / "auditd" / "pandemonium.rules").read_text(encoding="utf-8").splitlines()
+    watches = [line for line in lines if line.startswith("-w /srv/pii")]
+    assert len(watches) == 4 and watches[0].endswith("-k pdm_canary")

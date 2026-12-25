@@ -180,3 +180,59 @@ applied it to the real OPNsense firewall; Kareem rolled it back.
 - SOAR's OPNsense key was limited to the firewall alias/state functions (other
   endpoints returned 401), and was disabled again after the test;
   `live_playbooks` emptied.
+
+---
+
+# Second session, 25 Dec 2026 evening (times are UTC)
+
+Drawing with the Docker clouds (18 nodes, 20 networks). Running: FW-CORE, CORE-SW, CTRL-BLUE, WS-01.
+Blue code 60d0dc9 until 20:21, then 467a2c1. These are harmless single actions, not a full attack.
+Nothing was blocked and no SOAR action ran.
+
+## Linux tests on WS-01, 20:14 to 20:20
+
+| Test | Time | Blue |
+|---|---|---|
+| Quiet control window | 20:14:55 | quiet |
+| sudo to a root shell | 20:15:35 | detected |
+| Cron job | 20:15:56 | detected |
+| systemd service | 20:16:17 | detected |
+| SSH key added | 20:16:38 | **missed**: Wazuh had no file check on /home |
+| SUID bit | 20:16:59 | detected |
+| Shell opens an outbound connection | 20:17:20 | detected |
+| Bulk read of made-up PII files | 20:17:40 | detected |
+| Archive staging | 20:18:00 | detected |
+| Log tampering | 20:18:20 | detected |
+| 9 failed SSH sign-ins | 20:18:40 | detected |
+
+This run: 9 of 10. There were two extra "bulk read of PII files" alarms at 20:14:35, while the test created
+its own files. The SSH key test alone was repeated at 20:25:04, after a check on `authorized_keys` was added
+to WS-01's group, and was detected 0.4 s later.
+
+## One case from two sensors, 20:13:25
+
+A read of /etc/shadow on WS-01 and a web SQL injection against a stand-in web server, 0.2 s apart. The saved
+alerts were replayed through Blue in one poll: one case, `inc-c0d327be1cd1`, attacker 10.10.20.21, 8
+detections. SOAR proposed isolating 10.10.20.21 on FW-CORE, as a dry run. 4 of the 8 detections were the
+false canary alarm below. Alerts that arrive in different polls were not tested.
+
+## Canary file
+
+| Step | Time | Wazuh | Blue |
+|---|---|---|---|
+| Audit rules reloaded, old code | 20:13:05 | 80705 | **false critical alarm** |
+| Canary audit rule reloaded, 467a2c1 | 20:22:44 | 80705 | quiet |
+| Made-up empty canary created, read, deleted, 467a2c1 | 20:22:59 to 20:23:13 | 80790, 80784, 80791 | alarm for each |
+
+Wazuh rule 100301 did not fire here, because the audit rules for the folder took the event before the
+canary's own rule. The order was changed after this session and not repeated in EVE.
+
+## Lateral movement, 20:23:25
+
+WS-01 (real) to APP-01 10.10.30.20 (stand-in) to 10.10.30.51 (stand-in), over SSH with one-time keys. Blue's
+graph: `10.10.20.1 -> WS-01 -> APP-01 -> standin-c`, 2 detections, both high. The first hop, 10.10.20.1, is
+the admin's own sign-in to WS-01 and not part of the test.
+
+## FortiGate logs
+
+Not proven. A stand-in for the FortiGate never reached FW-CORE, so no log came through the new UDP 514 rule.

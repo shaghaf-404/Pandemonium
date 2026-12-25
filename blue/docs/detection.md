@@ -139,7 +139,8 @@ What it is not:
 * It is not a trained model. The thresholds are set by hand and the ML models did not change, so no published result
   changed either. `pandemonium-blue detect` does not run it.
 * It was checked on scripted sessions, on Zeek's records of one generated capture, and once in the running Docker stack,
-  where two test sign-in lines sent to Wazuh opened one case. Its false-alarm rate on real
+  where two test sign-in lines sent to Wazuh opened one case. In EVE it found one SSH chain from WS-01 through two
+  stand-in hosts. Its false-alarm rate on real
   traffic is **not measured**. Every detection is therefore marked uncertain, and SOAR never acts on it without a person.
 * A pivot through a web exploit instead of a logon does not give the first hop. Port forwarding inside one session
   is not seen.

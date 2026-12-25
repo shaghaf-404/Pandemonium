@@ -2,7 +2,11 @@
 
 Found on 25 December 2026 by running Blue beside the EVE-NG lab.
 
-## Fixed in the code, not yet repeated in EVE
+## Fixed in the code
+
+Seen working in EVE that evening, on the real Debian host WS-01: the shadow rule, one case from two sensors with
+the attacker's address, the Wazuh folders, the audit rules without `/srv/pii`, the quiet audit rule reload and the
+SSH key check ([eve-lab-evidence.md](eve-lab-evidence.md)). The other fixes were not repeated in EVE.
 
 | Problem | Fix | Checked how |
 |---|---|---|
@@ -15,8 +19,8 @@ Found on 25 December 2026 by running Blue beside the EVE-NG lab.
 | On the EVE host, Wazuh gives `172.25.0.1` as the location of all device logs, because Docker there forwards them from its own address. Blue's cases then named the manager instead of the device | Blue takes the device's name from the log line's header. Wazuh's own screens still show the address | `test_normalize`, and test log lines through a running Wazuh |
 | Wazuh drops most Windows events that are not suspicious on their own, and Blue only reads Wazuh's alerts. Of 40 made-up events, one for each positive Windows rule case, 26 never reached Blue, among them AS-REP roasting, DCSync, encoded PowerShell and lsass access | Local Wazuh rules 100310 to 100322 keep the events Blue reads | `test_wazuh_windows`, on the real 4.14.11 image: 38 of 40 now arrive. The other 2 are the ones the agents do not send |
 | Live Wazuh doubles the backslashes and escapes the quotes in Windows events, so rules that match a path missed them | The extra escaping is undone before the rules run, also when a value holds a tab or line break | `test_normalize`, `test_wazuh_windows`, and the public attack logs below |
-| Reloading the audit rules raised the critical canary file alarm, seen in EVE. A real touch under the canary's own audit key stayed silent in Wazuh | Blue ignores the key when an audit rule is only loaded or removed, and local Wazuh rule 100301 reports a touch | `test_wazuh_auditd`, on the real 4.14.11 image with handwritten audit lines |
-| A new SSH key in a home folder was missed on WS-01. The rule exists, but no Linux agent group watched the home folders | All four Linux groups watch `authorized_keys` files under `/home` and `/root`, and no other file there | File monitoring in the real 4.14.11 image: two new keys and one change raised the alarm, other files did not |
+| Reloading the audit rules raised the critical canary file alarm, seen in EVE. A real touch under the canary's own audit key stayed silent in Wazuh | Blue ignores the key when an audit rule is only loaded or removed, and local Wazuh rule 100301 reports a touch. The canary's audit rule now comes before the ones for its folder, which used to take the event | EVE: a reload is quiet and a touch raises Blue's alarm, by file name. Rule 100301 did not fire there, because of the old order. With the new order, the key appears on a real Linux kernel, and `test_wazuh_auditd` shows the rule firing. The two together were not repeated in EVE |
+| A new SSH key in a home folder was missed on WS-01. The rule exists, but no Linux agent group watched the home folders | All four Linux groups watch `authorized_keys` files under `/home` and `/root`, and no other file there | EVE: missed in the first run, detected in a separate retest after the change. In the real 4.14.11 image, other files stay quiet |
 
 **Windows rules through a real Wazuh.** The 49 public attack logs were replayed through an isolated Wazuh 4.14.11 and then
 Blue: 10 caught with the old Wazuh rules, 39 with all of these fixes. Read straight from the recordings, without Wazuh, it
