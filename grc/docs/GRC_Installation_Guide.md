@@ -21,7 +21,7 @@ PowerShell, from the project folder. `C:\Users\hp\Pandemonium-GRC` is the team's
 ```powershell
 cd C:\Users\hp\Pandemonium-GRC
 
-# 1. Check the branch: it must print feature/grc-srs-completion
+# 1. Check the branch: it must print main
 git branch --show-current
 git status --short
 
