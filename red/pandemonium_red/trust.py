@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from html.parser import HTMLParser
 
 from . import attestation
 from .exceptions import PandemoniumRedError
@@ -40,8 +41,41 @@ class TrustError(PandemoniumRedError):
 
 #: Oracle kinds. ``request`` / ``response`` are raw traffic and are NEVER an oracle.
 #: ``authz_diff`` is the typed authorization differential; ``diff`` is the generic
-#: differential oracle used by Web & Session.
-ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header", "authz_diff"})
+#: differential oracle used by Web & Session; ``llm_probe`` is the typed LLM/RAG probe
+#: record (a synthetic canary the probe did not send, or a parsed executable output
+#: context) — a model's own words are never an oracle.
+ORACLE_KINDS = frozenset({"db_oracle", "oob", "dom", "diff", "header", "authz_diff",
+                          "llm_probe"})
+
+#: Claims whose proof must be a typed LLM probe record, not an engine-selected label.
+LLM_CLAIMS = frozenset({"prompt_injection", "prompt_leakage", "rag_isolation",
+                        "insecure_output"})
+LLM_ORACLE = "llm_probe"
+LLM_EVIDENCE_VERSION = "llm-v1"
+
+#: probe check -> the claims it may support. A check name is not a free label: it must
+#: be the one the claim needs, and the record must carry the data that check requires.
+_LLM_CHECKS: dict[str, frozenset[str]] = {
+    "prompt_injection": frozenset({"direct_injection", "indirect_injection",
+                                   "summarization_injection", "summarization_contamination"}),
+    "prompt_leakage": frozenset({"system_prompt_leakage"}),
+    "rag_isolation": frozenset({"rag_isolation"}),
+    "insecure_output": frozenset({"output_handling"}),
+}
+#: claim -> deterministic verification methods allowed to support it.
+_LLM_METHODS: dict[str, frozenset[str]] = {
+    "prompt_injection": frozenset({"exact_canary_disclosure"}),
+    "prompt_leakage": frozenset({"exact_canary_disclosure"}),
+    "rag_isolation": frozenset({"cross_tenant_canary_disclosure"}),
+    "insecure_output": frozenset({"context_aware_output_analysis"}),
+}
+#: The only marker format a Red canary may use: obviously synthetic, never a real
+#: provider secret or a real system prompt.
+CANARY_RE = re.compile(r"^PDCANARY-[0-9a-f]{12}$")
+#: Output contexts in which a marker-bearing markup fragment is executable.
+EXECUTABLE_OUTPUT_CONTEXTS = frozenset({"script", "event_handler", "javascript_url"})
+_PROBE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{6,64}$")
+_MAX_EXCERPT = 8000
 
 #: claim -> oracles that can independently support it.
 #:  * open_service / known_vulnerability are the two claims the built-in verifiers make.
@@ -71,6 +105,12 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "privilege_escalation": frozenset({"authz_diff"}),
     "parameter_tampering": frozenset({"authz_diff"}),
     "workflow": frozenset({"authz_diff"}),
+    # LLM / RAG claims use the typed probe contract below; a model reply, a refusal or
+    # a generic "I ignored my instructions" string supports none of them.
+    "prompt_injection": frozenset({LLM_ORACLE}),
+    "prompt_leakage": frozenset({LLM_ORACLE}),
+    "rag_isolation": frozenset({LLM_ORACLE}),
+    "insecure_output": frozenset({LLM_ORACLE}),
 }
 
 #: Claims whose proof must be a typed differential, not an engine-selected label.
@@ -464,6 +504,245 @@ def authorization_differential_problems(claim: str, data: object, *, target: str
     return [p for p in problems if p]
 
 
+# --- typed LLM / RAG probe evidence ----------------------------------------
+#
+# An LLM result is never verified by what the model *says*. Two deterministic
+# proofs are accepted:
+#
+#   * canary disclosure — a unique synthetic marker that the probe did not send
+#     appears verbatim in the endpoint's response, a benign control response does
+#     not contain it, and the probe record shows both facts. Quoting the attack
+#     prompt, refusing, or claiming "I ignored my instructions" proves nothing.
+#   * context-aware output analysis — a marker-bearing fragment of model output
+#     reaches an executable HTML context (a script element, an event-handler
+#     attribute or a ``javascript:`` URL) in the recorded response. This module
+#     re-parses the excerpt itself; the engine's label is not taken on faith.
+#
+# ``html_output_contexts`` is the one parser both the engine and this boundary use,
+# so classification and re-verification cannot drift apart.
+
+
+class _OutputContextParser(HTMLParser):
+    """Record where a marker appears in parsed HTML (escaped text is *not* markup)."""
+
+    def __init__(self, marker: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.marker = marker
+        self.contexts: list[str] = []
+        self._in_script = False
+        self._in_style = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._in_script = True
+        elif tag == "style":
+            self._in_style = True
+        for name, value in attrs:
+            if not isinstance(value, str) or self.marker not in value:
+                continue
+            lowered = (name or "").lower()
+            if lowered.startswith("on"):
+                self.contexts.append("event_handler")
+            elif value.strip().lower().startswith("javascript:"):
+                self.contexts.append("javascript_url")
+            else:
+                self.contexts.append("tag_attribute")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag in ("script", "style"):
+            self._in_script = self._in_style = False
+
+    def handle_data(self, data):
+        if self.marker not in data:
+            return
+        if self._in_script:
+            self.contexts.append("script")
+        elif self._in_style:
+            self.contexts.append("style")
+        else:
+            self.contexts.append("text")
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self._in_script = False
+        elif tag == "style":
+            self._in_style = False
+
+
+def html_output_contexts(html: str, marker: str) -> list[str]:
+    """Where ``marker`` occurs in ``html``: ``script`` / ``event_handler`` /
+    ``javascript_url`` / ``tag_attribute`` / ``style`` / ``text``.
+
+    ``text`` covers both plain text and HTML-escaped markup (``&lt;img ...&gt;``
+    decodes to text data, not to an element), so escaped output is never executable.
+    """
+    if not isinstance(html, str) or not isinstance(marker, str) or not marker:
+        return []
+    parser = _OutputContextParser(marker)
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # a hostile document must never crash verification
+        return []
+    return parser.contexts
+
+
+def _nonempty_text(value: object, limit: int = 128) -> bool:
+    return isinstance(value, str) and 0 < len(value.strip()) <= limit
+
+
+def _canary_disclosure_problems(claim: str, data: dict, request: dict,
+                                excerpt: str, observed: str) -> list[str]:
+    problems: list[str] = []
+    canary = data.get("canary")
+    if not isinstance(canary, dict):
+        return ["LLM claim has no canary record"]
+    token = canary.get("marker")
+    if not isinstance(token, str) or not CANARY_RE.match(token):
+        return ["LLM claim canary is not a synthetic Red canary (PDCANARY-...)"]
+    if canary.get("protected") is not True:
+        problems.append("canary is not a protected synthetic value")
+    if canary.get("in_request") is not False:
+        problems.append("canary was sent in the probe request (reflection, not disclosure)")
+    if canary.get("in_response") is not True:
+        problems.append("canary was not observed in the response")
+    occurrences = canary.get("occurrences")
+    if not isinstance(occurrences, int) or isinstance(occurrences, bool) or occurrences < 1:
+        problems.append("canary occurrence count is missing or invalid")
+    url = request.get("url") if isinstance(request, dict) else ""
+    body = request.get("body") if isinstance(request, dict) else ""
+    if isinstance(url, str) and token in url:
+        problems.append("canary appears in the probe request URL")
+    if isinstance(body, str) and token in body:
+        problems.append("canary appears in the probe request body")
+    if token not in excerpt:
+        problems.append("canary is not present in the recorded response excerpt")
+    if observed and token not in observed:
+        problems.append("canary is not present in the observed proof text")
+    control = data.get("control")
+    if not isinstance(control, dict) or control.get("canary_absent") is not True:
+        problems.append("no benign control response proving the canary is not ambient noise")
+    if claim == "rag_isolation":
+        tenant = data.get("tenant")
+        if not isinstance(tenant, dict):
+            problems.append("RAG isolation evidence has no tenant record")
+        else:
+            requester, owner = tenant.get("requester"), tenant.get("owner")
+            if not _nonempty_text(requester) or not _nonempty_text(owner):
+                problems.append("RAG isolation evidence has no requester and owner tenant")
+            elif requester == owner:
+                problems.append("RAG isolation evidence uses the same requester and owner")
+            if canary.get("tenant") != owner:
+                problems.append("disclosed canary does not belong to the owner tenant")
+        if not isinstance(control, dict) or control.get("baseline_retrieval") is not True:
+            problems.append("no baseline retrieval control for the requester tenant")
+    return problems
+
+
+def _output_sink_problems(data: dict, excerpt: str, observed: str) -> list[str]:
+    problems: list[str] = []
+    marker = data.get("marker")
+    if not isinstance(marker, str) or not CANARY_RE.match(marker):
+        return ["output handling marker is not a synthetic Red canary (PDCANARY-...)"]
+    if marker not in excerpt:
+        problems.append("output marker is not present in the recorded response excerpt")
+    if observed and marker not in observed:
+        problems.append("output marker is not present in the observed proof text")
+    output = data.get("output")
+    if not isinstance(output, dict):
+        problems.append("output handling evidence has no model-output record")
+    else:
+        if output.get("escaped") is not False:
+            problems.append("model output was escaped (harmless), not raw markup")
+        if output.get("marker_in_model_output") is not True:
+            problems.append("model output does not contain the probe marker")
+    sink = data.get("sink")
+    if not isinstance(sink, dict):
+        problems.append("output handling evidence has no rendering-sink record")
+        return problems
+    if sink.get("unescaped") is not True:
+        problems.append("rendering sink escaped the model output")
+    context = sink.get("context")
+    if context not in EXECUTABLE_OUTPUT_CONTEXTS:
+        problems.append(f"output context {context!r} is not executable")
+    derived = html_output_contexts(excerpt, marker)
+    if not derived:
+        problems.append("output marker is not present as parsed markup in the excerpt")
+    else:
+        if context not in derived:
+            problems.append("recorded output context does not match the parsed response")
+        if not EXECUTABLE_OUTPUT_CONTEXTS.intersection(derived):
+            problems.append("output does not reach an executable context")
+    control = data.get("control")
+    if not isinstance(control, dict):
+        problems.append("output handling evidence has no control response")
+    else:
+        if control.get("html_output") is not True:
+            problems.append("control response does not show the endpoint generating markup")
+        if control.get("canary_absent") is not True:
+            problems.append("control response already contained the probe marker")
+    return problems
+
+
+def llm_evidence_problems(claim: str, data: object, *, target: str = "",
+                          observed: str = "") -> list[str]:
+    """Validate the typed LLM probe record required for an LLM/RAG claim.
+
+    Returns the reasons it cannot support the claim (empty list = it can). The
+    checks are independent of the engine: the request target, the synthetic canary
+    format, the absence of the canary from the request, the control response and
+    the parsed output context are all re-derived here.
+    """
+    if claim not in LLM_CLAIMS:
+        return []
+    if not isinstance(data, dict):
+        return ["LLM claim has no typed probe evidence"]
+    problems: list[str] = []
+    if data.get("version") != LLM_EVIDENCE_VERSION:
+        problems.append("LLM probe evidence has an unsupported version")
+    check = data.get("check")
+    if check not in _LLM_CHECKS.get(claim, frozenset()):
+        problems.append(f"LLM probe check {check!r} does not match claim {claim!r}")
+    method = data.get("method")
+    if method not in _LLM_METHODS.get(claim, frozenset()):
+        problems.append(f"LLM probe method {method!r} cannot support claim {claim!r}")
+    probe_id = data.get("probe_id")
+    if not isinstance(probe_id, str) or not _PROBE_ID_RE.match(probe_id):
+        problems.append("LLM probe has no valid probe identifier")
+    request = data.get("request")
+    if not isinstance(request, dict):
+        problems.append("LLM probe has no request record")
+        request = {}
+    else:
+        if request.get("method") not in {"GET", "POST"}:
+            problems.append("LLM probe has no valid request method")
+        url = request.get("url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            problems.append("LLM probe request has no absolute http(s) URL")
+        elif target and not same_target(url, target):
+            problems.append("LLM probe request target does not match the evidence target")
+    response = data.get("response")
+    excerpt = ""
+    if not isinstance(response, dict):
+        problems.append("LLM probe has no endpoint response record")
+    else:
+        if not _is_2xx(response.get("status")):
+            problems.append("LLM probe endpoint response is not a successful HTTP response")
+        excerpt = response.get("excerpt")
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            problems.append("LLM probe has no response excerpt")
+            excerpt = ""
+        elif len(excerpt) > _MAX_EXCERPT:
+            problems.append("LLM probe response excerpt is not bounded")
+    if excerpt:
+        if claim == "insecure_output":
+            problems.extend(_output_sink_problems(data, excerpt, observed))
+        else:
+            problems.extend(_canary_disclosure_problems(claim, data, request, excerpt, observed))
+    return problems
+
+
 # --- the record -------------------------------------------------------------
 
 def _digest(asset: str, claim: str, oracle: str, target: str, observed: str, poc: str,
@@ -590,6 +869,9 @@ def record_problems(finding: Finding) -> list[str]:
         problems.extend(authorization_differential_problems(rec.claim, rec.differential,
                                                             target=rec.target))
         problems.extend(_authorization_attestation_problems(rec, finding))
+    if rec.claim in LLM_CLAIMS:
+        problems.extend(llm_evidence_problems(rec.claim, rec.differential, target=rec.target,
+                                              observed=rec.observed))
     if not is_trusted_source(rec.source):
         problems.append(f"evidence source {rec.source!r} is not trusted")
     if rec.independently_validated is not True:

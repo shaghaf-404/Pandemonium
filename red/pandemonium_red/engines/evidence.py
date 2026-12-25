@@ -37,9 +37,10 @@ from typing import Any
 from .. import attestation
 from ..findings import ChainStep, Finding
 from ..trust import (
-    AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE, CLAIM_ORACLES, ORACLE_KINDS, SCANNER_CLAIMS,
-    authorization_differential_problems, claim_oracles, is_trusted_source, make_record,
-    resource_in_request, same_request_target, same_target, valid_run_id,
+    AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE, CLAIM_ORACLES, LLM_CLAIMS, LLM_ORACLE,
+    ORACLE_KINDS, SCANNER_CLAIMS, authorization_differential_problems, claim_oracles,
+    is_trusted_source, llm_evidence_problems, make_record, resource_in_request,
+    same_request_target, same_target, valid_run_id,
 )
 from .base import Evidence, TestResult, TestStatus, VulnCategory
 
@@ -237,6 +238,13 @@ def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str
         attested = _attestation_evidence_problem(ev, result, claim, asset_id)
         if attested:
             return attested
+    elif claim in LLM_CLAIMS:
+        if ev.oracle.strip() != LLM_ORACLE:
+            return "LLM evidence must use the typed llm_probe oracle"
+        typed = llm_evidence_problems(claim, ev.differential, target=ev.target,
+                                      observed=ev.summary)
+        if typed:
+            return "LLM probe evidence is incomplete: " + "; ".join(typed)
     if not ev.source.strip() or not is_trusted_source(ev.source):
         return f"evidence source {ev.source!r} is not trusted"
     if ev.source != result.engine:
