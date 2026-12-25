@@ -54,6 +54,7 @@ CATEGORY_META: dict[str, dict] = {
     "ssrf": {"title": "Server-side request forgery", "cwe_id": "CWE-918", "stride_category": "Information Disclosure", "mitre_technique_id": _T1190},
     "session_fixation": {"title": "Session fixation", "cwe_id": "CWE-384", "stride_category": "Spoofing", "mitre_technique_id": None},
     "session_lifecycle": {"title": "Insufficient session expiration", "cwe_id": "CWE-613", "stride_category": None, "mitre_technique_id": None},
+    "session_hijack": {"title": "Session identifier reuse after authentication", "cwe_id": "CWE-384", "stride_category": "Spoofing", "mitre_technique_id": None},
     "cors": {"title": "Permissive CORS policy", "cwe_id": "CWE-942", "stride_category": "Information Disclosure", "mitre_technique_id": None},
     "clickjacking": {"title": "Clickjacking (missing frame protection)", "cwe_id": "CWE-1021", "stride_category": None, "mitre_technique_id": None},
     "idor": {"title": "Insecure direct object reference", "cwe_id": "CWE-639", "stride_category": "Information Disclosure", "mitre_technique_id": None},

@@ -28,6 +28,7 @@ Repository = "https://github.com/shaghaf-404/pandemonium"
 [project.optional-dependencies]
 yaml = ["pyyaml>=6.0"]
 schema = ["jsonschema>=4.0"]
+browser = ["playwright>=1.40"]
 dev = ["pytest>=7.0", "pyyaml>=6.0", "jsonschema>=4.0"]
 
 [project.scripts]

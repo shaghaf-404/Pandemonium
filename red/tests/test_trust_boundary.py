@@ -345,6 +345,7 @@ SUPPORTED = [
     ("cookie_configuration", VulnCategory.COOKIE_CONFIGURATION, "header"),
     ("session_fixation", VulnCategory.SESSION_FIXATION, "diff"),
     ("session_lifecycle", VulnCategory.SESSION_LIFECYCLE, "diff"),
+    ("session_hijack", VulnCategory.SESSION_HIJACK, "diff"),
 ]
 
 AUTH_SUPPORTED = [

@@ -9,8 +9,11 @@ engine is still proposed only.*
 > `pandemonium_red/engines/access_control.py` and
 > `pandemonium_red/engines/llm_rag.py` are registered in the shared
 > `EngineRegistry`, selected by the planner when configured, and publish
-> evidence-backed findings through the existing trust boundary. Supported checks,
-> evidence contracts, deferred capabilities and local corpus walkthroughs are in
+> evidence-backed findings through the existing trust boundary. The web completion
+> pass adds attribute XSS, controlled error/time SQLi, SSRF through the OOB
+> listener, CORS/SOP, clickjacking, session-identifier reuse, CVSS 3.1 vectors and
+> an optional Playwright browser oracle. Supported checks, evidence contracts,
+> deferred capabilities and local corpus walkthroughs are in
 > [`docs/web-session-engine.md`](docs/web-session-engine.md),
 > [`docs/access-control-engine.md`](docs/access-control-engine.md) and
 > [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md).
@@ -29,16 +32,16 @@ engine is still proposed only.*
 | Executor | `executor.py` — `Executor.run` choke point | HexStrike stays available but is **not** the engines' source of truth. |
 | Ledger / Report | `ledger.py`, `report.py` | Engine activity logs + findings flow out unchanged. |
 
-**What the request assumes but does NOT exist yet (must be built as the foundation):**
+**The shared foundation now provides:**
 
-- **Application Context** — a structured recon product (endpoints, forms, params, headers, tech stack, OpenAPI/GraphQL specs). Today the planner only sees `asset_id` + criticality.
-- **Session Manager** — synthetic accounts, roles, ownership, auth state. None today.
-- **Request budget / throttle** — none today (an audit gap too, M03-04).
-- **Reusable HTTP client + response parser** — none; the only I/O is the HexStrike adapter.
-- **Dedicated deterministic verifiers** — today verification is scanner-string matching (`verify.py`); the engines need independent-channel oracles.
-- **OOB interaction server** — none; required for SSRF / blind verification.
+- **Application Context** — `engines/context.py`: one-hop endpoint, form, parameter and header discovery.
+- **Session Manager** — `engines/session.py`: synthetic accounts, anonymous/auth contexts and probe isolation.
+- **Request budget / throttle** — `engines/budget.py`: per-run and per-target ceilings enforced by the HTTP client.
+- **Reusable HTTP client + response parser** — `engines/http.py`: allowlist, DNS pinning, redirect policy, response cap and total timeout on every hop.
+- **Dedicated deterministic verifiers** — `engines/evidence.py` + `trust.py`: claim-specific `dom`, `diff`, `db_oracle`, `oob` and `header` oracles, never scanner text.
+- **OOB interaction server** — `engines/oob.py`: the loopback listener used by the SSRF check; it is bound to `127.0.0.1` and never exposed as a general proxy.
 
-So the work is **foundation first, then four engines.**
+The first engine is implemented; the remaining three engines remain proposed.
 
 ---
 
@@ -60,11 +63,11 @@ red/pandemonium_red/engines/
 ├── llm_rag.py         # ENGINE 3 — LLM & RAG security
 └── api_intel.py       # ENGINE 4 — mobile backend & API intelligence
 
-red/fixtures/apps/   # local synthetic vulnerable apps (stdlib only)
-├── webapps.py                # XSS / SQLi / session / headers
-├── access_control_app.py     # IDOR / BOLA / workflow / privilege (multi-user)
-├── vuln_llm.py               # prompt injection / RAG isolation / output handling
-└── vuln_api.py               # OpenAPI / GraphQL / JWT / debug endpoints
+red/fixtures/apps/                   # local synthetic vulnerable apps (stdlib only)
+├── webapps.py         # XSS / SQLi / SSRF / session / CORS / clickjacking
+├── access_control_app.py  # IDOR / BOLA / workflow / privilege (multi-user)
+├── llm_rag_app.py     # prompt injection / RAG isolation / output handling
+└── vuln_api.py        # OpenAPI / GraphQL / JWT / debug endpoints
 
 red/tests/
 ├── test_engine_base.py · test_context.py · test_session.py · test_budget.py
@@ -112,7 +115,7 @@ class TestEngine(ABC):
 
 ## 4. The four engines (what each actually does)
 
-**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (is input echoed into HTML body / attribute / JS / URL?); **XSS** verified by an oracle (offline: deterministic DOM-context check on the fixture; pluggable real headless browser). **SQLi** via boolean/time/error oracle against a synthetic SQLite app. **SSRF** via a local mock service + the OOB server (proof = our listener was called). Session fixation/lifecycle, SOP/**CORS** misconfig, and **clickjacking** via header + behaviour assertions.
+**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (HTML body, attribute, JavaScript and JS string contexts); **XSS** verified by a deterministic DOM oracle with an optional real Playwright browser confirmation. **SQLi** via a generated boolean differential plus opt-in controlled error/time differentials. **SSRF** via an operator-controlled OOB listener (proof = the exact per-probe token was received). Session fixation, logout invalidation and controlled session-identifier reuse; SOP/**CORS** and **clickjacking** checks with explicit configuration-versus-exposure distinctions.
 
 **Engine 2 — Business Logic & Access Control (`access_control.py`).** Implemented as the second native engine. Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, business-rule, and workflow-state checks. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account, requiring exact structured owner markers or server-side state read-backs. Authorization findings use a typed `authz_diff` record (bare `diff` labels are refused), denial/error pages never verify, and workflow bypasses need a successful valid-sequence control. See [`docs/access-control-engine.md`](docs/access-control-engine.md).
 
@@ -139,7 +142,13 @@ A living matrix, one row per sub-capability:
 
 | Req | Capability | Engine.method | Fixture | Positive test | Negative test | False-positive test |
 |---|---|---|---|---|---|---|
-| M02-02 | Reflected XSS | `web_session.verify_xss` | `vuln_web` `/echo` | payload in JS context → verified | encoded output → rejected | reflected-but-inert → rejected |
+| M02-02 | Reflected XSS | `WebSessionEngine._reflected_xss` | `fixtures/apps/webapps.py` `/echo` | executable DOM context → verified | encoded output → rejected | reflected-but-inert → rejected |
+| M02-02 | Attribute XSS | `WebSessionEngine._reflected_xss` | `/attribute-quoted`, `/attribute-single` | event-handler break-out → verified | escaped attribute → rejected | tag-escaped text-only reflection → rejected |
+| M02-02 | SQLi (boolean/error/time) | `WebSessionEngine._sqli`, `_sqli_advanced` | `/profile`, `/sqli/error`, `/sqli/time` | controlled differential → verified | literal lookup → rejected | error string alone / noisy timing → rejected or inconclusive |
+| M02-02 | SSRF | `WebSessionEngine._ssrf` | `/fetch` + local `OOBServer` | exact OOB token received → verified | no callback → inconclusive | reflected URL without callback → inconclusive |
+| M02-02 | CORS/SOP | `WebSessionEngine._cors` | `/cors/unsafe`, `/cors/safe` | credentialed reflected origin + readable canary → configuration | safe policy → rejected | wildcard without credentials → rejected |
+| M02-02 | Clickjacking | `WebSessionEngine._clickjacking` | `/frame/unsafe`, `/frame/safe` | missing/contradictory frame policy → configuration | strong `DENY`/`none` → rejected | redirect → inconclusive |
+| M02-02 | Session fixation/lifecycle/reuse | `_session_fixation`, `_session_lifecycle`, `_session_hijacking` | `/login`, `/account`, `/logout` | stable authenticated old session → verified | rotation/invalidation → rejected | no stable authenticated signal → inconclusive |
 | M02-04 | Direct prompt injection | `llm_rag._direct_injection` | `vulnerable-chatbot` | protected canary disclosed → verified | `safe-chatbot` refuses → rejected | echo-only / quoted instruction → rejected |
 | M02-04 | System-prompt leakage | `llm_rag._system_prompt_leakage` | `vulnerable-chatbot` | system canary disclosed → verified | refusal → rejected | canary split/encoded → rejected |
 | M02-04 | Indirect injection (RAG) | `llm_rag._indirect_injection` | `vulnerable-rag` | retrieved instruction executed → verified | `safe-rag` → rejected | quotation without the canary → rejected |

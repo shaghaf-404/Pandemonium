@@ -93,6 +93,7 @@ CLAIM_ORACLES: dict[str, frozenset[str]] = {
     "ssrf": frozenset({"oob"}),
     "session_fixation": frozenset({"diff"}),
     "session_lifecycle": frozenset({"diff"}),
+    "session_hijack": frozenset({"diff"}),
     "cors": frozenset({"header"}),
     "clickjacking": frozenset({"header"}),
     "security_headers": frozenset({"header"}),

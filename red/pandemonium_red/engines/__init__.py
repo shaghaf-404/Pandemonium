@@ -28,6 +28,7 @@ from .access_control import (
 )
 from .budget import BudgetExceeded, RequestBudget
 from .context import ApplicationContext, Endpoint, Form
+from ..browser import BrowserOracle
 from .evidence import CATEGORY_META, meta_for, to_finding
 from .http import Headers, HttpClient, Response, ResponseParser
 from .llm_rag import (
@@ -54,7 +55,16 @@ from .llm_rag import (
 )
 from .oob import Interaction, OOBServer
 from .session import AuthContext, SessionManager, SyntheticAccount
-from .web_session import SessionProbe, StoredXSSSink, WebSessionEngine
+from .web_session import (
+    CORSProbe,
+    ClickjackingProbe,
+    SessionHijackProbe,
+    SessionProbe,
+    SQLiProbe,
+    SSRFProbe,
+    StoredXSSSink,
+    WebSessionEngine,
+)
 
 
 def default_engines(
@@ -62,6 +72,14 @@ def default_engines(
     session_probes: list[SessionProbe] | None = None,
     access_control_config: AccessControlConfig | None = None,
     llm_rag_config: LLMRagConfig | None = None,
+    *,
+    ssrf_probes: list[SSRFProbe] | None = None,
+    cors_probes: list[CORSProbe] | None = None,
+    clickjacking_probes: list[ClickjackingProbe] | None = None,
+    sqli_probes: list[SQLiProbe] | None = None,
+    session_hijack_probes: list[SessionHijackProbe] | None = None,
+    oob_server: OOBServer | None = None,
+    browser: BrowserOracle | None = None,
 ) -> EngineRegistry:
     """Build the registry with every implemented engine — the real orchestration hook.
 
@@ -71,8 +89,17 @@ def default_engines(
     selects them when they have at least one configured probe.
     """
     registry = EngineRegistry()
-    registry.register(WebSessionEngine(stored_xss_sinks=stored_xss_sinks,
-                                       session_probes=session_probes))
+    registry.register(WebSessionEngine(
+        stored_xss_sinks=stored_xss_sinks,
+        session_probes=session_probes,
+        ssrf_probes=ssrf_probes,
+        cors_probes=cors_probes,
+        clickjacking_probes=clickjacking_probes,
+        sqli_probes=sqli_probes,
+        session_hijack_probes=session_hijack_probes,
+        oob_server=oob_server,
+        browser=browser,
+    ))
     registry.register(AccessControlEngine(access_control_config))
     registry.register(LLMRagEngine(llm_rag_config))
     return registry
@@ -89,7 +116,12 @@ __all__ = [
     "Headers",
     "WebSessionEngine",
     "SessionProbe",
+    "SessionHijackProbe",
     "StoredXSSSink",
+    "SSRFProbe",
+    "CORSProbe",
+    "ClickjackingProbe",
+    "SQLiProbe",
     "AccessControlConfig",
     "AccessControlEngine",
     "AccessControlError",

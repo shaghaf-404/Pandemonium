@@ -24,6 +24,7 @@ class VulnCategory(str, Enum):
     SSRF = "ssrf"
     SESSION_FIXATION = "session_fixation"
     SESSION_LIFECYCLE = "session_lifecycle"
+    SESSION_HIJACK = "session_hijack"
     CORS = "cors"
     CLICKJACKING = "clickjacking"
     IDOR = "idor"
