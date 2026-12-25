@@ -1,0 +1,10 @@
+drill,scenario,run,exercise_run_id,playbook,detected,state,approvals,checks_passed,checks,rollback_state,rollback_checks_passed,rollback_checks,tainted,events,mttd_sec,approval_wait_sec,apply_sec,verify_sec,mttc_sec,mttr_sec,incident_id,action_id
+chain-network,network,1,run-1701,block_ip_edge,True,contained,1,2,2,rolled_back,1,1,False,18,3.023,0.06,0.262,4.601,0.432,5.235,inc-758393eff5dd,act-276873a19e6b
+chain-linux,linux,1,run-1702,kill_process_isolate_endpoint,True,contained,1,3,3,rolled_back,1,1,False,16,2.8,0.045,0.539,4.815,0.671,5.514,inc-b8e65defbd0a,act-e56c3f0e05cd
+chain-windows,windows,1,run-1703,disable_ad_account,True,contained,2,1,1,rolled_back,0,0,False,9,,0.081,0.794,0.253,0.966,0.62,inc-a33348a22c03,act-c6a0001f11d5
+chain-network,network,2,run-1704,block_ip_edge,True,contained,1,2,2,rolled_back,1,1,False,19,3.132,0.045,0.279,4.547,0.411,5.212,inc-fed5fa5946f0,act-2f635cc91c47
+chain-linux,linux,2,run-1705,kill_process_isolate_endpoint,True,contained,1,3,3,rolled_back,1,1,False,16,4.544,0.062,0.548,4.805,0.708,5.565,inc-5aae59140bca,act-7fd8fbdda4aa
+chain-windows,windows,2,run-1706,disable_ad_account,True,contained,2,1,1,rolled_back,0,0,False,9,,0.078,0.827,0.288,0.999,0.685,inc-90996aa70f6f,act-6fc7e7bc9e27
+chain-network,network,3,run-1707,block_ip_edge,True,contained,1,2,2,rolled_back,1,1,False,19,2.96,0.064,0.273,4.626,0.422,5.315,inc-a60ff4b832d7,act-a52bd56e0fc1
+chain-linux,linux,3,run-1708,kill_process_isolate_endpoint,True,contained,1,3,3,rolled_back,1,1,False,16,4.581,0.052,0.55,4.82,0.681,5.493,inc-ad1b09550a82,act-54b9cf4d6e2e
+chain-windows,windows,3,run-1709,disable_ad_account,True,contained,2,1,1,rolled_back,0,0,False,9,,0.103,1.158,0.259,1.343,0.626,inc-cbbbeaee1b6c,act-8ff4a80aface

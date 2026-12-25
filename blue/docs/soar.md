@@ -27,6 +27,7 @@ pandemonium-blue soar lab up                           # Docker containment lab 
 pandemonium-blue soar lab status                       # paths that must work, paths that must be cut, no internet
 pandemonium-blue soar drill                            # all six playbooks end to end, scripted approvals
 pandemonium-blue soar drill s4-password-spray --wait-ui   # waits for two analysts in the UI
+pandemonium-blue soar drill chain-network chain-linux chain-windows   # three multi-stage attacks, one incident each
 pandemonium-blue soar serve                            # http://127.0.0.1:8765
 
 pandemonium-blue soar ingest datasets --propose        # Phase 3 incidents, dry-run proposals
@@ -46,6 +47,31 @@ State lives in `var/soar/` (gitignored): `soar.db` (cases, actions, approvals,
 audit), `vault/`, `reports/`, `outbox/` (bus messages), `feedback/`
 (false positives for rule tuning), `analysts.json` (PBKDF2 hashes).
 
+## Attack chains
+
+`soar/chains.py` holds three multi-stage attacks. Each opens one incident with
+one explained detection per stage, then goes through the same approval,
+containment, check and rollback as a drill. Results go to
+`experiments/p5-soar/chains.csv`.
+
+| Chain | Stages | Where it runs | Response |
+|---|---|---|---|
+| `chain-network` | T1046, T1595.003, T1190 | live, Docker lab | block the address at the edge |
+| `chain-linux` | T1059.004, T1071.001, T1046 | live, Docker lab | kill the process and isolate WS-01 |
+| `chain-windows` | T1047, T1003.001, T1003.006 | replay of recorded Windows logs | disable the lab account, two approvals |
+
+The network and Linux stages use small pattern checks. `chain-windows` uses the
+Sigma rules on two public recordings, because the Docker lab has no Windows
+machine. It reports no detection time, and its response acts on the lab's Linux
+stand-in for DC-01, not on Active Directory. It needs the recordings and
+`python-evtx` (in the `[ml]` extra); `--samples FOLDER` points to another copy.
+
+On 25 December 2026 each chain ran three times on the team PC, on commit
+`ff33c36`: 9 of 9 were contained, verified and rolled back. The approvals were
+scripted, so `approval_wait_sec` is not a person deciding. The Windows chain has
+no detection time, and its rollback has no check of its own (`rollback_checks`
+is 0).
+
 ## Playbooks
 
 | Playbook | Scenario | Lab adapter | Docker-lab adapter | Verify | Rollback |
@@ -64,6 +90,31 @@ CSF 2.0 categories it serves. `select()` ranks the playbooks that fit the
 evidence: LLM endpoint first, then a user under credential attack, then a
 named process, then the source's place in the network (same subnet: switch
 quarantine; inside: core isolation; outside: edge block).
+
+## Which case comes first
+
+The approval queue and the case list are sorted by severity x asset
+criticality, each from 1 (low) to 4 (critical). A medium alert on a critical
+server (8) comes before a high alert on a medium workstation (6). An asset
+nobody listed counts as high.
+
+With `PANDEMONIUM_GRC_URL` set, the criticality is GRC's. Blue reads it at start
+and the console reads it again every five minutes. New cases use the new value;
+cases that are already open keep theirs. If GRC is down, its last answer is
+used. An asset GRC does not list keeps the tier in `configs/assets/lab-assets.json`.
+
+## Reporting to GRC
+
+The console, the watcher, the drills and the CLI send a case to GRC by
+themselves once it is settled: its containment was rolled back, or an analyst
+rejected it as a false positive. The record holds the explanation, containment
+state, MTTD, MTTC, MTTR and re-test results. GRC keeps the first record it gets
+and refuses a changed one, which is why Blue waits for the end. To report a
+containment that stays in place, use "Send to GRC now" on the case page.
+
+GRC refuses an incident without a run id. Traffic from Red carries it; for live
+cases without one, Blue uses `PANDEMONIUM_RUN_ID`. Set the same `run-NNNN` in
+all three systems. A case that still has none is logged as `grc_not_sent`.
 
 ## Guards
 
@@ -162,9 +213,11 @@ detection step's place.
 `soar results` writes `experiments/p5-soar/` (README, CSVs and a results page)
 and `experiments/e7-approval/`.
 
-* **Drills:** 25 of 25 runs contained and verified, and 25 of 25 rolled back
-  with their own checks, across all six playbooks (`drills.csv`). Apply takes
-  0.3 to 1.2 s and verify 0.7 to 5 s.
+* **Drills:** 47 of 47 runs contained and verified, and 47 of 47 rolled back
+  with their own checks, across all six playbooks (`drills.csv`). By playbook,
+  the median apply time is 0.3 to 1.1 s and the median verify time 0.7 to 5 s.
+* **Measured or simulated:** [response-evidence.md](response-evidence.md) marks
+  every result as measured, replayed, dry run or assumed.
 * **Attacks on SOAR:** 38 of 38 held (`abuse.csv`). These cover injection
   through user names, attempts to block the SOC, management, control plane,
   gateways or ranges, one-analyst and self-approval, parameter swaps, floods,

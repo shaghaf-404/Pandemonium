@@ -92,6 +92,24 @@ def feature_terms(name: str) -> str:
     return " ".join(t for key, t in _FEATURE_TERMS if key in name)
 
 
+def asset_context(asset_id: str | None, profiles: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """GRC's business context for the asset (SRS M06-04): tier, data, standards, MTD."""
+    if not asset_id:
+        return None
+    if profiles is None:
+        from ..soar.ingest import asset_profiles
+        profiles = asset_profiles()
+    p = profiles.get(str(asset_id).upper())
+    if not p:
+        return None
+    tier = p.get("criticality_tier")
+    level = {"critical": 1, "high": 2, "medium": 3, "low": 4}.get(str(tier or "").lower())
+    ctx = {"asset_id": p.get("asset_id"), "criticality_tier": tier, "criticality_level": level,
+           "data_classes": p.get("data_classes"), "applicable_standards": p.get("applicable_standards"),
+           "mtd_minutes": p.get("mtd_minutes")}
+    return {k: v for k, v in ctx.items() if v not in (None, [], "")}
+
+
 def observed(events: list[dict[str, Any]]) -> dict[str, Any]:
     """Counts over the events shown, so the model need not count them itself."""
     if not events:
@@ -250,7 +268,7 @@ def build_bundles(dataset: str, *, det_dir: Path | None = None, labeled: Path | 
                   "source_ip": inc.get("source_ip"), "first_seen": inc.get("t_first"), "last_seen": inc.get("t_last"),
                   "severity": inc.get("severity"), "detections_total": len(inc["detection_ids"]),
                   "detectors": inc.get("detectors"), "layers": inc.get("detection_layers"),
-                  "rule_techniques": inc.get("mitre_techniques")}
+                  "rule_techniques": inc.get("mitre_techniques"), "asset": asset_context(inc.get("asset_id"))}
         shown_events = [sanitize_event(events[e]) for e in shown[iid] if e in events]
         header["observed_in_events_shown"] = observed(shown_events)
         bundle = {"incident": {k: v for k, v in header.items() if v not in (None, [], {})},

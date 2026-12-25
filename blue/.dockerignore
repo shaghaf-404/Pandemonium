@@ -1,0 +1,9 @@
+var/
+datasets/
+.venv/
+.pytest_cache/
+**/__pycache__/
+*.egg-info/
+configs/wazuh/certs/
+.env
+tests/

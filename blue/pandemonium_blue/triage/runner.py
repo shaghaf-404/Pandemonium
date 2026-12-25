@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from ..replay.compose import BLUE_DIR
+from . import guard
 from .attack import load_kb, page
 from .bundle import input_ids, query_text, read_jsonl
 from .ollama import Ollama, OllamaError
@@ -143,6 +144,7 @@ def triage_one(bundle: dict[str, Any], *, client: Ollama, model: str, index: Att
         tid = str(output["technique"].get("id", "")).upper()
         if tid in index.kb:                      # the canonical name, whatever the model wrote
             output["technique"]["attack_name"] = page(index.kb[tid])["name"]
+    output = guard.apply(output, bundle)          # injection guard: a steered "benign" is not trusted
     return {
         "incident_id": bundle["incident"]["incident_id"], "model": model, "mode": mode, "rag_mode": rag_mode,
         "provenance": "ai_inferred", "status": "accepted" if final["validation"]["valid"] else "rejected",

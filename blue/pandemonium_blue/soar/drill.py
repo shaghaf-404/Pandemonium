@@ -191,7 +191,7 @@ def _det(name: str, technique: str, events: list[dict[str, Any]], src: str, dst:
              "mitre_techniques": [technique] if technique.startswith("T") else [], "severity": severity,
              "source": {"ip": src}, "destination": {"ip": dst} if dst else {}, "event_ids": [e["event_id"] for e in events],
              "t_detect": now(), "timestamp": events[0]["timestamp"],
-             "explanation": {"kind": "rule", "matched": why, "note": "drill stand-in for the Phase 3 Sigma rule"}}]
+             "explanation": {"kind": "rule", "matched": {"summary": why} if why else {}, "note": "drill stand-in for the Phase 3 Sigma rule"}}]
 
 
 def _d_web(ev):
@@ -242,8 +242,9 @@ DRILLS = {
 
 def run_drill(soar: Soar, drill: Drill, run_no: int = 1, approvers: tuple[str, ...] = ("drill-analyst-1", "drill-analyst-2"),
               think_seconds: float = 0.0, wait_ui: bool = False, rollback: bool = True,
-              log: Callable[[str], None] = print, ui_timeout: float = 900.0, run_id: str | None = None) -> dict[str, Any]:
-    from .ingest import facts_from
+              log: Callable[[str], None] = print, ui_timeout: float = 900.0, run_id: str | None = None,
+              finding: dict[str, Any] | None = None) -> dict[str, Any]:
+    from .ingest import GRC_TIERS, facts_from
 
     env = soar.cfg.env("docker")
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2))
@@ -263,15 +264,21 @@ def run_drill(soar: Soar, drill: Drill, run_no: int = 1, approvers: tuple[str, .
     iid = "inc-" + hashlib.sha256(f"{drill.name}|{run_no}|{t_detect}".encode()).hexdigest()[:12]
     used = {e for d in dets for e in d["event_ids"]}
     evidence = [e for e in ev if e["event_id"] in used]
-    incident = {"incident_id": iid, "exercise_run_id": run_id, "dataset": f"drill/{drill.name}", "source_ip": dets[0]["source"]["ip"],
-                "t_first": evidence[0]["timestamp"] if evidence else t_detect, "t_detect": t_detect, "t_attack_start": t_attack,
-                "severity": dets[0]["severity"], "detection_layers": ["rule"],
-                "mitre_techniques": dets[0]["mitre_techniques"], "detectors": {dets[0]["rule_title"]: 1},
+    incident = {"incident_id": iid, "exercise_run_id": run_id, "dataset": f"drill/{drill.name}", "source_ip": (dets[0].get("source") or {}).get("ip"),
+                "t_first": evidence[0]["timestamp"] if evidence else t_detect, "t_detect": t_detect, "t_attack_start": drill.facts.get("t_attack_start", t_attack),
+                "severity": max((d["severity"] for d in dets), key=("low", "medium", "high", "critical").index),
+                "detection_layers": ["rule"],
+                "mitre_techniques": list(dict.fromkeys(t for d in dets for t in d["mitre_techniques"])),
+                "detectors": {d["rule_title"]: 1 for d in dets},
                 "detection_ids": [d["detection_id"] for d in dets], "evidence_event_ids": sorted(used),
                 "summary": f"{drill.title}: {len(evidence)} evidence events.", "provenance": "verified"}
     facts = facts_from(incident, dets, evidence, env)
-    facts.update(drill.facts)
     facts["t_attack_start"] = t_attack
+    facts.update(drill.facts)
+    if facts.get("asset_id") in GRC_TIERS:      # GRC's tier wins over the drill's own
+        facts.update(asset_criticality=GRC_TIERS[facts["asset_id"]], criticality_source="grc")
+    for d in dets if len(dets) > 1 else []:
+        log(f"[{drill.name} #{run_no}] detected {', '.join(d['mitre_techniques'])}: {d['rule_title']}")
     if drill.playbook == "kill_process_isolate_endpoint":
         facts.update(host_ip=WS01, process="beacon")
     soar.open_case(incident, facts, "docker", events=evidence, detections=dets, dataset=f"drill/{drill.name}",
@@ -297,6 +304,11 @@ def run_drill(soar: Soar, drill: Drill, run_no: int = 1, approvers: tuple[str, .
                tainted=bool((case.get("taint") or {}).get("tainted")))
     log(f"[{drill.name} #{run_no}] {a['state']}: {row['checks_passed']}/{row['checks']} checks "
         + ", ".join(f"{c['check']}={'ok' if c['passed'] else 'FAIL'}" for c in checks))
+    if finding and a["state"] == "contained" and finding.get("target_asset") == case["facts"].get("asset_id"):
+        from ..interop import retest
+        rt = retest.run(soar, a["action_id"], finding, live=True)     # virtual patch: must run while it is contained
+        row.update(retest_finding=rt["finding_id"], retest=rt["result"])
+        log(f"[{drill.name} #{run_no}] re-test of {rt['finding_id']}: {rt['result']} ({rt['detail']})")
     if rollback and a["state"] in ("contained", "verify_failed", "applied_unverified"):
         a = soar.rollback(a["action_id"], approvers[0], "drill clean-up")
         rb = [c for c in a["outcomes"][-1].get("checks", [])]

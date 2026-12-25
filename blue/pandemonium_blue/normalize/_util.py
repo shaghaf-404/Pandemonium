@@ -13,6 +13,10 @@ from typing import Any
 
 _RUN_ID_RE = re.compile(r"run-[0-9]{4,}")
 _RUN_HEADER_RE = re.compile(r"(?im)^x-exercise-run-id:\s*(run-[0-9]{4,})")
+#: Red's X-Attack-Stage header (SRS M01-03): a short stage name such as
+#: "recon", "initial-access" or "3". Kept for scoring, never an ML feature.
+_STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+_STAGE_HEADER_RE = re.compile(r"(?im)^x-attack-stage:[ \t]*([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})[ \t]*\r?$")
 _TECHNIQUE_RE = re.compile(r"^T[0-9]{4}(\.[0-9]{3})?$")
 _ASSET_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]*$")
 _OFFSET_RE = re.compile(r"([+-])(\d{2}):?(\d{2})$")
@@ -174,6 +178,22 @@ def run_id_from_header_block(text: Any) -> str | None:
         return None
     m = _RUN_HEADER_RE.search(str(text))
     return m.group(1) if m else None
+
+
+def attack_stage(value: Any) -> str | None:
+    """A clean X-Attack-Stage value, or None (anything odd is dropped, not guessed)."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text.lower() if _STAGE_RE.match(text) else None
+
+
+def stage_from_header_block(text: Any) -> str | None:
+    """Attack stage from an ``X-Attack-Stage:`` line in raw request text."""
+    if not text:
+        return None
+    m = _STAGE_HEADER_RE.search(str(text))
+    return m.group(1).lower() if m else None
 
 
 def severity_from_level(level: Any) -> str | None:

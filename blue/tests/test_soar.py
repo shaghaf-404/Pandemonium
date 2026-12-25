@@ -284,3 +284,91 @@ def test_abuse_suite_holds():
     rows = abuse.run(live_lab=False)
     failed = [r for r in rows if not r["held"]]
     assert len(rows) >= 30 and not failed, failed
+
+
+def test_explanation_accepts_text_matched():
+    """Drill stand-in detections once carried a plain string; the report must not crash on it."""
+    dets = [{"layer": "rule", "detector": "drill:x", "explanation": {"kind": "rule", "matched": "3 failed logons"}},
+            {"layer": "rule", "detector": "sigma:y", "explanation": {"kind": "rule", "matched": {"a": 1}}}]
+    out = report.explanation(dets)
+    assert out[0]["matched"] == {"summary": "3 failed logons"}
+    assert out[1]["matched"] == {"a": 1}
+
+
+def test_facts_fall_back_to_the_source_asset_for_a_sweep():
+    """A sweep has no single target: the affected asset is the lab host it comes from."""
+    from pandemonium_blue.soar.config import Environment
+    from pandemonium_blue.soar.ingest import facts_from
+    env = Environment(name="t", allow=[], adapters={}, playbook_adapters={}, assets={"10.9.0.21": "WS-01"})
+    sweep = facts_from({"source_ip": "10.9.0.21"}, [{"destination": {}}], [], env)
+    assert sweep["asset_id"] == "WS-01"
+    outside = facts_from({"source_ip": "203.0.113.9"}, [], [], env)
+    assert outside["asset_id"] is None
+
+
+def test_console_proposer_cannot_approve_own_action(soar):
+    """The console records proposers as "soar:proposer/<name>"; that is still the same person."""
+    a = soar.propose(_case(soar, EXT), "block_ip_edge", actor="soar:proposer/carol")
+    with pytest.raises(SoarError, match="proposer"):
+        soar.approve(a["action_id"], "carol", a["params_hash"])
+    assert soar.approve(a["action_id"], "dave", a["params_hash"])["state"] != "proposed"
+
+
+def test_contract_durations_match_microsecond_timestamps(soar):
+    """GRC answers 422 when a duration is off by more than a microsecond from its timestamps."""
+    from datetime import datetime
+    cid = _case(soar, EXT, exercise_run_id="run-0042", t_detect="2026-12-05T10:00:30.875048Z")
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    inc = report.contract_incident(report.build(soar, cid))
+    t = {k: datetime.fromisoformat(inc[k].replace("Z", "+00:00")) for k in ("t_detect", "t_contain")}
+    assert abs(inc["mttc_sec"] - (t["t_contain"] - t["t_detect"]).total_seconds()) < 1e-6
+
+
+# ---------------------------------------------------------------------- attack chains (one incident, several stages)
+
+def _chain_event(category, src, dst, port, **details):
+    from pandemonium_blue.soar import drill
+    return drill.event(f"{category}{src}{dst}{port}{details}", "app", category, "2026-12-24T20:00:00.000Z", kind="event",
+                       source={"ip": src}, destination={"ip": dst, "port": port}, details=details)
+
+
+def test_network_chain_gives_one_explained_detection_per_stage():
+    from pandemonium_blue.soar import chains
+    scan = [_chain_event("flow", chains.ATTACKER, chains.WEB, p) for p in (22, 80, 139, 445, 3389, 8080)]
+    web = [_chain_event("web", chains.ATTACKER, chains.WEB, 80, url=u) for u in ("/", "/.git/config", "/?id=1%27%20OR%201=1")]
+    dets = chains._d_network(scan + web)
+    assert [d["mitre_techniques"] for d in dets] == [["T1046"], ["T1595.003"], ["T1190"]]
+    assert all(d["explanation"]["matched"]["summary"] for d in dets)
+
+
+def test_chains_stay_quiet_on_normal_traffic():
+    from pandemonium_blue.soar import chains
+    assert chains._d_network([_chain_event("web", chains.ATTACKER, chains.WEB, 80, url="/")]) == []
+    assert chains._d_linux([_chain_event("flow", chains.WS01, chains.WEB, 80) for _ in range(5)]) == []
+
+
+def test_linux_chain_stages():
+    from pandemonium_blue.soar import chains
+    proc = [_chain_event("process", chains.WS01, None, None, process="beacon")]
+    home = [_chain_event("flow", chains.WS01, chains.WEB, 80, n=i) for i in range(3)]
+    scan = [_chain_event("flow", chains.WS01, chains.DC, p) for p in (22, 139, 445, 3389, 8080)]
+    assert [d["mitre_techniques"][0] for d in chains._d_linux(proc + home + scan)] == ["T1059.004", "T1071.001", "T1046"]
+
+
+def test_windows_chain_says_how_to_get_the_recordings(tmp_path):
+    from pandemonium_blue.soar import chains
+    with pytest.raises(FileNotFoundError, match="git clone"):
+        chains.recordings(tmp_path)
+
+
+def test_windows_chain_replays_through_the_sigma_rules():
+    from pandemonium_blue.soar import chains
+    pytest.importorskip("Evtx")
+    try:
+        chains.recordings()
+    except FileNotFoundError:
+        pytest.skip("EVTX-ATTACK-SAMPLES is not downloaded")
+    dets = chains._d_windows(chains._ev_windows(""))
+    assert [d["mitre_techniques"][0] for d in dets] == ["T1047", "T1003.001", "T1003.006"]
+    assert chains.CHAINS["chain-windows"].facts["t_attack_start"] is None

@@ -1,0 +1,14 @@
+positive:
+  - name: sudo bash to root
+    event: {sensor: wazuh, category: auth, kind: alert, source: {user: webadmin}, destination: {user: root}, rule_name: "Successful sudo to ROOT executed.", details: {decoder: sudo, command: /bin/bash}}
+  - name: sudo -i
+    event: {sensor: wazuh, category: auth, kind: alert, source: {user: webadmin}, destination: {user: root}, rule_name: "Successful sudo to ROOT executed.", details: {decoder: sudo, command: -i}}
+  - name: GTFOBins find escape
+    event: {sensor: wazuh, category: auth, kind: alert, source: {user: webadmin}, destination: {user: root}, details: {decoder: sudo, command: '/usr/bin/find . -exec /bin/sh ; -quit'}}
+  - name: user not in sudoers
+    event: {sensor: wazuh, category: auth, kind: alert, source: {user: www-data}, rule_name: "Unauthorized user attempted to use sudo.", details: {decoder: sudo, command: /bin/cat /etc/shadow}}
+negative:
+  - name: sudo to run a package update
+    event: {sensor: wazuh, category: auth, kind: alert, source: {user: webadmin}, destination: {user: root}, rule_name: "Successful sudo to ROOT executed.", details: {decoder: sudo, command: /usr/bin/apt-get update}}
+  - name: sudo to restart a service
+    event: {sensor: wazuh, category: auth, kind: alert, destination: {user: root}, details: {decoder: sudo, command: /usr/bin/systemctl restart nginx}}

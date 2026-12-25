@@ -76,6 +76,8 @@ class Soar:
         self.outbox = cfg.var_dir / "outbox"
         self._exec_lock = threading.Lock()
         self.listeners: list[Callable[[dict[str, Any]], None]] = []
+        #: Called with the case id after a rollback or a rejection (soar/deliver.py).
+        self.on_settled: list[Callable[[str], None]] = []
 
     # ------------------------------------------------------------------ helpers
 
@@ -87,6 +89,13 @@ class Soar:
             except Exception:   # a listener must never break the engine
                 pass
         return row
+
+    def _settled(self, case_id: str) -> None:
+        for fn in list(self.on_settled):
+            try:
+                fn(case_id)
+            except Exception:   # reporting must never break a response
+                pass
 
     def _publish(self, topic: str, message: dict[str, Any]) -> None:
         self.outbox.mkdir(parents=True, exist_ok=True)
@@ -238,7 +247,7 @@ class Soar:
     def approve(self, action_id: str, analyst: str, seen_hash: str, comment: str = "",
                 execute: bool = True) -> dict[str, Any]:
         a = self._need(action_id)
-        if not analyst or analyst.startswith("soar:"):
+        if not analyst or analyst.startswith(("soar:", "policy:")):
             raise SoarError("not_an_analyst", "approvals come from named analysts only")
         if a["state"] != "proposed":
             raise SoarError("bad_state", f"action is {a['state']}, not waiting for approval")
@@ -249,7 +258,8 @@ class Soar:
         if seen_hash != a["params_hash"]:
             self._audit(analyst, "approval_refused", a["case_id"], action_id, code="hash_mismatch", seen=seen_hash)
             raise SoarError("hash_mismatch", "the parameters changed since you looked; reload and check them again")
-        if analyst == a["proposed_by"]:
+        if analyst == a["proposed_by"].rsplit("/", 1)[-1]:   # the console records "soar:proposer/<name>"
+            self._audit(analyst, "approval_refused", a["case_id"], action_id, code="separation_of_duties")
             raise SoarError("separation_of_duties", "the proposer cannot approve")
         if any(v["analyst"] == analyst for v in self.store.approvals(action_id, "apply")):
             self._audit(analyst, "approval_refused", a["case_id"], action_id, code="duplicate_analyst")
@@ -265,6 +275,32 @@ class Soar:
             if execute:
                 return self.execute(action_id)
         return self.store.action(action_id)
+
+    def policy_approve(self, action_id: str, policy: str, **evidence: Any) -> dict[str, Any]:
+        """Approval by the tiered-autonomy policy (soar/autonomy.py, SRS M07-02), never by a model.
+
+        Only for a one-approval action (Tier 3/4 assets) proposed by SOAR's own
+        rules; the same expiry, parameter hash and apply-time guards hold.
+        """
+        a = self._need(action_id)
+        if not policy.startswith("policy:"):
+            raise SoarError("not_a_policy", policy)
+        if a["state"] != "proposed":
+            raise SoarError("bad_state", f"action is {a['state']}, not waiting for approval")
+        if a["required_approvals"] != 1:
+            raise SoarError("needs_humans", "a critical asset needs two named analysts")
+        if self._expired(a):
+            self.store.update("actions", "action_id", action_id, state="expired")
+            raise SoarError("expired", "the proposal expired")
+        self.store.insert("approvals", {"action_id": action_id, "analyst": policy, "decision": "approve",
+                                        "kind": "apply", "params_hash": a["params_hash"],
+                                        "comment": f"auto: confidence {evidence.get('confidence')} >= "
+                                                   f"{evidence.get('threshold')} on a tier {evidence.get('tier')} asset",
+                                        "ts": self.clock()})
+        self._audit(policy, "auto_approved", a["case_id"], action_id, **evidence)
+        self.store.update("actions", "action_id", action_id, state="approved", t_approve=self.clock())
+        self._audit(SYSTEM, "quorum_reached", a["case_id"], action_id, approvers=[policy])
+        return self.execute(action_id)
 
     def reject(self, action_id: str, analyst: str, reason: str, false_positive: bool = True) -> dict[str, Any]:
         a = self._need(action_id)
@@ -285,6 +321,7 @@ class Soar:
             with open(fb / "false_positives.jsonl", "a", encoding="utf-8") as f:
                 f.write(canonical({"case_id": a["case_id"], "action_id": action_id, "playbook": a["playbook"],
                                    "detectors": rules, "analyst": analyst, "reason": reason, "ts": self.clock()}) + "\n")
+        self._settled(a["case_id"])
         return self.store.action(action_id)
 
     # ------------------------------------------------------------------ execute
@@ -411,6 +448,7 @@ class Soar:
             if ok and not any(x["state"] == "contained" for x in self.store.actions(case_id=a["case_id"])):
                 self.store.update("cases", "case_id", a["case_id"], status="recovered")
             self._record(a, [out.to_dict()], suffix="rollback")
+            self._settled(a["case_id"])
             return self.store.action(action_id)
 
     # ------------------------------------------------------------------ housekeeping

@@ -1,0 +1,32 @@
+title: sudo used to get a root shell, or refused to a user outside sudoers
+id: 8771e78f-f4c1-48ae-8f5a-683d4450fb6a
+status: experimental
+description: |
+  From auth.log through Wazuh's sudo decoder. Either a user ran sudo to root
+  with a command that hands back an interactive root shell (sudo -i, sudo -s,
+  sudo su, sudo bash, or a GTFOBins escape such as find -exec /bin/sh or
+  python -c 'import pty'), or sudo refused someone who is not in sudoers or
+  failed three passwords in a row (someone trying stolen credentials).
+references:
+  - https://attack.mitre.org/techniques/T1548/003/
+  - https://gtfobins.github.io/
+author: Pandemonium Blue
+date: 2026-12-14
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.003
+logsource:
+  product: pandemonium
+  service: wazuh
+detection:
+  sudo:
+    details.decoder: sudo
+  sel_root_shell:
+    destination.user: root
+    details.command|re|i: '(^|/|\s)((ba|z|da|k|c|tc)?sh|su)(\s+-\s*|\s+-l\s*|\s+-c\s+\S+|\s*)$|^(\S*/)?(ba|z|da)?sh\s+-i\b|(^|\s)-[is]\s*$|find\s.*-exec\s+\S*/(ba)?sh|python[0-9.]*\s+-c\s+.*pty\.spawn|perl\s+-e\s+.*exec\s*["'']/bin/(ba)?sh|(vim?|less|more|man)\s.*!/bin/(ba)?sh|awk\s.*system\(["'']/bin/(ba)?sh'
+  sel_refused:
+    rule_name|re|i: '(not in sudoers|unauthorized user attempted to use sudo|three failed attempts to run sudo)'
+  condition: sudo and 1 of sel_*
+falsepositives:
+  - Administrators who open root shells with sudo -i (the case still shows who and when)
+level: high

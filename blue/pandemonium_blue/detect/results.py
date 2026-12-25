@@ -118,6 +118,7 @@ def run_results(datasets: tuple[str, ...] = DEFAULT_DATASETS, *, force: bool = F
     xgb = None
     if "xgb" in meta["models"]:
         from .ml.train import load_model
+        from .ml.drift import bounds_from_featureset
         xgb = load_model("xgb", pooled_dir)
     review = []
     rng = np.random.default_rng(411)
@@ -130,7 +131,8 @@ def run_results(datasets: tuple[str, ...] = DEFAULT_DATASETS, *, force: bool = F
         info = {"flows": describe(fs), "test_hours": res["test_hours"]}
         if xgb is not None:
             test = np.flatnonzero(fs.mask("test"))
-            dets = sx.ml_detections(fs, xgb, meta["models"]["xgb"]["threshold"], test)
+            dets = sx.ml_detections(fs, xgb, meta["models"]["xgb"]["threshold"], test,
+                                    bounds=meta.get("feature_bounds") or bounds_from_featureset(fs))
             sx.write_jsonl(VAR / "detect" / key / "ml_detections.jsonl", dets)
             info["ml_detections_test"] = len(dets)
             sample = test[rng.choice(len(test), size=min(3000, len(test)), replace=False)]
@@ -242,6 +244,16 @@ def _write_e1_readme(out: Path, rows, fam_rows, rule_rows, summary, meta) -> Non
               f"Training: {meta['train_rows_used']:,} flows ({meta['train_malicious']:,} malicious), "
               f"validation {meta['val_rows']:,}. Thresholds: " +
               ", ".join(f"{k} {v['threshold']:.3f}" for k, v in meta["models"].items()) + ".", ""]
+    sweep = [{"model": k, **row} for k, v in meta["models"].items() for row in v.get("threshold_sweep") or []]
+    if sweep:
+        lines += ["## Threshold sweep (validation blocks)", "",
+                  "How each model trades precision for recall as its alert threshold moves. "
+                  "The frozen threshold above is the best-F1 point on these same rows.", "",
+                  _md_table(sweep, [("model", "Model"), ("threshold", "Threshold"), ("precision", "Precision"),
+                                    ("recall", "Recall"), ("f1", "F1"), ("fpr", "FPR"), ("fp", "FP"), ("fn", "FN")]), ""]
+        from .ml import evaluate as ev
+        out.mkdir(parents=True, exist_ok=True)
+        ev.write_csv(out / "threshold_sweep.csv", sweep)
     out.mkdir(parents=True, exist_ok=True)
     (out / "README.md").write_text("\n".join(lines), encoding="utf-8")
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -38,6 +39,14 @@ def _soar(args):
     config.load_secrets(config.VAR.parent / "localsite" / "site.env")   # the test shop's admin token, if made
     cfg = config.load(var_dir=var)
     return Soar(cfg)
+
+
+def _connect_grc(soar, background: bool = True, refresh_sec: float = 0) -> None:
+    """Integrated mode: use GRC's criticality tiers and send every settled case to GRC."""
+    from .soar import deliver, ingest
+    if deliver.attach(soar, background=background, refresh_sec=refresh_sec):
+        t = ingest.use_grc_tiers()
+        print(f"GRC: {t['tiers']} criticality tiers from {t['source']}; settled cases are sent by themselves", flush=True)
 
 
 def _password(name: str) -> str:
@@ -132,11 +141,12 @@ def cmd_ingest(args) -> int:
 
 
 def cmd_list(args) -> int:
+    from .soar import priority
     soar = _soar(args)
-    for c in soar.store.cases():
+    for c in priority.rank(soar.store.cases()):
         acts = soar.store.actions(case_id=c["case_id"])
         last = acts[0] if acts else None
-        print(f"{c['case_id']}  {c['env']:<9} {c['status']:<15} {str(c.get('dataset')):<26} "
+        print(f"{priority.score(c['facts']):>2}  {c['case_id']}  {c['env']:<9} {c['status']:<15} {str(c.get('dataset')):<26} "
               f"{(last['playbook'] + ' ' + last['state'] + ' ' + last['action_id']) if last else ''}")
     return 0
 
@@ -174,6 +184,7 @@ def cmd_approve(args) -> int:
 def cmd_reject(args) -> int:
     soar = _soar(args)
     _check_analyst(soar, args.analyst, "reject")
+    _connect_grc(soar, background=False)
     print(soar.reject(args.action_id, args.analyst, args.reason)["state"])
     return 0
 
@@ -181,25 +192,45 @@ def cmd_reject(args) -> int:
 def cmd_rollback(args) -> int:
     soar = _soar(args)
     _check_analyst(soar, args.analyst, "rollback")
+    _connect_grc(soar, background=False)
     a = soar.rollback(args.action_id, args.analyst, args.reason or "")
     print(a["state"])
     return 0
 
 
 def cmd_drill(args) -> int:
-    from .soar import drill, lab, results
+    from .soar import chains, drill, lab, results
+    known = {**drill.DRILLS, **chains.CHAINS}
+    names = args.names or list(drill.DRILLS)
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        print(f"unknown drill {', '.join(unknown)}; choose from: {', '.join(known)}")
+        return 2
+    if args.samples:
+        os.environ[chains.SAMPLES_ENV] = args.samples
+    if "chain-windows" in names:
+        try:
+            chains.recordings()
+        except FileNotFoundError as exc:
+            print(exc)
+            return 2
+    finding = json.loads(Path(args.retest).read_text(encoding="utf-8")) if args.retest else None
     lab.export_env()
     soar = _soar(args)
-    names = args.names or list(drill.DRILLS)
+    _connect_grc(soar, background=False)
     rows = []
     n = 0
     for r in range(1, args.runs + 1):
         for name in names:
             n += 1
             run_id = f"run-{args.run_base + n - 1:04d}"
-            rows.append(drill.run_drill(soar, drill.DRILLS[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
-                                        rollback=not args.no_rollback, run_id=run_id))
-    out = results.save_drills(rows, soar)
+            rows.append(drill.run_drill(soar, known[name], r, think_seconds=args.think, wait_ui=args.wait_ui,
+                                        rollback=not args.no_rollback, run_id=run_id, finding=finding))
+    # chains get their own file, so the drill totals keep meaning one attack step each
+    out = results.save_drills([x for x in rows if x["drill"] in drill.DRILLS], soar)
+    in_chains = [x for x in rows if x["drill"] in chains.CHAINS]
+    if in_chains:
+        out = results.save_drills(in_chains, soar, "chains.csv")
     print(f"\n{sum(1 for x in rows if x.get('state') == 'contained')}/{len(rows)} contained and verified; results in {out}")
     return 0
 
@@ -217,6 +248,7 @@ def cmd_serve(args) -> int:
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: serving on {args.host}; only bind to the SOC VLAN address in the lab")
     print(f"Blue console on http://{args.host}:{args.port}/")
+    _connect_grc(soar, refresh_sec=300)
 
     def sweeper():   # expire stale proposals and lift containments past their TTL
         import time
@@ -238,8 +270,11 @@ def cmd_report(args) -> int:
     soar = _soar(args)
     ids = [c["case_id"] for c in soar.store.cases()] if args.all else [args.case]
     for cid in ids:
-        out = report.write(soar, cid)
-        print(f"{cid}: {out['html']}{'  (GRC record sent)' if out['grc'] else ''}")
+        out = report.write(soar, cid, send=not args.no_send)
+        d = out.get("delivery")
+        grc = (f"  GRC: {d['status']}" + (f" ({d['detail']})" if d["detail"] else "")) if d else \
+              ("  GRC: not sent (--no-send)" if out["grc"] else "  GRC: no record (case has no exercise run id)")
+        print(f"{cid}: {out['html']}{grc}")
     return 0
 
 
@@ -274,7 +309,9 @@ def cmd_halt(args) -> int:
 
 
 def cmd_sweep(args) -> int:
-    print(_soar(args).sweep())
+    soar = _soar(args)
+    _connect_grc(soar, background=False)
+    print(soar.sweep())
     return 0
 
 
@@ -299,6 +336,7 @@ def cmd_watch(args) -> int:
         state, env, what = var / "watch-localsite.json", args.env if args.env != "lab" else "local", "the test shop log"
     else:
         fetch, state, env, what = watch.indexer_fetch(), var / "watch.json", args.env, "Wazuh"
+    _connect_grc(soar)
     w = watch.Watcher(soar, fetch, env=env, window=args.window, min_severity=args.min_severity,
                       state_path=state, triage=triage, log=lambda m: print(m, flush=True))
     print(f"watching {what} for {env}: every {args.interval:.0f} s, {args.window:.0f} s window, "
@@ -400,12 +438,16 @@ def add_parsers(sub) -> None:
         x.set_defaults(func=fn)
 
     dr = s.add_parser("drill", help="attack, detect, approve, contain, verify, roll back in the Docker lab")
-    dr.add_argument("names", nargs="*", help="drills (default: all six)")
+    dr.add_argument("names", nargs="*", help="drills (default: all six), or chain-network, chain-linux, chain-windows")
     dr.add_argument("--runs", type=int, default=1)
     dr.add_argument("--think", type=float, default=0.0, help="seconds each scripted analyst waits before approving")
     dr.add_argument("--wait-ui", action="store_true", help="wait for approvals in the UI instead of scripting them")
     dr.add_argument("--no-rollback", action="store_true")
     dr.add_argument("--run-base", type=int, default=9001, help="first exercise run number (drills use run-9001 up)")
+    dr.add_argument("--samples", help="folder of EVTX-ATTACK-SAMPLES for chain-windows "
+                                      "(default var/datasets/evtx-attack-samples/repo)")
+    dr.add_argument("--retest", metavar="FINDING.json",
+                    help="re-run this Red finding's PoC while its asset is contained (M07-04)")
     dr.set_defaults(func=cmd_drill)
 
     sv = s.add_parser("serve", help="the Blue console (approval UI and every Blue stage)")
@@ -416,6 +458,7 @@ def add_parsers(sub) -> None:
     rp = s.add_parser("report", help="NIST SP 800-61r3 incident report")
     rp.add_argument("case", nargs="?")
     rp.add_argument("--all", action="store_true")
+    rp.add_argument("--no-send", action="store_true", help="write the report only; do not send the incident to GRC")
     rp.set_defaults(func=cmd_report)
 
     s.add_parser("verify", help="check the audit chain and the evidence vault").set_defaults(func=cmd_verify)
@@ -427,7 +470,7 @@ def add_parsers(sub) -> None:
     ab.set_defaults(func=cmd_abuse)
     s.add_parser("results", help="write experiments/p5-soar, e7-approval and the results page").set_defaults(func=cmd_results)
 
-    wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (never proposes or approves)")
+    wt = s.add_parser("watch", help="open cases from new Wazuh alerts by itself (only Tier 3/4 low-impact cases are contained by policy)")
     wt.add_argument("--env", default="lab", help="SOAR environment the alerts come from (default lab; local for the test shop)")
     wt.add_argument("--source", default="wazuh", choices=["wazuh", "localsite"],
                     help="wazuh (the indexer) or localsite (the test shop's request log on this PC)")

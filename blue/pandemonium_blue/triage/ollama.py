@@ -103,6 +103,16 @@ class Ollama:
                     progress(msg)
 
     def embed(self, model: str, texts: list[str]) -> list[list[float]]:
+        # Newer Ollama servers (0.13.x) refuse an input longer than the embedding model's
+        # context even with truncate=true; all-minilm has only 256 tokens. Shorten and retry.
+        for _ in range(4):
+            try:
+                out = self._post("/api/embed", {"model": model, "input": texts, "truncate": True})
+                return out["embeddings"]
+            except OllamaError as exc:
+                if "context length" not in str(exc) or max(len(t) for t in texts) < 200:
+                    raise
+                texts = [t[: max(200, len(t) * 2 // 3)] for t in texts]
         out = self._post("/api/embed", {"model": model, "input": texts, "truncate": True})
         return out["embeddings"]
 

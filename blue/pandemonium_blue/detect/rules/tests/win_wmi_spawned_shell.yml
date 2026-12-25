@@ -1,0 +1,8 @@
+positive:
+  - name: wmiexec cmd.exe /Q /c
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, parent_image: 'C:\Windows\System32\wbem\WmiPrvSE.exe', image: 'C:\Windows\System32\cmd.exe', command: 'cmd.exe /Q /c whoami 1> \\127.0.0.1\ADMIN$\__1 2>&1'}}
+negative:
+  - name: WMI starting its own provider
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 1, parent_image: 'C:\Windows\System32\svchost.exe', image: 'C:\Windows\System32\wbem\WmiPrvSE.exe'}}
+  - name: explorer starting cmd
+    event: {sensor: wazuh, category: process, kind: alert, details: {event_code: 4688, parent_image: 'C:\Windows\explorer.exe', image: 'C:\Windows\System32\cmd.exe'}}

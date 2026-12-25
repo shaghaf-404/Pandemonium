@@ -23,6 +23,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
+from ..soar import priority
 from . import data as D
 from . import health as H
 from . import roles as R
@@ -229,7 +230,7 @@ def register(app: FastAPI, ctx: Ctx) -> None:
             flow.append(f"<li><a href='{link}'><span class='n'>{n}</span><b>{e(name)}</b></a>{st}<p>{e(what)}</p></li>")
         queue = ""
         if can(s, "view_evidence"):
-            waiting = soar.store.actions(states=("proposed", "approved", "applying"))
+            waiting = priority.rank_actions(soar.store.actions(states=("proposed", "approved", "applying")), soar.store)
             queue = section("Waiting for a decision", table(
                 ["Incident", "Playbook", "Mode", "State", "Expires (UTC)"],
                 [(f"<a href='/case/{e(a['case_id'])}'>{e(a['case_id'])}</a>", e(a["playbook"]), e(a["mode"]),
@@ -398,6 +399,12 @@ def register(app: FastAPI, ctx: Ctx) -> None:
                 f"<code>pandemonium-blue detect</code> on each dataset; Windows, Linux, LLM and honeytoken rules have no "
                 f"matching events in the public network datasets.</p>"
                 + table(["Rule", "Level", "Techniques", "Tests (fire / quiet)", "Detections on the datasets"], rows, raw=True))
+        mx = (D.exp_json("mixed-os", "summary.json") or {}).get("rows") or []
+        if mx:
+            body += section("Mixed-OS confusion matrix (every rule test sample through the whole rule set)", table(
+                ["Area", "TP", "FP", "FN", "TN", "Precision", "Recall", "F1", "Accuracy"],
+                [(r["area"], r["tp"], r["fp"], r["fn"], r["tn"], r["precision"], r["recall"], r["f1"], r["accuracy"]) for r in mx]),
+                "Curated test samples, not lab traffic. Real Windows attack logs are in experiments/windows-attack-samples.")
         return ctx.page("Sigma rules", body, s, active="/rules")
 
     # ------------------------------------------------------------------ ML
@@ -416,6 +423,12 @@ def register(app: FastAPI, ctx: Ctx) -> None:
                   f"{r['episodes_detected']}/{r['episodes']}") for r in e1])))
         else:
             parts.append(missing("E1 results", "pandemonium-blue results"))
+        sweep = D.exp_csv("e1-rules-vs-ml", "threshold_sweep.csv")
+        if sweep:
+            parts.append(section("Threshold sweep (validation blocks)", table(
+                ["Model", "Threshold", "Precision", "Recall", "F1", "FPR", "FP", "FN"],
+                [(r["model"], r["threshold"], r["precision"], r["recall"], r["f1"], r["fpr"], r["fp"], r["fn"]) for r in sweep]),
+                "The frozen threshold is the best-F1 point on these rows; a higher threshold trades recall for fewer false alarms."))
         e4 = D.exp_csv("e4-cross-dataset", "results.csv")
         if e4:
             parts.append(section("E4: train on one dataset, test on the other", table(

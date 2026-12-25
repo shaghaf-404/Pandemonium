@@ -19,6 +19,18 @@ approvals:
   # Rollback lifts a containment, so it needs one analyst too.
   rollback: 1
 
+# Tiered autonomy (SRS M07-02, soar/autonomy.py). On a Tier 3/4 asset
+# (medium/low), SOAR runs a low-impact, reversible playbook by itself when the
+# deterministic detectors' confidence reaches min_confidence, no ML detection
+# is uncertain (drift guard), and the evidence is not tainted. Tier 1/2 assets
+# (critical/high) always wait for analysts. The run still uses default_mode,
+# so in the range it is dry-run until a playbook is in live_playbooks.
+autonomy:
+  enabled: true
+  tiers: [medium, low]
+  min_confidence: 0.9
+  playbooks: [block_ip_edge, rate_limit_llm_endpoint]
+
 limits:
   # At most this many containments active at once per environment; a flood
   # of proposals (Red spraying from many spoofed sources) cannot turn SOAR

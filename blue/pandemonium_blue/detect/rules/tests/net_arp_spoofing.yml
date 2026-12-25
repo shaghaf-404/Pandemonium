@@ -1,0 +1,9 @@
+positive:
+  - name: Zeek ARP spoof notice
+    event: {sensor: zeek, kind: alert, category: scan, rule_id: "ARPWatch::ARP_Spoof", rule_name: "ARPWatch::ARP_Spoof", source: {ip: 10.10.20.1}, message: "10.10.20.1 moved from 52:54:00:aa:00:01 to 52:54:00:66:66:66"}
+negative:
+  - name: Zeek ARP sweep notice (a different attack, caught by net_arp_sweep)
+    benign: false               # mixed-OS matrix: not a benign sample
+    event: {sensor: zeek, kind: alert, category: scan, rule_id: "Scan::ARP_Sweep", rule_name: "Scan::ARP_Sweep", source: {ip: 10.20.0.66}}
+  - name: Zeek software version notice
+    event: {sensor: zeek, kind: alert, category: scan, rule_id: "Software::Software_Version_Change", rule_name: "Software::Software_Version_Change", source: {ip: 10.10.20.1}}

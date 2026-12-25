@@ -1,22 +1,22 @@
 # P5 SOAR results
 
-Generated 2026-12-08T02:06:43Z by `pandemonium-blue soar results`.
+Generated 2026-12-15T00:04:51Z by `pandemonium-blue soar results`.
 
 ## Every playbook, end to end, in the Docker containment lab
 
 Each drill runs the attack step for real in `docker/soarlab`, raises the incident, proposes the playbook, gets the
 approvals (two analysts for DC-01, which is critical), applies it through the adapter, verifies it by trying the
-attack again, and rolls it back with its own checks. 25/25 runs contained and verified;
-25/25 rolled back cleanly.
+attack again, and rolls it back with its own checks. 47/47 runs contained and verified;
+47/47 rolled back cleanly.
 
 | Playbook | Scenario | Runs | Contained | Verify checks | Rolled back | Rollback checks | Approvals | Apply s (median) | Verify s | MTTR s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| block_ip_edge | S1 | 4 | 4/4 | 8/8 | 4/4 | 4/4 | 1 | 0.29 | 4.75 | 5.61 |
-| rate_limit_llm_endpoint | S2 | 4 | 4/4 | 8/8 | 4/4 | 4/4 | 1 | 0.73 | 0.67 | 1.44 |
-| isolate_host_core | S3 | 4 | 4/4 | 12/12 | 4/4 | 4/4 | 1 | 1.15 | 4.91 | 6.51 |
-| quarantine_switchport | S3 | 4 | 4/4 | 12/12 | 4/4 | 4/4 | 1 | 1.03 | 4.90 | 6.42 |
-| disable_ad_account | S4 | 5 | 5/5 | 10/10 | 5/5 | 5/5 | 2 | 0.94 | 0.74 | 2.00 |
-| kill_process_isolate_endpoint | S3 | 4 | 4/4 | 12/12 | 4/4 | 4/4 | 1 | 0.72 | 5.00 | 5.87 |
+| block_ip_edge | S1 | 8 | 8/8 | 16/16 | 8/8 | 8/8 | 1 | 0.28 | 4.58 | 5.35 |
+| rate_limit_llm_endpoint | S2 | 8 | 8/8 | 16/16 | 8/8 | 8/8 | 1 | 0.56 | 0.65 | 1.34 |
+| isolate_host_core | S3 | 8 | 8/8 | 24/24 | 8/8 | 8/8 | 1 | 1.10 | 4.86 | 6.34 |
+| quarantine_switchport | S3 | 8 | 8/8 | 24/24 | 8/8 | 8/8 | 1 | 0.87 | 4.83 | 6.05 |
+| disable_ad_account | S4 | 8 | 8/8 | 16/16 | 8/8 | 8/8 | 2 | 0.89 | 0.67 | 1.83 |
+| kill_process_isolate_endpoint | S3 | 7 | 7/7 | 21/21 | 7/7 | 7/7 | 1 | 0.57 | 4.95 | 5.71 |
 
 Approvals in these drills are scripted (`drill-analyst-1`, `-2`) so runs repeat; `soar drill --wait-ui` waits for
 real clicks in the approval UI instead. The detection step in a drill is a small pattern check on the lab's own logs
@@ -82,5 +82,5 @@ rendered and never sent (the `datasets` environment is dry-run only). Details: `
 
 ## Integrity
 
-Audit chain: intact (356 rows).
-Evidence vault: 76/76 case folders intact.
+Audit chain: intact (886 rows).
+Evidence vault: 125/125 case folders intact.

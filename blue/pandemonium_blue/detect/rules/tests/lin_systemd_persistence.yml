@@ -1,0 +1,12 @@
+positive:
+  - name: unit dropped in /etc/systemd/system
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/systemd/system/dbus-helper.service, image: /usr/bin/tee}}
+  - name: user unit (FIM)
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /home/www-data/.config/systemd/user/update.timer, fim_event: added}}
+  - name: systemctl enable
+    event: {sensor: wazuh, category: process, kind: alert, details: {command: "systemctl enable --now dbus-helper.service"}}
+negative:
+  - name: apt installing a service
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /lib/systemd/system/nginx.service, image: /usr/bin/dpkg}}
+  - name: systemctl status
+    event: {sensor: wazuh, category: process, kind: alert, details: {command: "systemctl status nginx"}}

@@ -1,0 +1,1 @@
+{"exercise_run_id": "run-0001", "finding_id": "find-1a2b3c4d", "step": 1, "name": "synthetic search injection", "technique": "T1190", "source_ip": "198.51.100.10", "target_ip": "172.16.10.10", "target_asset": "WEB-01", "target_port": 80, "t_start": "2026-01-01T00:00:00Z", "t_end": "2026-01-01T00:00:02Z", "status": "success", "tool": "synthetic"}

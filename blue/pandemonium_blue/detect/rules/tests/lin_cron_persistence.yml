@@ -1,0 +1,14 @@
+positive:
+  - name: echo into /etc/cron.d (auditd)
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/cron.d/backup, image: /usr/bin/bash}}
+  - name: user crontab replaced (FIM)
+    event: {sensor: wazuh, category: fim, kind: alert, details: {file: /var/spool/cron/crontabs/www-data, fim_event: modified}}
+  - name: crontab from stdin
+    event: {sensor: wazuh, category: process, kind: alert, details: {command: "crontab -"}}
+negative:
+  - name: crontab -l
+    event: {sensor: wazuh, category: process, kind: alert, details: {command: "crontab -l"}}
+  - name: a package adding its cron file
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-w, file: /etc/cron.daily/logrotate, image: /usr/bin/dpkg}}
+  - name: cron file read
+    event: {sensor: wazuh, category: audit, kind: alert, details: {audit_key: audit-wazuh-r, file: /etc/crontab, image: /usr/bin/cat}}

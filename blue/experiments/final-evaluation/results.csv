@@ -1,0 +1,22 @@
+evidence,scope,layer,tp,fp,fn,tn,precision,recall,f1,accuracy,fpr
+public dataset,cic-friday,"Sensor alerts (ET Open, Zeek)",740,1737,26819,54950,0.2987,0.0269,0.0493,0.661,0.03064
+public dataset,cic-friday,Sigma rules (Blue),27316,201,243,56486,0.9927,0.9912,0.9919,0.9947,0.00355
+public dataset,cic-friday,All rules,27324,1822,235,54865,0.9375,0.9915,0.9637,0.9756,0.03214
+public dataset,cic-friday,RandomForest,27495,63,64,56624,0.9977,0.9977,0.9977,0.9985,0.00111
+public dataset,cic-friday,XGBoost,27452,42,107,56645,0.9985,0.9961,0.9973,0.9982,0.00074
+public dataset,cic-friday,Isolation Forest,22374,194,5185,56493,0.9914,0.8119,0.8927,0.9362,0.00342
+public dataset,cic-friday,Combined (all rules OR XGBoost),27557,1833,2,54854,0.9376,0.9999,0.9678,0.9782,0.03234
+public dataset,unsw-0122,"Sensor alerts (ET Open, Zeek)",60,276,433,5258,0.1786,0.1217,0.1448,0.8824,0.04987
+public dataset,unsw-0122,Sigma rules (Blue),242,117,251,5417,0.6741,0.4909,0.5681,0.9389,0.02114
+public dataset,unsw-0122,All rules,270,391,223,5143,0.4085,0.5477,0.4679,0.8981,0.07065
+public dataset,unsw-0122,RandomForest,480,174,13,5360,0.7339,0.9736,0.837,0.969,0.03144
+public dataset,unsw-0122,XGBoost,434,120,59,5414,0.7834,0.8803,0.829,0.9703,0.02168
+public dataset,unsw-0122,Isolation Forest,1,5,492,5529,0.1667,0.002,0.004,0.9175,0.0009
+public dataset,unsw-0122,Combined (all rules OR XGBoost),490,486,3,5048,0.502,0.9939,0.6671,0.9189,0.08782
+curated rule samples,deception,Sigma rules (Blue),9,0,0,5,1.0,1.0,1.0,1.0,0.0
+curated rule samples,linux,Sigma rules (Blue),26,0,0,24,1.0,1.0,1.0,1.0,0.0
+curated rule samples,llm,Sigma rules (Blue),5,0,0,4,1.0,1.0,1.0,1.0,0.0
+curated rule samples,network,Sigma rules (Blue),25,0,0,37,1.0,1.0,1.0,1.0,0.0
+curated rule samples,web,Sigma rules (Blue),29,0,0,25,1.0,1.0,1.0,1.0,0.0
+curated rule samples,windows,Sigma rules (Blue),37,0,0,32,1.0,1.0,1.0,1.0,0.0
+curated rule samples,all,Sigma rules (Blue),131,0,0,127,1.0,1.0,1.0,1.0,0.0

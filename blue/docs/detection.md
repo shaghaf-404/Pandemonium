@@ -18,8 +18,8 @@ incident contract's shape.
 ```powershell
 cd blue
 python -m pip install -e ".[dev,ml]"
-pandemonium-blue rules test          # 203 positive and negative cases
-pandemonium-blue rules list          # 55 detecting rules with level and ATT&CK ids
+pandemonium-blue rules test          # 259 positive and negative cases
+pandemonium-blue rules list          # 67 detecting rules with level and ATT&CK ids
 pandemonium-blue rules evtx          # Windows rules on public attack logs (below)
 pandemonium-blue detect var/normalized/unsw-0122/labeled.jsonl
 pandemonium-blue results             # everything below, end to end (make results)
@@ -52,7 +52,7 @@ category: <event category>}` and Blue field names (`source.ip`,
 - One detection per rule and flow (or per correlation window and group), with
   up to 50 evidence event ids.
 
-55 detecting rules (39 single-event rules and 16 correlations) in six folders:
+67 detecting rules (45 single-event rules, 17 correlations and 5 honeytoken rules) in six folders:
 network (scans, sweeps, floods, brute force, DNS tunnelling, backdoor ports),
 web (SQLi, XSS, traversal, command and PHP injection, RFI, web shells,
 scanners, brute force), LLM (prompt injection, system prompt extraction,

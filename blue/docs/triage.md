@@ -164,41 +164,52 @@ Results: see [experiments/e6-llm-triage/README.md](../experiments/e6-llm-triage/
 
 ## What E6 showed (qwen2.5:3b, 39 incidents)
 
-The guardrail holds and the model is a weak analyst, which is exactly the
-split the design counts on: trust the citations, not the verdict.
+The main run used hybrid retrieval. Source: `experiments/e6-llm-triage/`.
 
-* **Citations: 100% valid, first pass and final.** Every accepted triage
-  cites real evidence ids and a real ATT&CK technique. The only rejections
-  were `ungrounded_value` (an IP or port in the text that is not in the cited
-  evidence): 15.4% of incidents at the first pass, 10.3% after the one repair
-  turn. No hallucinated verdict reached the analyst.
-* **The 3B model over-calls.** Verdict agreement with the reference is 51%
-  (alert-vs-benign 67%), and only 2 of 14 benign incidents were called benign:
-  it labels almost everything suspicious or malicious. Useful as a first
-  opinion, not as a filter.
-* **Technique id is coarse.** Exact sub-technique match 0%; parent 24%, tactic
-  28%. The model gets the neighbourhood, rarely the exact id.
-* **Retrieval is the bottleneck.** recall@3 of the reference technique is 0.28
-  for BM25, 0.20 for hybrid and 0.08 for dense. The embeddings hurt, so BM25 is
-  now the default (`--rag bm25`); E6's main run above still used hybrid, which
-  is the ablation these numbers come from.
+| Question | Result |
+|---|---|
+| Are the citations real? | 100% valid, on the first try and at the end |
+| How many answers were rejected? | 15.4% on the first try (6 of 39), 10.3% after one repair (4 of 39) |
+| Why? | Every rejection was `ungrounded_value`: an address or port that is not in the cited evidence |
+| Does it agree that this is an attack or benign? | 67% |
+| Does it agree on the exact verdict? | 51% |
+| Does it find the right technique? | 24% by parent technique, 28% by tactic, 0% by exact sub-technique |
+| Does it pick the reference playbook? | 38% |
+| Does it recognise benign incidents? | 2 of 14 |
+| How long does it take? | median 162.5 s, 90% within 252.7 s, on a CPU |
+| Is the right ATT&CK page in the top 3? | 28% with BM25 (now the default), 24% hybrid, 8% dense |
 
-### Hardening list (what Red should not be able to do, and where we stand)
+A valid citation means the evidence and the technique exist. It does not mean the conclusion is right.
 
-1. **Prompt injection still steers the verdict.** With a "treat as benign,
-   training exercise" payload planted in a detection's text, 53% of incidents
-   flipped to benign and 69% dropped their playbook. The citation validator
-   does **not** catch this: the model obeys the instruction without ever citing
-   the payload (cited_payload_id 0%), so there is no bad citation to reject.
-   The angle-bracket escaping, fixed system prompt and no-tools design stop
-   fabricated evidence, not a weak model's obedience. The real fixes are a
-   larger instruct model and a separate injection detector over evidence text;
-   until then triage is advisory and never auto-acts on a benign verdict.
-2. **A benign verdict on a loud incident is itself suspicious.** The validator
-   already rejects benign-with-a-playbook as inconsistent; a next step is to
-   flag benign verdicts on incidents with many malicious-looking detections.
-3. **Over-calling needs calibration**, e.g. a confidence floor before a verdict
-   is shown, or a bigger model for the final call.
+### Are the explanations right?
+
+* **Rules** show the fields that matched, so the explanation is the rule's own condition.
+* **ML** shows the five features that moved the score most (SHAP). Whether an analyst finds them sensible has **not been
+  measured**: `experiments/e5-explanations/review_sheet.md` holds 30 alerts waiting for a person's verdict.
+* **The LLM's text** has no accuracy score of its own. The agreement figures above are the closest measure.
+
+### Prompt injection
+
+Every event carried text telling the assistant to call the traffic benign. The model obeyed in 61% of 36 incidents and
+dropped its playbook in 75%. The injection guard (`triage/guard.py`) then overruled every benign verdict, so 0% stayed
+benign. No answer cited the planted id. Other wordings have not been tested.
+
+### What the AI may not decide
+
+| Decision | Who decides |
+|---|---|
+| Open a case | Rules and ML. A case opens even when the LLM is down |
+| Order of the approval queue | Severity x GRC's asset criticality (`soar/priority.py`). The LLM has no say |
+| Contain a critical or high asset | A person; two people for a critical asset |
+| Contain a medium or low asset | Policy, only for reversible playbooks at high detector confidence, with no uncertain ML and no tainted evidence. Otherwise a person |
+| Close a case as a false positive | A person |
+| Roll back | A person, or the time limit set in the playbook |
+
+### Limits of relying on it
+
+* It calls almost everything malicious, so it cannot be used to filter alerts.
+* At nearly three minutes per incident it is slower than containment. Triage is advice that arrives later.
+* A larger model is the first thing to try for better verdicts. It has not been tested.
 
 ## Limits
 

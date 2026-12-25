@@ -17,13 +17,18 @@ Every ``interval`` seconds it:
 6. asks the local LLM for its triage of each new case, stored as
    ``ai_inferred`` (advice only), when Ollama is up.
 
-What it never does: propose, approve or apply anything. A case waits in the
-console queue for an analyst, like every other case.
+7. hands each new case to the tiered-autonomy policy (``autonomy.py``, SRS
+   M07-02): only a low-impact playbook on a Tier 3/4 asset, at high
+   deterministic confidence and with no uncertain ML, runs without a human.
+
+Everything else waits in the console queue for an analyst. The LLM's advice
+never proposes, approves or applies anything.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -41,6 +46,7 @@ ACTOR = "soar:watcher"
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 SENSOR_ALERTS = ("wazuh", "suricata", "zeek", "ad", "fortigate", "opnsense")
 GROUND_TRUTH = ("label", "label_source", "attack_class")
+RUN_ENV = "PANDEMONIUM_RUN_ID"
 ASSETS_FILE = BLUE_DIR / "configs" / "assets" / "lab-assets.json"
 
 Fetch = Callable[[str | None], Iterable[tuple[str, dict[str, Any]]]]
@@ -202,6 +208,8 @@ class Watcher:
                 added += 1
             else:
                 inc["dataset"] = inc.get("dataset") or f"live/{self.env}"
+                # a run id seen in the traffic wins; else the exercise's own, shared by Red, Blue and GRC
+                inc["exercise_run_id"] = inc.get("exercise_run_id") or os.environ.get(RUN_ENV) or None
                 env = self.soar.cfg.env(self.env)
                 facts = ingest.facts_from(inc, members, events, env)
                 case = self.soar.open_case(inc, facts, self.env, events=events, detections=members,
@@ -211,11 +219,23 @@ class Watcher:
                 self.log(f"case {case['case_id']}: {inc['summary']}")
                 if self.triage:
                     self._triage(case["case_id"], inc, members, events)
+                self._autonomy(case["case_id"], members)
             for d in members:
                 self.state["seen"][d["detection_id"]] = now
         self._save()
         return {"events": new_events, "buffered": len(self.buffer), "detections": len(fresh),
                 "opened": opened, "added": added}
+
+    def _autonomy(self, case_id: str, detections: list[dict[str, Any]]) -> None:
+        from . import autonomy
+        try:
+            r = autonomy.run(self.soar, case_id, detections)
+        except Exception as exc:    # the policy must never stop the watcher; the case still waits for a human
+            self.log(f"  autonomy skipped for {case_id}: {exc}")
+            return
+        if r["auto"] and r["action"]:
+            self.log(f"  auto-contained {case_id}: {r['action']['playbook']} ({r['action']['state']}), "
+                     f"confidence {r['confidence']}, tier {r['tier_level']}")
 
     def detect(self) -> list[dict[str, Any]]:
         det = Detector(self.ruleset)
@@ -318,7 +338,7 @@ def llm_triage(model: str | None = None) -> Callable | None:
     """The Phase 4 triage for one live incident, or None when Ollama or the ATT&CK index is not there."""
     try:
         from ..triage.attack import load_kb
-        from ..triage.bundle import detection_view, observed, pick_detections, sanitize_event
+        from ..triage.bundle import asset_context, detection_view, observed, pick_detections, sanitize_event
         from ..triage.ollama import DEFAULT_MODEL, Ollama
         from ..triage.rag import AttackIndex
         from ..triage.runner import triage_one
@@ -349,6 +369,7 @@ def llm_triage(model: str | None = None) -> Callable | None:
         for k in ("user", "process", "asset_id"):
             if (facts or {}).get(k):
                 header[k] = facts[k]
+        header["asset"] = asset_context((facts or {}).get("asset_id") or inc.get("asset_id"))
         if options:
             header["containment_options"] = options
         header["containment_status"] = "nothing has been contained, blocked or isolated yet"
