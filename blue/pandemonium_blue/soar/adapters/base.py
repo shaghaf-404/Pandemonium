@@ -117,7 +117,8 @@ def send_https(call: Call, verify_tls: bool = True, timeout: float = 15.0) -> Ca
     url = call.target.rstrip("/") + (call.path or "")
     data = None if call.body is None else json.dumps(call.body).encode()
     req = urllib.request.Request(url, data=data, method=call.method or "GET")
-    req.add_header("Content-Type", "application/json")
+    if data is not None:      # OPNsense answers 400 to a GET that announces JSON and has no body
+        req.add_header("Content-Type", "application/json")
     for k, v in {**call.headers, **call.secret_headers}.items():
         req.add_header(k, v)
     ctx = None

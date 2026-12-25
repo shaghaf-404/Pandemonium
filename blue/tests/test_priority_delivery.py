@@ -129,3 +129,19 @@ def test_pages_show_priority_and_offer_grc(soar):
     page = c.get(f"/case/{cid}").text
     assert "Priority" in page and "Send to GRC now" in page
     assert c.post(f"/case/{cid}/send-grc", data={}, headers={"origin": "http://127.0.0.1"}).status_code == 403   # no CSRF token
+
+
+def test_failed_verify_stays_red_after_rollback(soar):
+    from fastapi.testclient import TestClient
+    from pandemonium_blue.soar.auth import Accounts
+    from pandemonium_blue.soar.web import create_app
+    acc = Accounts(soar.cfg.var_dir / "analysts.json")
+    acc.add("lena", "correct-horse-battery", role="lead")
+    cid = _live_case(soar)
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    c = TestClient(create_app(soar, acc), base_url="http://127.0.0.1")
+    c.post("/login", data={"analyst": "lena", "password": "correct-horse-battery"}, headers={"origin": "http://127.0.0.1"})
+    for verified, cls in ((1, "done"), (0, "fail")):
+        soar.store.update("actions", "action_id", a["action_id"], state="rolled_back", verified=verified)
+        assert f"<li class='{cls}'><b>Verif" in c.get(f"/case/{cid}").text
