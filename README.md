@@ -77,7 +77,7 @@ pandemonium/
 ├── integration/    ★ orchestrator + event bus + the closed loop
 ├── lab/              EVE-NG topology, firewalls, targets, synthetic enterprise
 ├── docs/             architecture, API, proposal, demo runbook
-└── scripts/          up · seed · run-round · reset
+└── docker-compose.yml   the whole platform
 ```
  
 > `contracts/` and `integration/` are what make this *one platform* instead of three dashboards behind one login.
@@ -120,24 +120,43 @@ pip install -e "red[dev]"
 
 ### Run the whole platform (Docker)
 
+Needs Docker Engine 24+ with Compose 2.24+. No EVE-NG required.
+
 ```bash
-docker compose up --build
+cp .env.example .env
+docker compose up -d --build            # Red, GRC and the lab targets
+docker compose ps                       # GRC dashboard: http://127.0.0.1:8765
+docker compose logs red                 # what Red is connected to
+
+# attack a lab target, then a full round
+docker compose run --rm red webcheck http://172.16.10.10:3000/ --browser \
+  --mode integrated --asset-id WEB-01   # verified findings go to GRC
 docker compose run --rm red run --mode integrated
+
+docker compose down                     # add -v to also delete the data
 ```
+
+To put the same containers behind the EVE-NG firewalls, see
+[`lab/eve-ng/docker-eve-bridge.md`](lab/eve-ng/docker-eve-bridge.md).
 
 ### Bringing up Blue
 
-Generate the Wazuh certificates once:
+Blue needs about 8 GB of RAM; on Linux first run
+`sudo sysctl -w vm.max_map_count=262144`. Generate the Wazuh certificates once,
+then start Blue with the rest of the platform:
 
 ```bash
-docker compose -f blue/docker-compose.yml --profile certs up wazuh-certs
+docker compose --profile certs run --rm wazuh-certs
+docker compose --profile blue --profile soc up -d --build
 ```
 
-Then attach Blue to the shared `pandemonium` network:
+Or keep Blue as its own project, attached to the shared `pandemonium` network:
 
 ```bash
 docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
 ```
+
+Accounts and the local model: [`blue/README.md`](blue/README.md).
 
 ---
  

@@ -1,34 +1,29 @@
-# Pandemonium application tier.
+# Pandemonium: the whole platform from one file.
 #
-#   docker compose up --build
+#   cp .env.example .env
+#   docker compose up -d --build                          Red, GRC and the lab targets
+#   docker compose --profile blue --profile soc up -d     add Blue (see README, "Quick start")
 #
-# brings up GRC + Red wired together on the shared `pandemonium` network.
-# Blue runs from its own compose file and attaches to that same network:
+# Works on any Docker host, without EVE-NG: the lab networks are isolated
+# Docker bridges. To put the same containers behind the EVE-NG firewalls, add
+# lab/eve-ng/compose.eve.yaml (see lab/eve-ng/docker-eve-bridge.md).
 #
-#   docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
-#
+# Every team's own compose file still runs alone from its own folder.
 name: pandemonium
 
 include:
+  # Red plus the applications it attacks (WEB-01, APP-01, AI-01) and SIM-EXT.
+  - path:
+      - red/compose.yaml
+      - lab/targets/compose.yaml
   - path: grc/docker-compose.yml
-  - path: red/compose.yaml
+  # Blue needs certificates, a kernel setting and about 8 GB of RAM, so its
+  # services only start with the `blue` and `soc` profiles.
+  - path:
+      - blue/docker-compose.yml
+      - lab/targets/blue-profile.yaml
 
 networks:
-  pandemonium:
-    # Fixed name so Blue's overlay can join it as an external network.
+  default:
+    # Fixed name, so blue/compose.pandemonium.yml can join it from its own project.
     name: pandemonium
-
-services:
-  grc:
-    networks:
-      - pandemonium
-
-  red:
-    command: ["status"]
-    environment:
-      PANDEMO_GRC_URL: http://grc:8765
-    depends_on:
-      grc:
-        condition: service_healthy
-    networks:
-      - pandemonium
