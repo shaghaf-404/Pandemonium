@@ -1,0 +1,38 @@
+# Override for running the Blue stack on the EVE-NG host (16 GB PC).
+# Use: docker compose -f docker-compose.yml -f eve-host/docker-compose.eve.yml --profile soc up -d
+# Needs Docker Compose 2.24 or later (!override).
+# Caps memory so the stack cannot starve the EVE lab nodes.
+services:
+  wazuh.indexer:
+    mem_limit: 1536m
+    ports: !override
+      - "127.0.0.1:9200:9200"
+  wazuh.manager:
+    mem_limit: 1024m
+    ports: !override
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:1514:1514"
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:1515:1515"
+      - "${BLUE_BIND_ADDR:-127.0.0.1}:514:514/udp"
+      - "127.0.0.1:55000:55000"
+  wazuh.dashboard:
+    mem_limit: 768m
+    ports: !override
+      - "127.0.0.1:${WAZUH_DASHBOARD_PORT:-8443}:5601"
+  sensor-tap:
+    mem_limit: 128m
+  suricata:
+    mem_limit: 512m
+  zeek:
+    mem_limit: 512m
+  ollama:
+    mem_limit: 3072m
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "5m"
+  blue-console:
+    mem_limit: 512m
+    ports: !override
+      - "127.0.0.1:${BLUE_CONSOLE_PORT:-8766}:8765"
+  blue-watch:
+    mem_limit: 256m

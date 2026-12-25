@@ -1,0 +1,11 @@
+network:
+  version: 2
+  ethernets:
+    lan0:
+      match:
+        macaddress: "00:50:00:00:0a:00"
+      addresses:
+      - "10.10.20.21/24"
+      routes:
+      - to: "default"
+        via: "10.10.20.1"
