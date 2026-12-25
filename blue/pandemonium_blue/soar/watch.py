@@ -37,6 +37,7 @@ from typing import Any, Callable, Iterable
 
 from ..correlate import incidents_from_detections
 from ..detect.sigma import Detector, RuleSet, iso_ts, parse_ts
+from ..detect import lateral
 from ..detect.ruletest import SIGMA_DIR
 from ..normalize import AssetInventory, Normalizer
 from ..replay.compose import BLUE_DIR
@@ -240,6 +241,7 @@ class Watcher:
     def detect(self) -> list[dict[str, Any]]:
         det = Detector(self.ruleset)
         out = list(det.run(self.buffer))
+        out += lateral.detect(self.buffer, window=self.window)
         for e in self.buffer:
             if e.get("kind") == "alert" and e.get("sensor") in SENSOR_ALERTS and \
                     SEVERITY_RANK.get(e.get("severity") or "", 0) >= self.min_rank:

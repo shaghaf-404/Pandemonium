@@ -52,8 +52,9 @@ FW-CORE logged 426 blocked packets from WS-01.
 * This is one run.
 
 Also seen that day in Wazuh: OPNsense and VyOS logs, an audit event from WS-01, and from a real Windows Server 2022 some
-Application events and one Security event (4616, time changed). No System or Sysmon events were seen from it, and it is not
-a domain controller, so there are no Active Directory events.
+Application events and three Security events (4625 and 4624, a failed and a successful sign-in; 4616, time changed). In
+the evening that server became a real domain controller with Sysmon, and Blue detected 7 of 7 single test actions on it
+([eve-lab-evidence.md](eve-lab-evidence.md)). No SOAR action ran against it.
 
 ## Before and after in the Docker lab
 
@@ -110,5 +111,6 @@ pandemonium-blue grc kpis --out grc-kpis.csv             # MTTD, MTTC, MTTR and 
 
 * A SOAR containment that changes a real FortiGate, switch or domain controller.
 * A second OPNsense run in which SOAR's own check passes.
-* Active Directory events from a live domain controller.
+* AS-REP roasting, DCSync and lsass access on the live domain controller. They were only checked on recordings and made-up
+  events.
 * A re-test with a verified Red finding.

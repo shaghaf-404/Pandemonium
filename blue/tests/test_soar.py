@@ -243,6 +243,16 @@ def test_report_and_contract_incident_validate(soar):
     assert inc["approved_by"] == ["alice"] and inc["containment_action"]
 
 
+def test_report_says_live_only_after_something_was_applied(soar):
+    cid = _case(soar, EXT)
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    data = report.build(soar, cid)
+    before = report.to_html(data) + report.to_markdown(data)
+    assert "ran live" not in before and "no containment has been applied" in before
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    assert "Containment ran live." in report.to_markdown(report.build(soar, cid))
+
+
 def test_report_html_escapes_evidence(soar):
     cid = _case(soar, EXT, summary="<script>alert(1)</script>")
     html = report.to_html(report.build(soar, cid))

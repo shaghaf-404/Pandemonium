@@ -158,6 +158,9 @@ def incidents_from_detections(detections: Iterable[dict[str, Any]], gap: float =
                    "detection_ids": [], "evidence_event_ids": [], "provenance": "verified"}
             open_[key] = inc
         last[key] = when
+        if inc["source_ip"] is None:
+            # A host alert (auditd, FIM) has no address; take the first one a later detection brings.
+            inc["source_ip"] = (d.get("source") or {}).get("ip")
         inc["t_last"] = d["t_detect"]
         inc["t_first"] = min(inc["t_first"], d["timestamp"])
         if _RANK.get(d.get("severity"), 0) > _RANK.get(inc["severity"], 0):

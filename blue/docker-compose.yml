@@ -80,6 +80,8 @@ services:
       - ./configs/wazuh/shared/lab-windows-dc/agent.conf:/wazuh-config-mount/etc/shared/lab-windows-dc/agent.conf:ro
       - ./configs/wazuh/shared/lab-windows-ws/agent.conf:/wazuh-config-mount/etc/shared/lab-windows-ws/agent.conf:ro
       - ./configs/wazuh/shared/lab-ids/agent.conf:/wazuh-config-mount/etc/shared/lab-ids/agent.conf:ro
+      # Gives the copied lab-* groups to the wazuh user (the copy above runs as root).
+      - ./configs/wazuh/entrypoint:/entrypoint-scripts:ro
       # Sensor output, read by logcollector (see the PANDEMONIUM localfile blocks).
       - ${BLUE_DATA_DIR:-./var}/suricata:/var/log/pandemonium/suricata:ro
       - ${BLUE_DATA_DIR:-./var}/zeek:/var/log/pandemonium/zeek:ro
@@ -164,6 +166,7 @@ services:
       -i ${SENSOR_IFACE:-rply1}
       --include /etc/pandemonium/suricata/pandemonium.yaml
       --set sensor-name=${SENSOR_NAME:-ids-01}
+      --set vars.address-groups.EXTERNAL_NET=${SURICATA_EXTERNAL_NET:-!$$HOME_NET}
     volumes:
       # Mounted outside /etc/suricata: the image entrypoint chowns that folder
       # and fails on read-only files.

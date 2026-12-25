@@ -29,7 +29,15 @@ detection:
       - /usr/sbin/usermod
       - /usr/bin/login
       - /usr/lib/systemd/systemd
-  condition: selection and not filter_tools
+  # Debian 13 (OpenSSH 10, systemd 257) and the Wazuh agent, seen on the EVE host
+  # WS-01. Exact paths, so a copy of the same name elsewhere still alerts.
+  filter_host_services:
+    details.image:
+      - /usr/lib/openssh/sshd-session
+      - /usr/lib/systemd/systemd-executor
+      - /var/ossec/bin/wazuh-modulesd
+      - /var/ossec/bin/wazuh-syscheckd
+  condition: selection and not (filter_tools or filter_host_services)
 falsepositives:
   - Configuration management that audits password ageing
 level: high
