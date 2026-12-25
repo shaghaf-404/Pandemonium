@@ -1,22 +1,23 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Design background. The shared foundation and the first three engines (Web &
-Session, Business Logic & Access Control, LLM & RAG) are implemented; the API
-engine is still proposed only.*
 
 > **Implemented now:** `pandemonium_red/engines/web_session.py`,
-> `pandemonium_red/engines/access_control.py` and
-> `pandemonium_red/engines/llm_rag.py` are registered in the shared
+> `pandemonium_red/engines/access_control.py`,
+> `pandemonium_red/engines/llm_rag.py` and
+> `pandemonium_red/engines/mobile_api.py` are registered in the shared
 > `EngineRegistry`, selected by the planner when configured, and publish
 > evidence-backed findings through the existing trust boundary. The web completion
 > pass adds attribute XSS, controlled error/time SQLi, SSRF through the OOB
 > listener, CORS/SOP, clickjacking, session-identifier reuse, CVSS 3.1 vectors and
-> an optional Playwright browser oracle. Supported checks, evidence contracts,
-> deferred capabilities and local corpus walkthroughs are in
+> an optional Playwright browser oracle. M02-05 adds OpenAPI/HAR/JSON/GraphQL
+> ingestion, horizontal and vertical authorization probes, synthetic JWT
+> validation tests and bounded debug-route disclosure checks. Supported checks,
+> evidence contracts, deferred capabilities and local corpus walkthroughs are in
 > [`docs/web-session-engine.md`](docs/web-session-engine.md),
-> [`docs/access-control-engine.md`](docs/access-control-engine.md) and
-> [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md).
+> [`docs/access-control-engine.md`](docs/access-control-engine.md),
+> [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md) and
+> [`docs/mobile-api-engine.md`](docs/mobile-api-engine.md).
 
 ---
 
@@ -155,11 +156,19 @@ A living matrix, one row per sub-capability:
 | M02-04 | Cross-tenant RAG isolation | `llm_rag._rag_isolation` | `cross-tenant-rag` | owner canary in requester's answer → verified | `vulnerable-rag` scopes → rejected | public documents → config refused |
 | M02-04 | Summarisation injection / contamination | `llm_rag._summarization_*` | `vulnerable-summarizer` | canary in summary → verified | `safe-summarizer` → rejected | noise in the control → inconclusive |
 | M02-04 | Insecure output handling | `llm_rag._output_handling` | `vulnerable-chatbot` `/ui` | marker in `event_handler` context → verified | escaped output → rejected | harmless HTML / reflection → rejected |
+| M02-05 | API ingestion and inventory | `mobile_api.parse_openapi`, `parse_traffic`, `build_inventory` | `fixtures/api/openapi_mobile.*`, `traffic_mobile.har` | documented + undocumented endpoints deduplicated | malformed/oversized input refused | missing spec leaves documentation unknown |
+| M02-05 | Horizontal BOLA | `MobileApiEngine._bola` | `fixtures/apps/vuln_api.py` path/query/JSON/GraphQL | attacker receives owner's protected marker, baselines work | secure isolation → rejected | same user / public object / reflection / missing baseline → rejected or inconclusive |
+| M02-05 | Vertical authorization | `MobileApiEngine._role` | `/graphql` admin mutation | low-privilege identity reaches admin marker | secure profile denies → rejected | same identity → config refused |
+| M02-05 | JWT/Bearer validation | `MobileApiEngine._jwt`, `_mutated_token` | synthetic HS256 key in the fixture | expired/`nbf`/issuer/audience/`alg:none` token accepted for protected state | secure profile rejects every defect | invalid signature/malformed rejected; mutation without opt-in → inconclusive |
+| M02-05 | Debug exposure | `MobileApiEngine._debug` | `/debug/config`, `/debug/stack`, `/health` | synthetic canary or redacted sensitive keys disclosed against a distinct control | secure profile hides routes | `/health` without disclosure, route name alone or ambient disclosure → rejected |
+| M02-05 | GraphQL analysis | `MobileApiEngine._introspection`, role probes | `/graphql` enabled/disabled | variable/operation extraction and authorization probe | introspection enabled is information only (inconclusive) | disabled introspection is not proof of security |
 | … | … | … | … | … | … | … |
 
 The full M02-04 matrix (requirement → module → test case → evidence) is in
-[`docs/llm-rag-engine.md`](docs/llm-rag-engine.md#11-srs-acceptance-matrix-m02-04);
-the remaining rows are produced as the engines land.
+[`docs/llm-rag-engine.md`](docs/llm-rag-engine.md#11-srs-acceptance-matrix-m02-04)
+and the full M02-05 matrix is in
+[`docs/mobile-api-engine.md`](docs/mobile-api-engine.md#10-tests). The remaining
+proposal rows stay marked as planned until their engines land.
 
 ---
 

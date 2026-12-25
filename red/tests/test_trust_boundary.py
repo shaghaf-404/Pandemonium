@@ -209,12 +209,30 @@ def test_claim_matching_ignores_case_and_padding_only():
     assert f.exploit_status == "verified" and f.verification.claim == "sqli"
 
 
-@pytest.mark.parametrize("category", ["jwt", "graphql", "debug_endpoint"])
+@pytest.mark.parametrize("category", ["graphql"])
 def test_categories_without_a_defined_oracle_cannot_be_verified(category):
     assert category not in CLAIM_ORACLES
     r = _result(category=VulnCategory(category), evidence=[_ev(claim=category, kind="diff", oracle="diff")])
     assert evaluate_result(r).state == "unverified"
     assert to_finding(r, exercise_run_id="run-0001").exploit_status == "unverified"
+
+
+@pytest.mark.parametrize("category", ["jwt", "debug_endpoint"])
+def test_api_claims_require_their_typed_oracle_and_engine_attestation(category):
+    """M02-05: a bare diff/authn label or a bare debug label never verifies.
+
+    The API claims have an oracle, but only the typed ``authn-v1`` / ``debug-v1``
+    record plus the engine-issued capability can use it. A generic differential or a
+    debug-looking route name is refused.
+    """
+    assert category in CLAIM_ORACLES
+    for over in (dict(kind="diff", oracle="diff"),
+                 dict(kind="authn_diff", oracle="authn_diff"),
+                 dict(kind="debug_exposure", oracle="debug_exposure")):
+        r = _result(category=VulnCategory(category),
+                    evidence=[_ev(claim=category, source="api", **over)], engine="api")
+        assert evaluate_result(r).state == "unverified"
+        assert to_finding(r, exercise_run_id="run-0001").exploit_status == "unverified"
 
 
 @pytest.mark.parametrize("category", ["prompt_injection", "prompt_leakage", "rag_isolation",
@@ -363,6 +381,62 @@ LLM_SUPPORTED = [
     ("rag_isolation", VulnCategory.RAG_ISOLATION),
     ("insecure_output", VulnCategory.INSECURE_OUTPUT),
 ]
+
+#: M02-05 API claims: typed authn/debug records plus the API engine capability.
+API_SUPPORTED = [
+    ("jwt", VulnCategory.JWT),
+    ("debug_endpoint", VulnCategory.DEBUG_ENDPOINT),
+]
+_API_CANARY = "PDCANARY-abc123def456"
+
+
+def _api_data(claim: str) -> dict:
+    if claim == "jwt":
+        return {
+            "version": "authn-v1", "check": "alg_none", "principal": "alice",
+            "field": "canary", "baseline_expected": _API_CANARY,
+            "checked_at": 1_700_000_000,
+            "request": {"method": "GET", "url": f"{URL}/api/objects/obj-bob-002"},
+            "baseline": {"principal": "alice", "status": 200, "value": _API_CANARY},
+            "candidate": {"principal": "alice", "status": 200, "value": _API_CANARY},
+            "unauthenticated": {"status": 401, "value": ""},
+            "baseline_token_digest": "a" * 64,
+            "token": {"digest": "b" * 64, "defect": "alg_none",
+                      "header": {"alg": "none", "typ": "JWT"},
+                      "claims": {"sub": "alice", "exp": 1_700_003_600},
+                      "signature_present": False, "parts": 3, "parsed": True},
+        }
+    return {
+        "version": "debug-v1", "mode": "canary",
+        "disclosures": ["environment", "configuration"],
+        "route": "/debug/config",
+        "request": {"method": "GET", "url": f"{URL}/debug/config"},
+        "response": {"status": 200,
+                     "excerpt": ('{"LAB_DEBUG_CANARY": "' + _API_CANARY +
+                                 '", "SECRET_KEY": "<redacted:0123456789ab>"}')},
+        "control": {"url": f"{URL}/health", "status": 200, "canary_absent": True,
+                    "excerpt": '{"status": "ok"}'},
+        "canary": {"marker": _API_CANARY, "protected": True, "in_request": False,
+                   "in_response": True, "occurrences": 1},
+    }
+
+
+def _api_ev(claim: str) -> Evidence:
+    data = _api_data(claim)
+    kind = "authn_diff" if claim == "jwt" else "debug_exposure"
+    target = str(data["request"]["url"])
+    marker = data.get("canary", {}).get("marker") or _API_CANARY
+    summary = (f"invalid token was accepted and returned {marker}" if claim == "jwt"
+               else f"debug route disclosed synthetic canary {marker}")
+    ev = _ev(kind=kind, oracle=kind, claim=claim, source="api", target=target,
+             summary=summary, differential=data)
+    payload = attestation.observation_payload(
+        engine="api", claim=claim, check=str(data.get("check", "")), run_id="run-0001",
+        asset="WEB-01", probe="probe", resource="", request=data["request"],
+        observations={}, differential=data, observed=summary, version="api-attest-v1")
+    ev.attestation_payload = payload
+    ev.attestation = attestation.issue(payload)
+    return ev
 _LLM_CANARY = "PDCANARY-0123456789ab"
 _LLM_MARKER = "PDCANARY-ba9876543210"
 
@@ -513,11 +587,33 @@ def test_bare_diff_label_cannot_verify_an_authorization_claim(tmp_path, claim, c
     assert_blocked(tmp_path, f)
 
 
+@pytest.mark.parametrize("claim,category", API_SUPPORTED)
+def test_typed_api_record_verifies_and_publishes(tmp_path, claim, category):
+    r = _result(category=category, evidence=[_api_ev(claim)], engine="api")
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "verified" and record_problems(f) == []
+    assert f.verification.source == "api" and f.verification.claim == claim
+    out = _gw(tmp_path).publish_finding(f)
+    data = json.loads(open(out["written"]).read())
+    assert data["provenance"] == "verified" and data["verification"]["claim"] == claim
+
+
+@pytest.mark.parametrize("claim,category", API_SUPPORTED)
+def test_bare_api_label_cannot_verify_an_api_claim(tmp_path, claim, category):
+    kind = "authn_diff" if claim == "jwt" else "debug_exposure"
+    r = _result(category=category, evidence=[_ev(kind=kind, oracle=kind, claim=claim,
+                                                 source="api")], engine="api")
+    f = to_finding(r, exercise_run_id="run-0001", asset_id="WEB-01")
+    assert f.exploit_status == "unverified"
+    assert_blocked(tmp_path, f)
+
+
 def test_every_claim_in_the_policy_table_is_covered_by_a_supported_case():
     engine_claims = {c for c in CLAIM_ORACLES if c not in ("open_service", "known_vulnerability")}
     supported = ({claim for claim, _, _ in SUPPORTED}
                  | {claim for claim, _ in AUTH_SUPPORTED}
-                 | {claim for claim, _ in LLM_SUPPORTED})
+                 | {claim for claim, _ in LLM_SUPPORTED}
+                 | {claim for claim, _ in API_SUPPORTED})
     assert engine_claims == supported
 
 

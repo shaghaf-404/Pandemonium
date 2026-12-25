@@ -137,6 +137,19 @@ class RulePlanner(Planner):
                 rationale=("configured chatbot/RAG/summarisation probes verified by "
                            "synthetic canary disclosure"),
             ))
+        api = self.engines.by_name("api")
+        if api is not None and getattr(api, "configured", False):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="api",
+                technique="T1190",
+                title=f"Mobile backend and API traffic analysis on {asset.asset_id}",
+                stride_category="Information Disclosure",
+                rationale=("configured OpenAPI/HAR/GraphQL ingestion with BOLA, JWT, "
+                           "debug-route and GraphQL checks verified by typed oracles"),
+            ))
         return actions
 
     def _playbook(self, asset: AssetProfile) -> list[AttackAction]:

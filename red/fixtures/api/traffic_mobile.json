@@ -1,0 +1,36 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8090/api/login",
+      "headers": {"Content-Type": "application/json"},
+      "body": {"username": "bob", "password": "bob-api-lab-pass"},
+      "status": 200,
+      "response_body": {"token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJib2IifQ.c2ln"}
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8090/api/objects/obj-bob-002",
+      "headers": {"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJib2IifQ.c2ln",
+                  "X-API-Key": "lab-api-key-value"},
+      "status": 200,
+      "response_body": "{\"object\": {\"id\": \"obj-bob-002\", \"owner\": \"bob\"}}"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8090/api/objects/obj-alice-001",
+      "headers": {"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2ln"},
+      "status": 200,
+      "response_body": "{\"object\": {\"id\": \"obj-alice-001\", \"owner\": \"alice\"}}"
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8090/graphql",
+      "headers": {"Content-Type": "application/json",
+                  "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJib2IifQ.c2ln"},
+      "body": "{\"query\": \"query Obj($id: ID!) { objectById(id: $id) { id owner } }\", \"variables\": {\"id\": \"obj-bob-002\"}}",
+      "status": 200
+    },
+    {"method": "GET", "note": "malformed record without a URL"}
+  ]
+}
