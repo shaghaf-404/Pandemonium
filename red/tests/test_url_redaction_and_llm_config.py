@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from urllib.parse import quote
 
 import pytest
 
@@ -20,9 +21,11 @@ from pandemonium_red.engines import (
     TestStatus,
     to_finding,
 )
+from pandemonium_red.findings import ChainStep, Finding
 from pandemonium_red.gateway import Gateway
 from pandemonium_red.redaction import redact, redact_structure
 from pandemonium_red.report import to_markdown, to_sarif
+from pandemonium_red.trust import make_record
 
 SECRET = "SYNTHETIC-KEY-7f3a9c"
 
@@ -111,6 +114,44 @@ def test_probe_url_credentials_do_not_reach_any_output(serve_access_app, access_
         assert SECRET not in output
 
 
+@pytest.mark.parametrize("levels", [2, 3], ids=["double-encoded", "triple-encoded"])
+def test_nested_encoded_urls_are_redacted_in_every_serialized_output(levels, tmp_path):
+    inner = f"https://i/y?api_key={SECRET}&b=2"
+    nested = inner
+    for _ in range(levels):
+        nested = quote(nested, safe="")
+    url = f"http://h/go?next={nested}&x=1"
+
+    redacted = redact_structure({"target": url, "chain": [{"evidence": url}]})
+    assert SECRET not in json.dumps(redacted)
+    assert "redacted" in redacted["target"]
+
+    proof = "synthetic nested-url proof"
+    finding = Finding(
+        target_asset="WEB-01",
+        title="synthetic nested-url finding",
+        finding_id=f"find-nested{levels}",
+        exercise_run_id="run-0001",
+        exploit_status="verified",
+        verified_poc=proof,
+        chain=[ChainStep(1, "http://h", "T1190", "synthetic step", url)],
+    )
+    finding.verification = make_record(
+        claim="open_service", oracle="port_state_rescan",
+        source="verifier:open-service", asset="WEB-01", target="http://h",
+        observed="synthetic open service", poc=proof,
+        independently_validated=True, exercise_run_id="run-0001",
+    )
+
+    out = tmp_path / f"level-{levels}"
+    Gateway(exercise_run_id="run-0001", mode="standalone", out_dir=out).publish_finding(finding)
+    payload = "".join(path.read_text(encoding="utf-8") for path in out.glob("*.json"))
+    for serialized in (payload, json.dumps(finding.to_dict()),
+                       json.dumps(to_sarif([finding], "run-0001")),
+                       to_markdown([finding], "run-0001")):
+        assert SECRET not in serialized
+
+
 # --- llmcheck / run --llm-config configuration errors ------------------------
 
 BAD_CONFIGS = {
@@ -142,3 +183,19 @@ def test_a_bad_llm_config_is_a_clear_error_and_sends_nothing(
     assert code == 2
     assert "LLM/RAG config could not be loaded" in capsys.readouterr().out
     assert sent == []
+
+
+@pytest.mark.parametrize("command", [
+    ["llmcheck", "--config"], ["run", "--brain", "rule", "--llm-config"]],
+    ids=["llmcheck", "run"])
+@pytest.mark.parametrize("field", ["max_probes", "inference_timeout"])
+def test_huge_exponent_config_is_a_clear_error_without_a_traceback(
+        command, field, tmp_path, capsys):
+    config = tmp_path / "llm-huge.json"
+    config.write_text(json.dumps({"targets": [], field: 1e999}), encoding="utf-8")
+    code = cli_main([*command, str(config), "--out", str(tmp_path / "out")])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "LLM/RAG config could not be loaded" in captured.out
+    assert "Traceback" not in captured.out
+    assert "Traceback" not in captured.err

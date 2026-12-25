@@ -248,9 +248,10 @@ and `experiments/e7-approval/`.
 
 ## Limits
 
-* The device adapters (FortiGate, OPNsense, IOS, AD, Wazuh) have only run in
-  dry-run. Their calls follow the vendor APIs, but they have not touched a
-  real device yet.
+* Only the OPNsense adapter has changed a real device, once
+  ([response-evidence.md](response-evidence.md)). FortiGate, IOS, AD and Wazuh
+  have only run in dry-run: their calls follow the vendor APIs, but they have
+  not touched a real device yet.
 * Drill detection is a stand-in for the Sigma rules, and drill approvals are
   scripted so runs repeat. The UI path was tested by hand.
 * Analyst sessions live in the server's memory, so restarting `soar serve`

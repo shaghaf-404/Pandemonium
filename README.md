@@ -77,7 +77,7 @@ pandemonium/
 ├── integration/    ★ orchestrator + event bus + the closed loop
 ├── lab/              EVE-NG topology, firewalls, targets, synthetic enterprise
 ├── docs/             architecture, API, proposal, demo runbook
-└── scripts/          up · seed · run-round · reset
+└── docker-compose.yml   the whole platform
 ```
  
 > `contracts/` and `integration/` are what make this *one platform* instead of three dashboards behind one login.
@@ -85,21 +85,79 @@ pandemonium/
 ---
  
 ## Quick start
- 
+
+### Install the Red tool
+
+The Red CLI ships as a Python package:
+
 ```bash
-# 1. clone + configure
-cp .env.example .env        # fill in model keys / lab IPs
- 
-# 2. bring the platform up
-make up                     # or: docker compose up -d
- 
-# 3. run one round of the game
-make run-round              # GRC → Red → Blue → GRC → config change
- 
-# 4. reset the board to its golden state
-make reset
+pipx install pandemonium-red
+pandemo status
 ```
- 
+
+Plain pip works too:
+
+```bash
+python -m pip install pandemonium-red
+pandemo status
+```
+
+The same CLI is available as a container image:
+
+```bash
+docker run --rm ghcr.io/shaghaf-404/pandemonium-red:latest status
+```
+
+For development from this checkout:
+
+```bash
+pip install -e "red[dev]"
+```
+
+> Why not `sudo apt install pandemo`? APT is for Debian system packages, requires
+> a hosted, signed APT repository, and does not work on Windows or macOS. A Python
+> CLI ships cleanly through PyPI/pipx, with a container image as the fallback.
+
+### Run the whole platform (Docker)
+
+Needs Docker Engine 24+ with Compose 2.24+. No EVE-NG required.
+
+```bash
+cp .env.example .env
+docker compose up -d --build            # Red, GRC and the lab targets
+docker compose ps                       # GRC dashboard: http://127.0.0.1:8765
+docker compose logs red                 # what Red is connected to
+
+# attack a lab target, then a full round
+docker compose run --rm red webcheck http://172.16.10.10:3000/ --browser \
+  --mode integrated --asset-id WEB-01   # verified findings go to GRC
+docker compose run --rm red run --mode integrated
+
+docker compose down                     # add -v to also delete the data
+```
+
+To put the same containers behind the EVE-NG firewalls, see
+[`lab/eve-ng/docker-eve-bridge.md`](lab/eve-ng/docker-eve-bridge.md).
+
+### Bringing up Blue
+
+Blue needs about 8 GB of RAM; on Linux first run
+`sudo sysctl -w vm.max_map_count=262144`. Generate the Wazuh certificates once,
+then start Blue with the rest of the platform:
+
+```bash
+docker compose --profile certs run --rm wazuh-certs
+docker compose --profile blue --profile soc up -d --build
+```
+
+Or keep Blue as its own project, attached to the shared `pandemonium` network:
+
+```bash
+docker compose -f blue/docker-compose.yml -f blue/compose.pandemonium.yml up
+```
+
+Accounts and the local model: [`blue/README.md`](blue/README.md).
+
 ---
  
 ## 🔌 How the brains talk

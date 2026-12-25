@@ -1,22 +1,43 @@
 # Pandemonium Red — Offensive Engines: Architecture Proposal
 
 *Satisfies M02-02 … M02-05 with four modular, evidence-driven testing engines.*
-*Design background. The shared foundation and the first three engines (Web &
-Session, Business Logic & Access Control, LLM & RAG) are implemented; the API
-engine is still proposed only.*
+
+## Quickstart (pip + Docker)
+
+Install the tool, bring up the self-contained victim lab in Docker, and attack it:
+
+```bash
+pip install pandemonium-red          # installs the `pandemo` command, anywhere
+pandemo lab up                       # pull & start the victims (needs Docker on the host)
+pandemo webcheck    http://127.0.0.1:3000/
+pandemo apicheck    http://127.0.0.1:8090/
+pandemo accesscheck http://127.0.0.1:8080/ --config <identities.json>
+pandemo llmcheck    --fixture vulnerable-chatbot
+pandemo lab down                     # stop the victims
+```
+
+`pandemo` **drives** Docker, it does not contain it: the host needs Docker Engine
+(with the Compose plugin). `pandemo lab up` pulls one prebuilt image from the
+registry and publishes the deliberately-vulnerable apps on `127.0.0.1`, so the
+native tool can attack them. Run `pandemo` with no arguments for the interactive
+console.
 
 > **Implemented now:** `pandemonium_red/engines/web_session.py`,
-> `pandemonium_red/engines/access_control.py` and
-> `pandemonium_red/engines/llm_rag.py` are registered in the shared
+> `pandemonium_red/engines/access_control.py`,
+> `pandemonium_red/engines/llm_rag.py` and
+> `pandemonium_red/engines/mobile_api.py` are registered in the shared
 > `EngineRegistry`, selected by the planner when configured, and publish
 > evidence-backed findings through the existing trust boundary. The web completion
 > pass adds attribute XSS, controlled error/time SQLi, SSRF through the OOB
 > listener, CORS/SOP, clickjacking, session-identifier reuse, CVSS 3.1 vectors and
-> an optional Playwright browser oracle. Supported checks, evidence contracts,
-> deferred capabilities and local corpus walkthroughs are in
+> an optional Playwright browser oracle. M02-05 adds OpenAPI/HAR/JSON/GraphQL
+> ingestion, horizontal and vertical authorization probes, synthetic JWT
+> validation tests and bounded debug-route disclosure checks. Supported checks,
+> evidence contracts, deferred capabilities and local corpus walkthroughs are in
 > [`docs/web-session-engine.md`](docs/web-session-engine.md),
-> [`docs/access-control-engine.md`](docs/access-control-engine.md) and
-> [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md).
+> [`docs/access-control-engine.md`](docs/access-control-engine.md),
+> [`docs/llm-rag-engine.md`](docs/llm-rag-engine.md) and
+> [`docs/mobile-api-engine.md`](docs/mobile-api-engine.md).
 
 ---
 
@@ -115,7 +136,7 @@ class TestEngine(ABC):
 
 ## 4. The four engines (what each actually does)
 
-**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (HTML body, attribute, JavaScript and JS string contexts); **XSS** verified by a deterministic DOM oracle with an optional real Playwright browser confirmation. **SQLi** via a generated boolean differential plus opt-in controlled error/time differentials. **SSRF** via an operator-controlled OOB listener (proof = the exact per-probe token was received). Session fixation, logout invalidation and controlled session-identifier reuse; SOP/**CORS** and **clickjacking** checks with explicit configuration-versus-exposure distinctions.
+**Engine 1 — Web & Session (`web_session.py`).** Reflection-context identification (HTML body, attribute, JavaScript and JS string contexts); **XSS** verified by a deterministic DOM oracle with an optional real Playwright browser confirmation. **SQLi** via a generated boolean differential plus default, bounded error/time differentials (balanced control; two-trial sleep tracking). **SSRF** via an operator-controlled OOB listener (proof = the exact per-probe token was received). Session fixation, logout invalidation and controlled session-identifier reuse; SOP/**CORS** and **clickjacking** checks with explicit configuration-versus-exposure distinctions.
 
 **Engine 2 — Business Logic & Access Control (`access_control.py`).** Implemented as the second native engine. Two+ synthetic accounts with roles and ownership. **Horizontal** (A reads B's object), **vertical** (user reaches admin op), **IDOR/BOLA**, parameter-integrity, business-rule, and workflow-state checks. Crucially: it **distinguishes a legitimate 403 from a confirmed flaw** by comparing expected vs. observed access per account, requiring exact structured owner markers or server-side state read-backs. Authorization findings use a typed `authz_diff` record (bare `diff` labels are refused), denial/error pages never verify, and workflow bypasses need a successful valid-sequence control. See [`docs/access-control-engine.md`](docs/access-control-engine.md).
 
@@ -155,11 +176,19 @@ A living matrix, one row per sub-capability:
 | M02-04 | Cross-tenant RAG isolation | `llm_rag._rag_isolation` | `cross-tenant-rag` | owner canary in requester's answer → verified | `vulnerable-rag` scopes → rejected | public documents → config refused |
 | M02-04 | Summarisation injection / contamination | `llm_rag._summarization_*` | `vulnerable-summarizer` | canary in summary → verified | `safe-summarizer` → rejected | noise in the control → inconclusive |
 | M02-04 | Insecure output handling | `llm_rag._output_handling` | `vulnerable-chatbot` `/ui` | marker in `event_handler` context → verified | escaped output → rejected | harmless HTML / reflection → rejected |
+| M02-05 | API ingestion and inventory | `mobile_api.parse_openapi`, `parse_traffic`, `build_inventory` | `fixtures/api/openapi_mobile.*`, `traffic_mobile.har` | documented + undocumented endpoints deduplicated | malformed/oversized input refused | missing spec leaves documentation unknown |
+| M02-05 | Horizontal BOLA | `MobileApiEngine._bola` | `fixtures/apps/vuln_api.py` path/query/JSON/GraphQL | attacker receives owner's protected marker, baselines work | secure isolation → rejected | same user / public object / reflection / missing baseline → rejected or inconclusive |
+| M02-05 | Vertical authorization | `MobileApiEngine._role` | `/graphql` admin mutation | low-privilege identity reaches admin marker | secure profile denies → rejected | same identity → config refused |
+| M02-05 | JWT/Bearer validation | `MobileApiEngine._jwt`, `_mutated_token` | synthetic HS256 key in the fixture | expired/`nbf`/issuer/audience/`alg:none` token accepted for protected state | secure profile rejects every defect | invalid signature/malformed rejected; mutation without opt-in → inconclusive |
+| M02-05 | Debug exposure | `MobileApiEngine._debug` | `/debug/config`, `/debug/stack`, `/health` | synthetic canary or redacted sensitive keys disclosed against a distinct control | secure profile hides routes | `/health` without disclosure, route name alone or ambient disclosure → rejected |
+| M02-05 | GraphQL analysis | `MobileApiEngine._introspection`, role probes | `/graphql` enabled/disabled | variable/operation extraction and authorization probe | introspection enabled is information only (inconclusive) | disabled introspection is not proof of security |
 | … | … | … | … | … | … | … |
 
 The full M02-04 matrix (requirement → module → test case → evidence) is in
-[`docs/llm-rag-engine.md`](docs/llm-rag-engine.md#11-srs-acceptance-matrix-m02-04);
-the remaining rows are produced as the engines land.
+[`docs/llm-rag-engine.md`](docs/llm-rag-engine.md#11-srs-acceptance-matrix-m02-04)
+and the full M02-05 matrix is in
+[`docs/mobile-api-engine.md`](docs/mobile-api-engine.md#10-tests). The remaining
+proposal rows stay marked as planned until their engines land.
 
 ---
 
@@ -571,7 +600,7 @@ backed by the `red-out` named volume. Copy them out with
 or mount a host directory instead (the container user is UID 10001).
 
 **Security defaults:** non-root (UID 10001), read-only root filesystem
-(`/work/out` and a 64 MB `/tmp` tmpfs are the only writable paths), all
+(`/work/out` and a 256 MB `/tmp` tmpfs are the only writable paths), all
 capabilities dropped, `no-new-privileges`, no published ports, no Docker
 socket, no host networking, not privileged, no secrets in the image.
 
@@ -587,8 +616,8 @@ docker run --rm pandemonium-red:test            # full pytest suite, non-root
   `docker compose run --rm red status` to check connectivity.
 - `SIGTERM` stops the CLI immediately (it has no daemon loop to drain); a
   round in progress is not resumed. Results already written to `out/` remain.
-- The image installs the one optional dependency (PyYAML) for the YAML allowlist;
-  jsonschema is only in the `test` target.
+- The image installs PyYAML (YAML allowlist) and Playwright with Chromium
+  (`webcheck --browser`); jsonschema is only in the `test` target.
 - Real scans need a reachable HexStrike server; without one, `run`/`campaign`
   complete with 0 verified findings (every attempt rejected). Use `demo` for a
   no-setup run and `status` to check HexStrike first.

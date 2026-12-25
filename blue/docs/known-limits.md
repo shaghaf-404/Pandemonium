@@ -1,0 +1,41 @@
+# Known limits found in the EVE lab
+
+Found on 25 December 2026 by running Blue beside the EVE-NG lab.
+
+## Fixed in the code
+
+Seen working in EVE that evening, on the real Debian host WS-01: the shadow rule, one case from two sensors with
+the attacker's address, the Wazuh folders, the audit rules without `/srv/pii`, the quiet audit rule reload and the
+SSH key check. The Windows fixes were seen working on DC-01 as a real domain controller ([eve-lab-evidence.md](eve-lab-evidence.md)). The other fixes were not repeated in EVE.
+
+| Problem | Fix | Checked how |
+|---|---|---|
+| The rule `lin_shadow_access` raised false alarms for normal Debian 13 programs (`wazuh-modulesd`, `wazuh-syscheckd`, `sshd-session`, `systemd-executor`) | Their exact paths are allowed. The same name in another folder still alerts | Rule cases for each program |
+| An incident took the attacker's address only from its first detection, so a host alert first lost it | The first detection that has an address fills it in. The incident id does not change | `test_detect` |
+| Wazuh's seven `lab-*` shared folders were created as root, so the manager could not write the agent settings | A start script gives them to the `wazuh` user | The real 4.14.11 image: 7 permission errors before, 0 after, and all 7 groups got their settings |
+| The audit rules failed to load when `/srv/pii` was missing | A rule the host cannot take is skipped | Real `auditctl` and `augenrules`: exit code 1 before, 0 after |
+| The case report said "Containment ran live." for a live proposal nobody had approved | It says so only after an action was applied | `test_soar` |
+| Suricata's `EXTERNAL_NET` leaves out the lab networks, so most web attack rules skip attacks between two of them | `SURICATA_EXTERNAL_NET=any` for the live sensor, set in `eve-host/eve.env`. The default and the dataset replays are unchanged | The real 8.0.8 image on one internal request: 0 alerts by default, 1 with `any` |
+| On the EVE host, Wazuh gives `172.25.0.1` as the location of all device logs, because Docker there forwards them from its own address. Blue's cases then named the manager instead of the device | Blue takes the device's name from the log line's header. Wazuh's own screens still show the address | `test_normalize`, and test log lines through a running Wazuh |
+| Wazuh drops most Windows events that are not suspicious on their own, and Blue only reads Wazuh's alerts. Of 40 made-up events, one for each positive Windows rule case, 26 never reached Blue, among them AS-REP roasting, DCSync, encoded PowerShell and lsass access | Local Wazuh rules 100310 to 100322 keep the events Blue reads | `test_wazuh_windows`, on the real 4.14.11 image: 38 of 40 now arrive. The other 2 are the ones the agents do not send |
+| Live Wazuh doubles the backslashes and escapes the quotes in Windows events, so rules that match a path missed them | The extra escaping is undone before the rules run, also when a value holds a tab or line break | `test_normalize`, `test_wazuh_windows`, and the public attack logs below |
+| Reloading the audit rules raised the critical canary file alarm, seen in EVE. A real touch under the canary's own audit key stayed silent in Wazuh | Blue ignores the key when an audit rule is only loaded or removed, and local Wazuh rule 100301 reports a touch. The canary's audit rule now comes before the ones for its folder, which used to take the event | EVE: a reload is quiet and a touch raises Blue's alarm, by file name. Rule 100301 did not fire there with the old order, and did with the new one. `test_wazuh_auditd` checks the rule and Blue's alarm together |
+| A new SSH key in a home folder was missed on WS-01. The rule exists, but no Linux agent group watched the home folders | All four Linux groups watch `authorized_keys` files under `/home` and `/root`, and no other file there | EVE: missed in the first run, detected in a separate retest after the change. In the real 4.14.11 image, other files stay quiet |
+
+**Windows rules through a real Wazuh.** The 49 public attack logs were replayed through an isolated Wazuh 4.14.11 and then
+Blue: 10 caught with the old Wazuh rules, 39 with all of these fixes. Read straight from the recordings, without Wazuh, it
+is 42. Of the 10 missed, 7 are missed on the recordings too, and 3 raise no Wazuh alert (events 5145 and 4656 or 4663).
+These are replayed recordings, not attacks on a live domain controller.
+
+The address fix works inside one incident. If the host alert and the network alert reach the watcher in different polls,
+they open two cases, and only the second one has the address.
+
+## Still open
+
+| Limit | Effect | Way around it |
+|---|---|---|
+| The scan rule needs 30 ports in a minute and Zeek records | A small scan of 6 ports was not detected | None; lowering it would raise false alarms |
+| The agents do not send Windows events 4656 and 5145, because there are too many | The lsass handle case and the ADMIN$ copy case are not seen that way | Sysmon events 10, 17 and 18 cover most of the same attacks |
+| On the real domain controller, only 7 single test actions were run, all detected. AS-REP roasting, DCSync, lsass access and a full attack chain were not run there | Live results for those can be lower than on recordings | DC-01 has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
+| Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is not linked. A device's sign-in log gives its name, its next session gives its address, and the asset list has no entry that joins them | Only chains between known hosts raise the alert | Add the device's name and addresses to the asset list |
+| The lateral movement graph has no measured false-alarm rate | A person must judge each alert | SOAR never acts on it alone |

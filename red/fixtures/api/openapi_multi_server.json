@@ -1,0 +1,41 @@
+{
+  "openapi": "3.0.2",
+  "info": {"title": "Multi-server API", "version": "2.0.0"},
+  "servers": [
+    {"url": "https://primary.lab.example/v2"},
+    {"url": "https://{region}.lab.example/v2", "variables": {"region": {"default": "eu"}}},
+    {"url": "/relative-only"}
+  ],
+  "paths": {
+    "/api/objects/{object_id}": {
+      "get": {
+        "operationId": "getObject",
+        "parameters": [
+          {"name": "object_id", "in": "path", "required": true,
+           "schema": {"type": "string"}},
+          {"name": "object_id", "in": "query", "required": false,
+           "schema": {"type": "string"}}
+        ],
+        "security": [{"apiKeyAuth": []}],
+        "responses": {"200": {"description": "ok"}}
+      }
+    },
+    "/graphql": {
+      "post": {
+        "operationId": "graphql",
+        "security": [{"oauth": ["api.read"]}],
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKeyAuth": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+      "oauth": {"type": "oauth2", "flows": {"authorizationCode": {
+        "authorizationUrl": "https://auth.lab.example/authorize",
+        "tokenUrl": "https://auth.lab.example/token",
+        "scopes": {"api.read": "read"}}}},
+      "bearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    }
+  }
+}

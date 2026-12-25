@@ -24,6 +24,7 @@ class Endpoint:
     method: str = "GET"
     params: list[str] = field(default_factory=list)
     kind: str = "html"   # html | json | api | graphql
+    form: "Form | None" = None
 
 
 @dataclass
@@ -31,6 +32,10 @@ class Form:
     action: str
     method: str = "get"
     fields: list[str] = field(default_factory=list)
+    #: Hidden input values, including anti-CSRF tokens and other state fields.
+    hidden: dict[str, str] = field(default_factory=dict)
+    #: Page that contained the form, used to refresh a token before submission.
+    source_url: str = ""
 
 
 @dataclass
@@ -62,8 +67,10 @@ class ApplicationContext:
     def endpoints_of_kind(self, kind: str) -> list[Endpoint]:
         return [e for e in self.endpoints if e.kind == kind]
 
-    def add_endpoint(self, url: str, method: str = "GET", params=None, kind: str = "html") -> None:
-        self.endpoints.append(Endpoint(url=url, method=method, params=list(params or []), kind=kind))
+    def add_endpoint(self, url: str, method: str = "GET", params=None, kind: str = "html",
+                     form: "Form | None" = None) -> None:
+        self.endpoints.append(Endpoint(url=url, method=method, params=list(params or []),
+                                       kind=kind, form=form))
 
     # -- shallow discovery (one hop) --------------------------------------
 
@@ -104,10 +111,13 @@ class ApplicationContext:
             seen.add(link)
             params = ResponseParser.query_params(link)
             self.add_endpoint(link, "GET", params=params, kind="html")
-        for form in ResponseParser.forms(resp.body):
-            action = urljoin(self.base_url, form["action"] or self.base_url)
-            self.forms.append(Form(action=action, method=form["method"],
-                                   fields=form["fields"]))
-            self.add_endpoint(action, form["method"].upper(), params=form["fields"],
-                              kind="html")
+        for form_data in ResponseParser.forms(resp.body):
+            action = urljoin(self.base_url, form_data["action"] or self.base_url)
+            form = Form(action=action, method=form_data["method"],
+                        fields=form_data["fields"],
+                        hidden=dict(form_data.get("hidden") or {}),
+                        source_url=self.base_url)
+            self.forms.append(form)
+            self.add_endpoint(action, form.method.upper(), params=form.fields,
+                              kind="html", form=form)
         return self

@@ -1,0 +1,22 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Unresolved refs", "version": "1.0.0"},
+  "servers": [{"url": "http://127.0.0.1:8090"}],
+  "paths": {
+    "/api/objects/{object_id}": {
+      "get": {
+        "operationId": "getObject",
+        "parameters": [{"$ref": "#/components/parameters/MissingId"}],
+        "requestBody": {"$ref": "external.yaml#/components/requestBodies/Body"},
+        "responses": {
+          "200": {
+            "description": "object",
+            "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/MissingEnvelope"}}}
+          }
+        }
+      }
+    }
+  },
+  "components": {"schemas": {}}
+}

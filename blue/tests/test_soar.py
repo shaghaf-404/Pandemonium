@@ -243,6 +243,16 @@ def test_report_and_contract_incident_validate(soar):
     assert inc["approved_by"] == ["alice"] and inc["containment_action"]
 
 
+def test_report_says_live_only_after_something_was_applied(soar):
+    cid = _case(soar, EXT)
+    a = soar.propose(cid, "block_ip_edge", mode="live")
+    data = report.build(soar, cid)
+    before = report.to_html(data) + report.to_markdown(data)
+    assert "ran live" not in before and "no containment has been applied" in before
+    soar.approve(a["action_id"], "alice", a["params_hash"])
+    assert "Containment ran live." in report.to_markdown(report.build(soar, cid))
+
+
 def test_report_html_escapes_evidence(soar):
     cid = _case(soar, EXT, summary="<script>alert(1)</script>")
     html = report.to_html(report.build(soar, cid))
@@ -372,3 +382,35 @@ def test_windows_chain_replays_through_the_sigma_rules():
     dets = chains._d_windows(chains._ev_windows(""))
     assert [d["mitre_techniques"][0] for d in dets] == ["T1047", "T1003.001", "T1003.006"]
     assert chains.CHAINS["chain-windows"].facts["t_attack_start"] is None
+
+
+def test_https_call_announces_json_only_with_a_body():
+    """OPNsense 26.7 answers 400 to a GET with a JSON content type and no body, which failed a good containment."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pandemonium_blue.soar.adapters.base import Call, send_https
+
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def _answer(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append((self.command, self.headers.get("Content-Type")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"rows": []}')
+        do_GET = do_POST = _answer
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_port}"
+        assert send_https(Call("https", base, "list", "GET", "/x")).ok
+        assert send_https(Call("https", base, "add", "POST", "/x", {"address": "10.10.20.21"})).ok
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert seen == [("GET", None), ("POST", "application/json")]

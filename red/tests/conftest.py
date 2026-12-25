@@ -22,6 +22,9 @@ _ACCESS_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
                    / "fixtures" / "apps" / "access_control_app.py")
 _LLM_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
                 / "fixtures" / "apps" / "llm_rag_app.py")
+_API_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
+                / "fixtures" / "apps" / "vuln_api.py")
+_API_FIXTURES = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "api"
 
 
 @pytest.fixture(scope="session")
@@ -121,3 +124,36 @@ def engine_runner():
         return engine.run(ctx, SessionManager(), http, budget), budget, ctx
 
     return _run
+
+
+@pytest.fixture(scope="session")
+def api_apps():
+    """The deterministic synthetic mobile backend profiles (M02-05)."""
+    spec = importlib.util.spec_from_file_location("pandemonium_api_fixtures", _API_FIXTURE)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def serve_api_app(api_apps):
+    """Start the vulnerable/secure mobile API fixture; returns (app, base_url)."""
+    running = []
+
+    def _start(profile: str = "vulnerable"):
+        app = api_apps.build(profile)
+        api_apps.serve(app, background=True)
+        running.append(app)
+        return app, f"http://127.0.0.1:{app.server_address[1]}"
+
+    yield _start
+    for app in running:
+        app.shutdown()
+        app.server_close()
+
+
+@pytest.fixture(scope="session")
+def api_fixtures():
+    """The on-disk OpenAPI / HAR / JSON corpus for the API engine."""
+    return _API_FIXTURES

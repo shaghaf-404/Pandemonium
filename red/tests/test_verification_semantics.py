@@ -30,7 +30,8 @@ from pandemonium_red.gateway import Gateway, GatewayError
 from pandemonium_red.orchestrator import Campaign, CampaignResult
 from pandemonium_red.report import to_markdown, to_sarif
 from pandemonium_red.trust import (
-    AUTHORIZATION_CLAIMS, CLAIM_ORACLES, CONFIGURATION_CLAIMS, CONFIRMATION_LEVELS, LLM_CLAIMS,
+    AUTHN_CLAIMS, AUTHORIZATION_CLAIMS, CLAIM_ORACLES, CONFIGURATION_CLAIMS,
+    CONFIRMATION_LEVELS, DEBUG_CLAIMS, LLM_CLAIMS,
     confirmation_level, make_record, record_problems, require_publishable, TrustError,
 )
 from pandemonium_red.verify import Verifier, VerifierRegistry, WebVulnVerifier, default_registry
@@ -466,7 +467,62 @@ def _llm_evidence(claim):
                source="llm-rag", summary=summary, differential=payload)
 
 
+_API_CANARY = "PDCANARY-abc123def456"
+
+
+def _api_evidence(claim):
+    """Typed M02-05 evidence (authn-v1 / debug-v1) plus the API engine capability."""
+    if claim in AUTHN_CLAIMS:
+        target = f"{URL}/api/objects/obj-bob-002"
+        data = {
+            "version": "authn-v1", "check": "alg_none", "principal": "alice",
+            "field": "canary", "baseline_expected": _API_CANARY,
+            "checked_at": 1_700_000_000,
+            "request": {"method": "GET", "url": target},
+            "baseline": {"principal": "alice", "status": 200, "value": _API_CANARY},
+            "candidate": {"principal": "alice", "status": 200, "value": _API_CANARY},
+            "unauthenticated": {"status": 401, "value": ""},
+            "baseline_token_digest": "a" * 64,
+            "token": {"digest": "b" * 64, "defect": "alg_none",
+                      "header": {"alg": "none", "typ": "JWT"},
+                      "claims": {"sub": "alice", "exp": 1_700_003_600},
+                      "signature_present": False, "parts": 3, "parsed": True},
+        }
+        check, kind = "alg_none", "authn_diff"
+        summary = f"invalid token was accepted and returned {_API_CANARY}"
+    else:
+        target = f"{URL}/debug/config"
+        data = {
+            "version": "debug-v1", "mode": "canary",
+            "disclosures": ["environment", "configuration"],
+            "route": "/debug/config",
+            "request": {"method": "GET", "url": target},
+            "response": {"status": 200,
+                         "excerpt": ('{"LAB_DEBUG_CANARY": "' + _API_CANARY +
+                                     '", "SECRET_KEY": "<redacted:0123456789ab>"}')},
+            "control": {"url": f"{URL}/health", "status": 200, "canary_absent": True,
+                        "excerpt": '{"status": "ok"}'},
+            "canary": {"marker": _API_CANARY, "protected": True, "in_request": False,
+                       "in_response": True, "occurrences": 1},
+        }
+        check, kind = "debug", "debug_exposure"
+        summary = f"debug route disclosed synthetic canary {_API_CANARY}"
+    ev = _ev(kind=kind, oracle=kind, claim=claim, source="api", target=target,
+             summary=summary, differential=data)
+    payload = attestation.observation_payload(
+        engine="api", claim=claim, check=check, run_id="run-0001", asset="WEB-01",
+        probe="probe", resource="", request=data["request"], observations={},
+        differential=data, observed=summary, version="api-attest-v1")
+    ev.attestation_payload = payload
+    ev.attestation = attestation.issue(payload)
+    return ev
+
+
 def _engine_finding(claim, oracle):
+    if claim in AUTHN_CLAIMS or claim in DEBUG_CLAIMS:
+        result = _result(category=VulnCategory(claim), evidence=[_api_evidence(claim)],
+                         engine="api")
+        return to_finding(result, exercise_run_id="run-0001", asset_id="WEB-01")
     if claim in LLM_CLAIMS:
         result = _result(category=VulnCategory(claim), evidence=[_llm_evidence(claim)],
                          engine="llm-rag")

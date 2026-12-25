@@ -76,6 +76,68 @@ def cost_limit():
         return 0.0
 
 
+def infra_cost_per_hour():
+    try:
+        return max(0.0, float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR", "0") or 0))
+    except ValueError:
+        return 0.0
+
+
+def retries():
+    """Extra attempts for the primary model before the fallback is used (bounded retry queue)."""
+    try:
+        return min(3, max(0, int(os.environ.get("GRC_LLM_RETRIES", "1") or 1)))
+    except ValueError:
+        return 1
+
+
+def budget_snapshot(meter=None):
+    """Budget vs actual for the calendar month, from metered calls.
+
+    Three operator controls act together: the token budget, the cost limit, and
+    the infrastructure rate that turns local inference hours into money. Local
+    inference is never counted as free when a rate is supplied.
+    """
+    tokens = api_cost = local_hours = unpriced = 0
+    if meter is not None:
+        try:
+            tokens = meter.month_tokens()
+            api_cost = meter.month_external_cost()
+            local_hours = meter.month_local_hours()
+            unpriced = meter.month_unpriced_calls()
+        except Exception:  # noqa: BLE001 - a broken meter must not stop a call
+            tokens = api_cost = local_hours = unpriced = 0
+    rate = infra_cost_per_hour() or None
+    infra = round(rate * local_hours, 6) if rate is not None else None
+    estimated = round(api_cost + (infra or 0.0), 6)
+    cap, limit = budget(), cost_limit()
+    token_exhausted = bool(cap) and tokens >= cap
+    cost_exhausted = bool(limit) and estimated >= limit
+    blocking = "monthly_token_budget" if token_exhausted else "monthly_cost_limit" if cost_exhausted else None
+    warning = None
+    if token_exhausted:
+        warning = "budget exhausted: LLM calls are blocked"
+    elif cap and tokens >= 0.8 * cap:
+        warning = "over 80% of the monthly token budget"
+    elif cost_exhausted:
+        warning = "cost limit exhausted: LLM calls are blocked"
+    elif limit and estimated >= 0.8 * limit:
+        warning = "over 80% of the monthly cost limit"
+    messages = {"monthly_token_budget": f"Monthly token budget of {cap} reached; using deterministic fallback",
+                "monthly_cost_limit": f"Monthly spending limit of {limit} reached; using deterministic fallback",
+                None: None}
+    return {
+        "monthly_token_budget": cap or None, "tokens_used_this_month": tokens,
+        "tokens_remaining": max(0, cap - tokens) if cap else None,
+        "monthly_cost_limit": limit or None, "external_api_estimated_cost": round(api_cost, 6),
+        "external_unpriced_calls": unpriced, "local_inference_hours": round(local_hours, 6),
+        "infra_cost_per_hour": rate, "infrastructure_estimate": infra,
+        "estimated_spend_this_month": estimated,
+        "remaining_cost": round(max(0.0, limit - estimated), 6) if limit else None,
+        "allowed": blocking is None, "blocking_reason": blocking, "warning": warning, "message": messages[blocking],
+    }
+
+
 def probe(timeout=3.0):
     """Ask the endpoint which models it has. Uses no tokens."""
     base, model = settings()
@@ -145,13 +207,16 @@ def estimate_cost(model, input_tokens, output_tokens):
 def describe():
     base, model = settings()
     if not (base and model):
-        return {"mode": "deterministic", "model": None, "status": "not_configured", "health": dict(HEALTH)}
+        return {"mode": "deterministic", "model": None, "status": "not_configured", "health": dict(HEALTH),
+                "monthly_token_budget": budget() or None, "monthly_cost_limit": cost_limit() or None,
+                "retry_attempts": retries()}
     status = "ok" if HEALTH["consecutive_failures"] == 0 else "degraded" if HEALTH["consecutive_failures"] < 3 else "down"
     if HEALTH["last_ok_at"] is None and HEALTH["last_error_at"] is None:
         status = "configured_untested"
     return {"mode": "llm", "model": model, "fallback_model": os.environ.get("GRC_LLM_FALLBACK_MODEL") or None,
             "endpoint_host": urlsplit(base).hostname, "status": status, "health": dict(HEALTH),
-            "timeout_sec": timeout_seconds(), "monthly_token_budget": budget() or None}
+            "timeout_sec": timeout_seconds(), "monthly_token_budget": budget() or None,
+            "monthly_cost_limit": cost_limit() or None, "retry_attempts": retries()}
 
 
 def _seconds(name, default):
@@ -176,6 +241,17 @@ def safe_record(meter, **fields):
     try:
         meter.record(**fields)
     except Exception as exc:  # noqa: BLE001 - storage problems are reported, not raised
+        HEALTH["metering_error"] = f"{type(exc).__name__}: {exc}"
+
+
+def safe_record_degradation(meter, operation, primary_model, fallback_model, reason, outcome, refs=None):
+    """Record that a call left the primary path: fallback model, bounded retries, or rules."""
+    if meter is None:
+        return
+    try:
+        meter.record_degradation(operation=operation, primary_model=primary_model, fallback_model=fallback_model,
+                                 reason=reason, outcome=outcome, refs=refs)
+    except Exception as exc:  # noqa: BLE001 - degradation recording must not break the fallback
         HEALTH["metering_error"] = f"{type(exc).__name__}: {exc}"
 
 
@@ -235,20 +311,11 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
     if not is_local(base) and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
         raise LLMError("Remote LLM endpoints need GRC_LLM_ALLOW_REMOTE=1 (synthetic data only)")
     meter = meter or DEFAULT_METER
-    cap = budget()
-    try:
-        used = meter.month_tokens() if (cap and meter is not None) else 0
-        spent = meter.month_cost() if (cost_limit() and meter is not None and not is_local(base)) else 0
-    except Exception:  # noqa: BLE001
-        used, spent = 0, 0
-    if cost_limit() and not is_local(base) and spent >= cost_limit():
+    snapshot = budget_snapshot(meter)
+    if not snapshot["allowed"]:
         safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
                     token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
-        raise LLMError(f"Monthly spending limit of {cost_limit()} reached; using deterministic fallback")
-    if cap and used >= cap:
-        safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
-                    token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
-        raise LLMError(f"Monthly token budget of {cap} reached; using deterministic fallback")
+        raise LLMError(snapshot["message"])
     timeout = timeout or timeout_seconds()
     models = [model] + [m for m in [os.environ.get("GRC_LLM_FALLBACK_MODEL")] if m and m != model]
     key = cache_key(base, models, system, user) if os.environ.get("GRC_LLM_CACHE") != "0" else None
@@ -260,20 +327,32 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
         value.run = {**run, "cached": True}
         return value
     last_error = None
+    fallback_model = next(iter(models[1:]), None)
     for current in models:
         started = time.monotonic()
-        try:
-            content, usage = call(base, current, system, user, timeout)
-            latency = round(1000 * (time.monotonic() - started))
-        except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
-            latency = round(1000 * (time.monotonic() - started))
-            kind = "timeout" if "timed out" in str(exc).casefold() or isinstance(exc, TimeoutError) else "error"
-            last_error = f"{current}: {kind}: {exc}"
+        attempts_used, failure, kind, content, usage = 0, None, None, None, {}
+        for _ in range(1 + retries() if current == model else 1):
+            attempts_used += 1
+            try:
+                content, usage = call(base, current, system, user, timeout)
+                failure = None
+                break
+            except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
+                failure = exc
+                kind = "timeout" if "timed out" in str(exc).casefold() or isinstance(exc, TimeoutError) else "error"
+        latency = round(1000 * (time.monotonic() - started))
+        if failure is not None:
+            last_error = f"{current}: {kind}: {failure}"
             HEALTH.update(last_error=last_error, last_error_at=now(),
                           consecutive_failures=HEALTH["consecutive_failures"] + 1)
             safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=0, output_tokens=0,
                         token_source="none", latency_ms=latency, status=kind, cost=None, cost_kind=None)
+            safe_record_degradation(meter, operation, model, fallback_model, last_error[:300],
+                                    "fallback_model" if current != models[-1] else "deterministic_rules", refs)
             continue
+        if attempts_used > 1 and current == model:
+            safe_record_degradation(meter, operation, model, fallback_model,
+                                    f"{current}: retry succeeded after {attempts_used} attempts", "recovered_after_retry", refs)
         if "prompt_tokens" in usage and "completion_tokens" in usage:
             input_tokens, output_tokens, source = usage["prompt_tokens"], usage["completion_tokens"], "measured"
         else:

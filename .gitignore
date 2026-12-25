@@ -1,0 +1,2 @@
+# Local settings; copy from .env.example. Never commit it.
+.env

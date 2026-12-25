@@ -1,0 +1,60 @@
+# Pandemonium: the whole platform from one file.
+#
+#   cp .env.example .env
+#   docker compose up -d --build                          Red, GRC and the lab targets
+#   docker compose --profile blue --profile soc up -d     add Blue (see README, "Quick start")
+#
+# Works on any Docker host, without EVE-NG: the lab networks are isolated
+# Docker bridges. To put the same containers behind the EVE-NG firewalls, add
+# lab/eve-ng/compose.eve.yaml (see lab/eve-ng/docker-eve-bridge.md).
+#
+# Every team's own compose file still runs alone from its own folder.
+name: pandemonium
+
+include:
+  # Red plus the applications it attacks (WEB-01, APP-01, AI-01) and SIM-EXT.
+  - path:
+      - red/compose.yaml
+      - lab/targets/compose.yaml
+  - path: grc/docker-compose.yml
+  # Blue needs certificates, a kernel setting and about 8 GB of RAM, so its
+  # services only start with the `blue` and `soc` profiles.
+  - path:
+      - blue/docker-compose.yml
+      - lab/targets/blue-profile.yaml
+
+networks:
+  default:
+    # Fixed name, so blue/compose.pandemonium.yml can join it from its own project.
+    name: pandemonium
+
+services:
+  orchestrator:
+    profiles: ["integration"]
+    build:
+      context: .
+      dockerfile: integration/orchestrator/Dockerfile
+      target: runtime
+    image: pandemonium-orchestrator:local
+    command:
+      - run
+      - --grc-url
+      - http://grc:8765
+      - --rounds
+      - "2"
+      - --out
+      - /work/out
+      - --red-findings-file
+      - /app/demo/demo-rounds.json
+      - --incidents-file
+      - /app/demo/demo-rounds.json
+    environment:
+      PANDEMONIUM_GRC_URL: http://grc:8765
+    depends_on:
+      grc:
+        condition: service_healthy
+    volumes:
+      - orchestrator-out:/work/out
+
+volumes:
+  orchestrator-out:

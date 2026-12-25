@@ -1,0 +1,48 @@
+{
+  "openapi": ["fixtures/api/openapi_mobile.json"],
+  "traffic": ["fixtures/api/traffic_mobile.har"],
+  "login_url": "/api/login",
+  "accounts": [
+    {"username": "alice", "password": "alice-api-lab-pass", "role": "user", "owns": ["obj-alice-001"]},
+    {"username": "bob", "password": "bob-api-lab-pass", "role": "user", "owns": ["obj-bob-002"]},
+    {"username": "admin", "password": "admin-api-lab-pass", "role": "admin", "owns": ["obj-admin-900"]}
+  ],
+  "objects": [
+    {"name": "path-object", "endpoint": "/api/objects/{object_id}", "owner": "alice",
+     "attacker": "bob", "object_id": "obj-alice-001", "own_object_id": "obj-bob-002",
+     "owner_field": "object.owner"},
+    {"name": "query-object", "endpoint": "/api/profile", "location": "query",
+     "param": "object_id", "owner": "bob", "attacker": "alice",
+     "object_id": "obj-bob-002", "own_object_id": "obj-alice-001",
+     "owner_field": "object.owner"},
+    {"name": "json-object", "endpoint": "/api/objects/get", "location": "json",
+     "method": "POST", "param": "object_id", "owner": "alice", "attacker": "bob",
+     "object_id": "obj-alice-001", "own_object_id": "obj-bob-002",
+     "owner_field": "object.owner"},
+    {"name": "graphql-object", "endpoint": "/graphql", "location": "graphql",
+     "method": "POST", "param": "id", "owner": "alice", "attacker": "bob",
+     "object_id": "obj-alice-001", "own_object_id": "obj-bob-002",
+     "owner_field": "data.objectById.owner",
+     "query": "query Obj($id: ID!) { objectById(id: $id) { id owner canary } }"}
+  ],
+  "roles": [
+    {"name": "graphql-admin-mutation", "endpoint": "/graphql", "low_user": "bob",
+     "admin_user": "admin", "marker_field": "data.adminSetFlag.scope",
+     "required_marker": "admin",
+     "query": "mutation SetFlag { adminSetFlag(value: \"on\") { flag scope } }"}
+  ],
+  "jwt": [
+    {"name": "object-token", "endpoint": "/api/objects/obj-alice-001", "user": "alice",
+     "protected_field": "object.canary", "expected_issuer": "pandemonium-lab",
+     "expected_audience": "mobile-api", "signing_key": "pandemonium-lab-hs256-synthetic-key",
+     "allow_token_mutation": true}
+  ],
+  "debug": [
+    {"name": "debug-config", "url": "/debug/config", "control_url": "/health",
+     "canary": "PDCANARY-0f0f0f0f0f0f"},
+    {"name": "debug-stack", "url": "/debug/stack", "control_url": "/health"}
+  ],
+  "debug_canary": "PDCANARY-0f0f0f0f0f0f",
+  "introspection": false,
+  "sensitive_fields": ["object.canary"]
+}

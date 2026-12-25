@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pandemonium-orchestrator"
+version = "0.1.0"
+description = "E08 closed-loop exercise orchestrator for Pandemonium (GRC -> Red -> Blue -> GRC)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Pandemonium integration team" }]
+dependencies = ["jsonschema>=4.0"]
+
+[project.scripts]
+pandemo-orchestrate = "pandemonium_orchestrator.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pandemonium_orchestrator", "pandemonium_orchestrator.*"]

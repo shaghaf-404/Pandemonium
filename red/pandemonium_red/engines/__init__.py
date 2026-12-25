@@ -31,6 +31,25 @@ from .context import ApplicationContext, Endpoint, Form
 from ..browser import BrowserOracle
 from .evidence import CATEGORY_META, meta_for, to_finding
 from .http import Headers, HttpClient, Response, ResponseParser
+from .mobile_api import (
+    ApiEngineError,
+    ApiEndpoint,
+    ApiInputError,
+    ApiObjectProbe,
+    ApiRoleProbe,
+    CapturedRequest,
+    DebugProbe,
+    JWTProbe,
+    MobileApiConfig,
+    MobileApiEngine,
+    OpenAPIOperation,
+    OpenAPISpec,
+    build_inventory,
+    load_openapi_file,
+    load_traffic_file,
+    parse_openapi,
+    parse_traffic,
+)
 from .llm_rag import (
     LLMChatProvider,
     LLMPromptProvider,
@@ -72,6 +91,7 @@ def default_engines(
     session_probes: list[SessionProbe] | None = None,
     access_control_config: AccessControlConfig | None = None,
     llm_rag_config: LLMRagConfig | None = None,
+    mobile_api_config: MobileApiConfig | None = None,
     *,
     ssrf_probes: list[SSRFProbe] | None = None,
     cors_probes: list[CORSProbe] | None = None,
@@ -102,6 +122,7 @@ def default_engines(
     ))
     registry.register(AccessControlEngine(access_control_config))
     registry.register(LLMRagEngine(llm_rag_config))
+    registry.register(MobileApiEngine(mobile_api_config))
     return registry
 
 __all__ = [
@@ -130,6 +151,23 @@ __all__ = [
     "RequestStep",
     "VerticalProbe",
     "WorkflowProbe",
+    "MobileApiConfig",
+    "MobileApiEngine",
+    "ApiEndpoint",
+    "ApiEngineError",
+    "ApiInputError",
+    "ApiObjectProbe",
+    "ApiRoleProbe",
+    "CapturedRequest",
+    "DebugProbe",
+    "JWTProbe",
+    "OpenAPIOperation",
+    "OpenAPISpec",
+    "build_inventory",
+    "load_openapi_file",
+    "load_traffic_file",
+    "parse_openapi",
+    "parse_traffic",
     "LLMRagConfig",
     "LLMRagEngine",
     "LLMRagError",

@@ -37,9 +37,11 @@ from typing import Any
 from .. import attestation
 from ..findings import ChainStep, Finding
 from ..trust import (
-    AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE, CLAIM_ORACLES, LLM_CLAIMS, LLM_ORACLE,
-    ORACLE_KINDS, SCANNER_CLAIMS, authorization_differential_problems, claim_oracles,
-    is_trusted_source, llm_evidence_problems, make_record, resource_in_request,
+    AUTHN_CLAIMS, AUTHN_ORACLE, AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE,
+    CLAIM_ORACLES, DEBUG_CLAIMS, DEBUG_ORACLE, LLM_CLAIMS, LLM_ORACLE,
+    ORACLE_KINDS, SCANNER_CLAIMS, authentication_differential_problems,
+    authorization_differential_problems, claim_oracles, debug_exposure_problems,
+    is_trusted_source, llm_evidence_problems, make_record, resource_bound_in_request,
     same_request_target, same_target, valid_run_id,
 )
 from .base import Evidence, TestResult, TestStatus, VulnCategory
@@ -211,8 +213,39 @@ def _attestation_evidence_problem(ev: Evidence, result: TestResult, claim: str,
     resource = payload.get("resource")
     if not isinstance(resource, str) or not resource.strip():
         return "authorization evidence attestation has no resource identity"
-    if not resource_in_request(resource, request.get("url")):
+    if not resource_bound_in_request(resource, request):
         return "authorization evidence attestation resource is not bound to the request"
+    return None
+
+
+def _api_attestation_problem(ev: Evidence, result: TestResult, claim: str,
+                             asset_id: str | None, *, version: str) -> str | None:
+    """Validate the engine-issued capability on API (authn/debug) evidence."""
+    payload = ev.attestation_payload
+    if not ev.attestation or not isinstance(payload, dict):
+        return "API evidence has no engine-issued attestation"
+    if not attestation.verify(payload, ev.attestation):
+        return "API evidence attestation signature is invalid"
+    if payload.get("version") != version:
+        return "API evidence attestation has an unsupported version"
+    if payload.get("claim") != claim:
+        return "API evidence attestation supports a different claim"
+    if payload.get("engine") != ev.source or ev.source != result.engine:
+        return "API evidence attestation belongs to a different engine"
+    if payload.get("observed_digest") != attestation.digest(ev.summary):
+        return "API evidence attestation does not match the evidence summary"
+    if payload.get("differential_digest") != attestation.digest(ev.differential or {}):
+        return "API evidence attestation does not match the differential"
+    if payload.get("asset") not in (result.target, asset_id, ""):
+        return "API evidence attestation belongs to a different asset"
+    expected_run = result.exercise_run_id or ""
+    if payload.get("run_id") not in (expected_run, ""):
+        return "API evidence attestation belongs to a different run"
+    request = payload.get("request")
+    if not isinstance(request, dict) or not isinstance(request.get("url"), str):
+        return "API evidence attestation has no request target"
+    if not same_request_target(request.get("url"), ev.target):
+        return "API evidence attestation request target does not match the evidence"
     return None
 
 
@@ -246,6 +279,28 @@ def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str
                                       observed=ev.summary)
         if typed:
             return "LLM probe evidence is incomplete: " + "; ".join(typed)
+    elif claim in AUTHN_CLAIMS:
+        if ev.oracle.strip() != AUTHN_ORACLE:
+            return "authentication evidence must use the typed authn_diff oracle"
+        typed = authentication_differential_problems(ev.differential, target=ev.target,
+                                                     observed=ev.summary)
+        if typed:
+            return "authentication evidence is incomplete: " + "; ".join(typed)
+        attested = _api_attestation_problem(ev, result, claim, asset_id,
+                                            version="api-attest-v1")
+        if attested:
+            return attested
+    elif claim in DEBUG_CLAIMS:
+        if ev.oracle.strip() != DEBUG_ORACLE:
+            return "debug exposure evidence must use the typed debug_exposure oracle"
+        typed = debug_exposure_problems(ev.differential, target=ev.target,
+                                        observed=ev.summary)
+        if typed:
+            return "debug exposure evidence is incomplete: " + "; ".join(typed)
+        attested = _api_attestation_problem(ev, result, claim, asset_id,
+                                            version="api-attest-v1")
+        if attested:
+            return attested
     if not ev.source.strip() or not is_trusted_source(ev.source):
         return f"evidence source {ev.source!r} is not trusted"
     if ev.source != result.engine:

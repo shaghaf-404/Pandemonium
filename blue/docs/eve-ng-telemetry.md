@@ -75,6 +75,7 @@ Then in `blue/.env`:
 SENSOR_NETWORK_MODE=host
 SENSOR_IFACE=ens4
 SENSOR_NAME=ids-01
+SURICATA_EXTERNAL_NET=any
 BLUE_BIND_ADDR=10.10.40.11
 ```
 
@@ -130,6 +131,9 @@ sudo cp blue/configs/auditd/pandemonium.rules /etc/audit/rules.d/
 sudo augenrules --load && sudo auditctl -l | head
 ```
 
+A host without `/srv/pii` skips the canary file rule and loads the rest. After creating the folder, run
+`augenrules --load` again.
+
 ### Windows (PowerShell as administrator)
 
 ```powershell
@@ -144,11 +148,12 @@ Sysmon with the SwiftOnSecurity config (see `blue/configs/sysmon/README.md`):
 ```
 
 DC-01 needs the advanced audit policy for the S4 event ids (4625, 4769,
-4728, 4732, 4662):
+4728, 4732, 4662, 4768):
 
 ```powershell
 auditpol /set /subcategory:"Logon" /success:enable /failure:enable
 auditpol /set /subcategory:"Kerberos Service Ticket Operations" /success:enable /failure:enable
+auditpol /set /subcategory:"Kerberos Authentication Service" /success:enable /failure:enable
 auditpol /set /subcategory:"Security Group Management" /success:enable
 auditpol /set /subcategory:"Directory Service Access" /success:enable /failure:enable
 ```

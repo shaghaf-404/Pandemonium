@@ -20,7 +20,18 @@ _URL_PARAM_RE = re.compile(r"[?&;#]([^?&;#=\s\"<>]+)=")
 #: A parameter value; a credential may itself contain ``?`` or ``;``.
 _URL_VALUE_RE = re.compile(r"[^&#\s\"<>]*")
 _URL_PLAIN_VALUE_RE = re.compile(r"[^?&;#\s\"<>]*")
-_MAX_URL_NESTING = 3
+_MAX_URL_NESTING = 6
+
+
+def _fully_decode(value: str) -> str:
+    """Decode nested URL layers, bounded to avoid unbounded hostile input."""
+    decoded = value
+    for _ in range(_MAX_URL_NESTING):
+        candidate = unquote_plus(decoded)
+        if candidate == decoded:
+            break
+        decoded = candidate
+    return decoded
 
 
 def redact(value: str) -> str:
@@ -112,8 +123,9 @@ def redact_url_parameters(text: str, sensitive_names: "tuple | list | set" = (),
         plain = _URL_PLAIN_VALUE_RE.match(text, start)
         nested = plain.group()
         if _depth < _MAX_URL_NESTING and "%" in nested:
-            # "?" makes a bare encoded "name=value" read as a parameter.
-            decoded = "?" + unquote_plus(nested)
+            # Decode every nested layer, not just the outer one, so double- and
+            # triple-encoded credentials expose their parameter delimiters.
+            decoded = "?" + _fully_decode(nested)
             cleaned = redact_url_parameters(decoded, sensitive_names, _depth + 1)
             if cleaned != decoded:
                 nested = quote(cleaned[1:], safe="")

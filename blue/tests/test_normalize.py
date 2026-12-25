@@ -375,3 +375,60 @@ def test_grc_inventory_with_ip_or_url(tmp_path):
     p = tmp_path / "a.json"
     p.write_text(json.dumps([{"asset_id": "APP-01", "ip_or_url": "10.10.30.20", "criticality_tier": "critical"}]))
     assert AssetInventory.load(p).lookup("10.10.30.20").asset_id == "APP-01"
+
+
+def test_syslog_device_keeps_its_own_name_behind_a_docker_gateway():
+    alert = {"timestamp": "2026-12-25T11:02:09.134+0000", "id": "1.1",
+             "rule": {"id": "5715", "level": 3, "description": "sshd: authentication success.",
+                      "groups": ["syslog", "sshd", "authentication_success"]},
+             "agent": {"id": "000", "name": "wazuh.manager"}, "manager": {"name": "wazuh.manager"},
+             "predecoder": {"hostname": "core-sw", "program_name": "sshd"}, "decoder": {"name": "sshd"},
+             "data": {"srcip": "10.10.99.10", "dstuser": "vyos"}, "location": "172.25.0.1"}
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh(alert, "t:1").event
+    assert ev.destination.host == "core-sw" and ev.observer == "core-sw"
+    own = {**alert, "location": "/var/log/auth.log"}            # the manager's own log file
+    assert map_wazuh(own, "t:2").event.destination.host == "wazuh.manager"
+
+
+@pytest.mark.parametrize("sent, kept", [
+    (r"C:\\Windows\\System32\\cmd.exe", r"C:\Windows\System32\cmd.exe"),       # as live Wazuh writes it
+    (r"C:\Windows\System32\cmd.exe", r"C:\Windows\System32\cmd.exe"),          # as a recording has it
+    (r"\\\\dc-01\\ADMIN$", r"\\dc-01\ADMIN$"),
+    (r"\\dc-01\ADMIN$", r"\\dc-01\ADMIN$"),
+    (r"\\\\dc-01", r"\\dc-01"),
+    (r"\\PSEXESVC", r"\PSEXESVC"),
+    (r"LAB\\jdoe", r"LAB\jdoe"),
+    (r'\"C:\\Windows\\System32\\rundll32.exe\" zipfldr.dll', r'"C:\Windows\System32\rundll32.exe" zipfldr.dll'),
+    (r'"C:\Windows\System32\rundll32.exe" zipfldr.dll', r'"C:\Windows\System32\rundll32.exe" zipfldr.dll'),
+], ids=["live", "recorded", "live-share", "recorded-share", "live-server", "live-pipe", "live-account", "live-quoted", "recorded-quoted"])
+def test_windows_paths_read_the_same_live_and_recorded(sent, kept):
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh({"timestamp": "2026-12-25T11:00:00.000+0000", "id": "1.9",
+                    "agent": {"id": "002", "name": "DC-01", "ip": "10.10.30.10"},
+                    "rule": {"id": "61603", "level": 3, "description": "Sysmon", "groups": ["sysmon"]},
+                    "data": {"win": {"system": {"eventID": "1"}, "eventdata": {"image": sent, "commandLine": sent}}}},
+                   "t:1").event
+    assert ev.details["image"] == kept and ev.details["command"] == kept
+
+
+@pytest.mark.parametrize("fields, kept", [
+    ({"image": r"C:\\a\\x.exe", "commandLine": r"C:\\Windows\\new\tname.exe"}, "C:\\Windows\\new\tname.exe"),
+    ({"image": r"C:\\Windows\\PSEXESVC.exe", "commandLine": r"\\PSEXESVC\n1"}, "\\PSEXESVC\n1"),
+    ({"image": r"C:\Windows\x.exe", "commandLine": r"\\srv\new\tools"}, r"\\srv\new\tools"),
+    ({"image": r"C:\temp\new.exe", "commandLine": r"copy \\srv\new C:\temp"}, r"copy \\srv\new C:\temp"),
+    ({"image": r"C:\Windows\x.exe", "commandLine": r"x C:\\temp\new"}, r"x C:\\temp\new"),
+], ids=["live-tab", "live-pipe-newline", "recorded-share", "recorded-letters", "recorded-mixed"])
+def test_a_control_character_does_not_leave_a_live_path_doubled(fields, kept):
+    from pandemonium_blue.normalize.mappers import _live_eventdata
+    assert _live_eventdata(fields)["commandLine"] == kept
+
+
+@pytest.mark.parametrize("kind, key", [("CONFIG_CHANGE", None), ("SYSCALL", "pdm_canary")])
+def test_loading_an_audit_rule_is_not_a_touch_of_what_it_watches(kind, key):
+    from pandemonium_blue.normalize.mappers import map_wazuh
+    ev = map_wazuh({"timestamp": "2026-12-25T20:00:00.000+0000", "id": "1.10", "agent": {"id": "001", "name": "WS-01"},
+                    "rule": {"id": "80705", "level": 3, "description": "Auditd: Configuration changed.", "groups": ["audit"]},
+                    "decoder": {"name": "auditd"}, "location": "/var/log/audit/audit.log",
+                    "data": {"audit": {"type": kind, "key": "pdm_canary"}}}, "t:1").event
+    assert ev.details.get("audit_key") == key

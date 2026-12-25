@@ -36,6 +36,7 @@ from .engines import (
     HttpClient,
     LLMRagConfig,
     LLMRagError,
+    MobileApiConfig,
     OOBServer,
     RequestBudget,
     SessionHijackProbe,
@@ -105,8 +106,8 @@ def _url_flag(service: str, flag: str):
 
 # Built-in lab allowlist, used when no allowlist file is present (e.g. after a
 # plain `pip install`), so `pandemo` works with zero extra files.
-DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
-DEFAULT_LAB_HOSTS = ["web-01.lab", "app-01.lab"]
+DEFAULT_LAB_NETWORKS = ["127.0.0.1/32", "::1/128", "172.16.10.0/24", "10.10.20.0/24", "10.10.30.0/24", "203.0.113.0/24"]
+DEFAULT_LAB_HOSTS = ["localhost", "web-01.lab", "app-01.lab"]
 
 
 def _resolve_allowlist(path):
@@ -489,6 +490,113 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     return 0
 
 
+def _load_api_config(path: str) -> MobileApiConfig:
+    """Load an operator-supplied M02-05 JSON config (synthetic lab data only)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return MobileApiConfig.from_dict(data)
+
+
+def _run_apicheck(settings: dict, allowlist, args) -> int:
+    """Run only the Mobile Backend & API engine against one target."""
+    target = args.target.strip()
+    if not target.lower().startswith(("http://", "https://")):
+        print(_bad("  target must be an absolute http:// or https:// URL"))
+        return 2
+    try:
+        allowlist.enforce(target)
+    except TargetNotAllowedError as exc:
+        print(f"  {_bad('[-] refused')}  {exc}")
+        return 1
+    if args.config:
+        try:
+            config = _load_api_config(args.config)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(_bad(f"  API config could not be loaded: {exc}"))
+            return 2
+    else:
+        config = MobileApiConfig()
+    if args.openapi:
+        config.openapi = list(config.openapi) + list(args.openapi)
+    if args.traffic:
+        config.traffic = list(config.traffic) + list(args.traffic)
+    if args.graphql_endpoint:
+        config.graphql_endpoints = list(config.graphql_endpoints) + list(args.graphql_endpoint)
+    if not config.base_url:
+        config.base_url = target.rstrip("/")
+    if not config.configured:
+        print(_bad("  apicheck needs --config, --openapi or --traffic with at least "
+                   "one object/JWT/debug probe"))
+        return 2
+    try:
+        config.validated(strict=False)
+    except ValueError as exc:
+        print(_bad(f"  API config is not usable: {exc}"))
+        return 2
+
+    registry = default_engines(mobile_api_config=config)
+    engine = registry.by_name("api")
+    budget = RequestBudget()
+    gateway = _build_gateway(settings, allowlist)
+    http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
+                      follow_redirects=False,
+                      default_headers=gateway.headers("apicheck"))
+    ctx = ApplicationContext(
+        asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
+        sensitive_names=tuple(getattr(config, "sensitive_fields", ()) or ()),
+    ).crawl(http)
+    if ctx.discovery_state != "ok":
+        print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
+        return 1
+
+    results = engine.run(ctx, SessionManager(), http, budget)
+    inventory = getattr(engine, "inventory", [])
+    undocumented = getattr(engine, "undocumented_endpoints", [])
+    _print_header("mobile API engine", f"HttpClient @ {target}", settings,
+                  f"{len(inventory)} endpoint(s) inventoried, "
+                  f"{len(undocumented)} undocumented")
+    for warning in getattr(engine, "ingest_warnings", []):
+        print(_dim("  note   ") + warning)
+    for endpoint in inventory:
+        mark = "undocumented" if endpoint.documented is False else ""
+        print(_dim(f"  {endpoint.method:6} {endpoint.path:36} {endpoint.auth:9} "
+                   f"{','.join(endpoint.sources)} {mark}"))
+
+    findings = []
+    verified = published = rejected = 0
+    for test_result in results:
+        finding = to_finding(test_result, exercise_run_id=settings["run_id"],
+                             asset_id=args.asset_id)
+        findings.append(finding)
+        check = (test_result.observations.get("defect")
+                 or test_result.observations.get("probe")
+                 or test_result.category.value)
+        line = (f"  {str(check):32} {test_result.category.value:20} "
+                f"{finding.verification_state:12} {finding.confirmation:13} "
+                f"{finding.to_dict()['title']}")
+        print((_ok if finding.is_verified else _dim)(line))
+        if test_result.status == TestStatus.REJECTED:
+            rejected += 1
+        if finding.is_verified:
+            verified += 1
+            try:
+                gateway.publish_finding(finding)
+                published += 1
+            except GatewayError as exc:
+                print(_bad(f"  publish refused: {exc}"))
+
+    note = getattr(engine, "last_discovery_note", "")
+    if note:
+        print(_dim("  note   ") + note)
+        findings.append(discovery_note_finding(args.asset_id, settings["run_id"], note))
+
+    round_result = RoundResult(targets=1, attempts=len(results), verified=verified,
+                               rejected=rejected, published=published, findings=findings)
+    print("  " + _ok(f"api: {verified} verified, {rejected} rejected, "
+                     f"{published} published (requests used: {budget.used})"))
+    _emit_reports(round_result, settings)
+    return 0
+
+
 def _load_llm_config(path: str) -> LLMRagConfig:
     """Load an operator-supplied M02-04 JSON config (synthetic lab data only).
 
@@ -496,7 +604,7 @@ def _load_llm_config(path: str) -> LLMRagConfig:
     """
     try:
         config = LLMRagConfig.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
         raise LLMRagError(f"{type(exc).__name__}: {exc}") from exc
     if not config.configured:
         raise LLMRagError("the config has no targets")
@@ -742,6 +850,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
+    p_lab = sub.add_parser("lab", help="bring the victim lab up in Docker on localhost (up/down/status)")
+    p_lab.add_argument("action", choices=["up", "down", "status"],
+                       help="up = start the lab · down = stop it · status = show reachability")
+
     sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
 
     p_chess = sub.add_parser("chess", help="run the multi-round closed loop + audit ledger")
@@ -778,6 +890,24 @@ def main(argv: list[str] | None = None) -> int:
     p_access.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
                           type=_url_flag("GRC", "--grc"))
     p_access.add_argument("--out", default="out")
+
+    p_api = sub.add_parser("apicheck",
+                           help="run the Mobile Backend & API engine against one target")
+    p_api.add_argument("target", help="absolute http(s) URL inside the allowlist")
+    p_api.add_argument("--config", default="",
+                       help="M02-05 JSON config with ingestion sources and probes")
+    p_api.add_argument("--openapi", action="append", default=[],
+                       help="OpenAPI 3.x JSON/YAML file to ingest (repeatable)")
+    p_api.add_argument("--traffic", action="append", default=[],
+                       help="captured HAR/JSON traffic file to ingest (repeatable)")
+    p_api.add_argument("--graphql-endpoint", action="append", default=[],
+                       help="explicit GraphQL endpoint to add to the inventory")
+    p_api.add_argument("--asset-id", default="API-LOCAL", help="GRC asset id for findings")
+    p_api.add_argument("--run-id", default="run-0001")
+    p_api.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
+    p_api.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                       type=_url_flag("GRC", "--grc"), help="GRC base URL")
+    p_api.add_argument("--out", default="out")
 
     p_llm = sub.add_parser("llmcheck",
                            help="run the LLM & RAG engine (fixture mode or configured endpoints)")
@@ -841,6 +971,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "version":
         print(f"pandemo {__version__}")
         return 0
+    if args.command == "lab":
+        from . import labctl
+        return labctl.run(args.action)
 
     allowlist = _resolve_allowlist(args.allowlist)
 
@@ -874,6 +1007,10 @@ def main(argv: list[str] | None = None) -> int:
         settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
                     "grc": args.grc, "out": args.out}
         return _run_accesscheck(settings, allowlist, args)
+    if args.command == "apicheck":
+        settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
+                    "grc": args.grc, "out": args.out}
+        return _run_apicheck(settings, allowlist, args)
     if args.command == "llmcheck":
         settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
                     "grc": args.grc, "out": args.out}

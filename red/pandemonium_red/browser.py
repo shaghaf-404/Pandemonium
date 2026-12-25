@@ -8,6 +8,7 @@ fresh headless context.  Every navigation is allowlist-checked and bounded.
 from __future__ import annotations
 
 import importlib.util
+import os
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -39,7 +40,23 @@ class BrowserOracle:
 
     @staticmethod
     def available() -> bool:
-        return importlib.util.find_spec("playwright") is not None
+        """Whether Playwright *and* a Chromium binary can be used right now.
+
+        This is deliberately a capability probe, not a hard dependency check:
+        callers fall back to the deterministic DOM oracle when it is false.  A
+        missing browser binary is the common case even when the Python package
+        is installed, so checking only ``find_spec`` would turn an optional
+        capability into a runtime failure.
+        """
+        if importlib.util.find_spec("playwright") is None:
+            return False
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as playwright:
+                executable = playwright.chromium.executable_path
+                return bool(executable and os.path.exists(executable))
+        except Exception:
+            return False
 
     def _approved(self, url: str) -> str:
         if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):

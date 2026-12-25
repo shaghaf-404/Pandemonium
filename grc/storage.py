@@ -126,9 +126,16 @@ def init_db(path):
                    "PRIMARY KEY (policy_id, version))")
         db.execute("CREATE TABLE IF NOT EXISTS ai_usage (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, month TEXT, "
                    "operation TEXT, model TEXT, document TEXT, incident TEXT, input_tokens INTEGER, output_tokens INTEGER, "
-                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT, local INTEGER DEFAULT 0)")
-        if "local" not in [row[1] for row in db.execute("PRAGMA table_info(ai_usage)")]:
-            db.execute("ALTER TABLE ai_usage ADD COLUMN local INTEGER DEFAULT 0")     # databases created earlier
+                   "token_source TEXT, latency_ms INTEGER, status TEXT, cost REAL, cost_kind TEXT, local INTEGER DEFAULT 0, "
+                   "run_id TEXT)")
+        for column, clause in (("local", "INTEGER DEFAULT 0"), ("run_id", "TEXT")):
+            if column not in [row[1] for row in db.execute("PRAGMA table_info(ai_usage)")]:
+                db.execute(f"ALTER TABLE ai_usage ADD COLUMN {column} {clause}")     # databases created earlier
+        db.execute("CREATE TABLE IF NOT EXISTS ai_degradations (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, "
+                   "operation TEXT, primary_model TEXT, fallback_model TEXT, reason TEXT, outcome TEXT, "
+                   "document TEXT, incident TEXT, run_id TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS ai_quality_checks (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, "
+                   "kind TEXT, subject TEXT, status TEXT, payload TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS documents (sha256 TEXT PRIMARY KEY, source TEXT, version INTEGER, "
                    "report_id TEXT, status TEXT, pages INTEGER, languages TEXT, created_at TEXT, superseded_by TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS sla_audits (audit_id TEXT PRIMARY KEY, asset_id TEXT, source TEXT, "
@@ -143,6 +150,14 @@ def init_db(path):
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT, prev_hash TEXT, hash TEXT
             )
         """)
+        # Append-only at the storage layer: only the chain walker may change history,
+        # and it never does. Dropping these triggers is itself tamper-evidence work.
+        for operation in ("UPDATE", "DELETE"):
+            db.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS audit_log_no_{operation.lower()}
+                BEFORE {operation} ON audit_log
+                BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END
+            """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS asset_versions (
                 asset_id TEXT, version INTEGER, payload TEXT, PRIMARY KEY (asset_id, version)

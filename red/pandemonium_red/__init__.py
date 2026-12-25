@@ -5,6 +5,8 @@ other part depends on.
 """
 from __future__ import annotations
 
+from importlib.metadata import version as _v, PackageNotFoundError
+
 from .allowlist import Allowlist
 from .exceptions import PandemoniumRedError, TargetNotAllowedError
 from .executor import DryRunExecutor, Executor, ExecutorError, HexStrikeExecutor, ToolResult
@@ -50,4 +52,7 @@ __all__ = [
     "default_registry",
 ]
 
-__version__ = "0.1.0"
+try:
+    __version__ = _v("pandemonium-red")
+except PackageNotFoundError:
+    __version__ = "0.0.0+dev"

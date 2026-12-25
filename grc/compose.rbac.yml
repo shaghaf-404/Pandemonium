@@ -1,0 +1,3 @@
+services:
+  grc:
+    command: ["--users", "/data/users.json"]

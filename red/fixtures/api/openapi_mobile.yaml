@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: Pandemonium Mobile API (YAML)
+  version: "1.4.0"
+servers:
+  - url: http://127.0.0.1:8090
+  - url: https://mobile.lab.example/api
+security:
+  - bearerAuth: []
+paths:
+  /api/objects/{object_id}:
+    get:
+      operationId: getObject
+      summary: Read one object by identifier
+      parameters:
+        - name: object_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: fields
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectEnvelope"
+  /graphql:
+    post:
+      operationId: graphql
+      summary: GraphQL endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query:
+                  type: string
+                variables:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+      responses:
+        "200":
+          description: result
+  /health:
+    get:
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: healthy
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ObjectEnvelope:
+      type: object
+      properties:
+        object:
+          type: object
+          properties:
+            id:
+              type: string
+            owner:
+              type: string
+            canary:
+              type: string

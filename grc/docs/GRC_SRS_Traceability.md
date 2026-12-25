@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0* and the *Integrated Cybersecurity Capstone Projects* handout.
-Last full run: **199 tests, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
+Last full run: **240 tests, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
 
 | Label | Meaning |
 |---|---|
@@ -57,10 +57,10 @@ The bonus modules describe the whole platform. GRC implements only its own part,
 | Feature ID | Official Requirement | Implementation | Evidence | Test Result | Remaining Work | Status |
 |---|---|---|---|---|---|---|
 | E03-01 | Detect conflicting obligations and alert a human | `detect_conflicts`, Conflict review page | `screenshots/conflict.png` | `test_governance_srs` passed | None | IMPLEMENTED AND TESTED |
-| E04-01 | Unified roles and SSO simulation across three portals | GRC part: `auth.py`, six roles, hash-chained log | `screenshots/approval.png` | `test_rbac` passed | Shared sign-in with Red and Blue | PARTIALLY IMPLEMENTED |
-| E05-01 | AI cost, tokens and latency per module; budgets; entitlements | GRC part: `finops.py`, AI FinOps page, monthly limits | `ai_evaluation.json`, `ai_inference_results.json` | `test_ingest_rag`, `test_operations` passed | Red and Blue usage; paid plans are out of scope | PARTIALLY IMPLEMENTED |
-| E06-01 | AI quality gates and provider fallback | GRC part: citation, source and figure checks; fallback model, then rules | `ai_evaluation.json` | `test_ingest_rag` passed | Red's and Blue's quality thresholds; no queue | PARTIALLY IMPLEMENTED |
-| E07-01 | One timeline from asset to after-action review | GRC part: `/traceability`, Incident timeline page, with Blue's explanation when sent | Incident timeline page | `test_governance_srs`, `test_xai` passed | Live data from Red and Blue in one run | PARTIALLY IMPLEMENTED |
+| E04-01 | Unified roles and SSO simulation across three portals | GRC part: `auth.py` six roles mapped to the shared Operator / Analyst / CISO / Auditor model (`docs/GRC_RBAC_Role_Model.md`), append-only hash-chained log with `GET /api/v1/audit-log/verify` | `screenshots/approval.png`, chain status on the Audit logs page | `test_rbac`, `test_audit_chain` passed | Shared sign-in with Red and Blue | PARTIALLY IMPLEMENTED |
+| E05-01 | AI cost, tokens and latency per module; budgets; entitlements | GRC part: `finops.py` meters every call per module and per exercise run (tokens, estimated cost, latency p50/avg/max); enforces `GRC_LLM_MONTHLY_TOKEN_BUDGET`, `GRC_LLM_MONTHLY_COST_LIMIT` (API + infrastructure) and prices local hours with `GRC_LLM_INFRA_COST_PER_HOUR`; server-rendered `/finops` admin page | `/finops` page, AI FinOps dashboard page, `ai_evaluation.json` | `test_finops`, `test_ingest_rag`, `test_operations` passed | Red and Blue usage; paid plans are out of scope | PARTIALLY IMPLEMENTED |
+| E06-01 | AI quality gates and provider fallback | GRC part: `quality.py` release gate with configurable citation-validity, XAI-completeness and minimum-confidence thresholds; pass/fail with failing criteria recorded per AI answer and explanation; `GET /api/v1/ai/quality-gates`; bounded retries, fallback model, then deterministic rules, with every degradation recorded | AI governance page, `/api/v1/ai/quality-gates`, `ai_evaluation.json` | `test_quality`, `test_finops`, `test_ingest_rag` passed | Red's and Blue's quality thresholds | PARTIALLY IMPLEMENTED |
+| E07-01 | One timeline from asset to after-action review | GRC part: `/api/v1/traceability` (requirement graph) and `/api/v1/timeline` (one chronology per exercise run), server-rendered `/timeline` page: asset → verified finding → Blue incident/telemetry → SOAR containment → residual risk update → AAR, with the before/after risk delta | `/timeline` page, Incident timeline page | `test_governance_srs`, `test_timeline` passed | Live data from Red and Blue in one run | PARTIALLY IMPLEMENTED |
 | E08-01 | Duplicates, order, malformed input, outages; live evasion round | GRC part: 200, 409, 422, 503; stalled clients closed; restart keeps data | `GRC_Test_Report.md` | `test_server`, `test_integration_blue`, `test_governance_srs` passed | Live Red evasion against Blue adaptation | PARTIALLY IMPLEMENTED |
 
 ## Additional engineering (not in the SRS)

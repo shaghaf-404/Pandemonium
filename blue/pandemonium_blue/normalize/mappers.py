@@ -19,6 +19,7 @@ three.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -367,6 +368,55 @@ def _lenient_ip(value: Any) -> str | None:
         return None  # Windows writes "::1", "-" or host names here; not fatal for a host alert.
 
 
+def _syslog_device(alert: dict[str, Any]) -> str | None:
+    """Name of the device that sent a syslog line to the manager.
+
+    Wazuh books such lines on itself and keeps only the sender's address, which
+    is Docker's own gateway when the manager runs in a container. The device's
+    name is in the syslog header. A file path as location is not syslog input.
+    """
+    if _lenient_ip(alert.get("location")) is None:
+        return None
+    return _str(get(alert, "predecoder.hostname"))
+
+
+def _single_backslashes(value: Any) -> Any:
+    """Undo the extra escaping in a live Windows field.
+
+    Wazuh's eventchannel decoder escapes text once more than JSON needs, so
+    ``"C:\\Windows"`` arrives as ``\\"C:\\\\Windows\\"`` and path rules miss it.
+    Only a value that is escaped all the way through is touched: every run of
+    backslashes has an even length or ends in an escaped quote. Normally written
+    paths stay as they are. A lone pair at the start is read as a live pipe name
+    (``\\\\PSEXESVC``), so a recorded bare server name loses one.
+    """
+    if not isinstance(value, str) or "\\" not in value:
+        return value
+    if any(len(run) % 2 and after != '"' for run, after in re.findall(r"(\\+)(.?)", value, re.S)):
+        return value
+    return re.sub(r'\\(["\\])', r"\1", value)
+
+
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", '"': '"', "\\": "\\"}
+
+
+def _live_eventdata(fields: dict[str, Any]) -> dict[str, Any]:
+    """The Windows fields of one alert without the live decoder's extra escaping.
+
+    A tab or line break in a value arrives as ``\\t`` or ``\\n``. In one field that
+    can also be a normal path (``C:\\temp``), so the whole event decides: it is live
+    when some path is doubled in the middle and no field holds a backslash the
+    decoder could not have written. Otherwise each field is judged on its own.
+    """
+    texts = [v for v in fields.values() if isinstance(v, str)]
+    odd = [after for v in texts for run, after in re.findall(r"(\\+)(.?)", v, re.S) if len(run) % 2]
+    doubled = any(re.search(r"[^\s\\\"'=(,](?:\\\\)+(?!\\)", v) for v in texts)
+    if doubled and any(a != '"' for a in odd) and all(a in _ESCAPES for a in odd):
+        return {k: re.sub(r'\\(["\\bfnrt])', lambda m: _ESCAPES[m.group(1)], v) if isinstance(v, str) else v
+                for k, v in fields.items()}
+    return {k: _single_backslashes(v) for k, v in fields.items()}
+
+
 def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     if not isinstance(alert.get("rule"), dict):
         raise MappingError("wazuh alert without rule")
@@ -375,6 +425,9 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
         raise MappingError("wazuh alert without timestamp")
     data = alert.get("data") if isinstance(alert.get("data"), dict) else {}
     location = str(alert.get("location") or "")
+    win = data.get("win")
+    if isinstance(win, dict) and isinstance(win.get("eventdata"), dict):
+        data = {**data, "win": {**win, "eventdata": _live_eventdata(win["eventdata"])}}
 
     # Sensor records Wazuh only relayed: map them with the sensor's own mapper.
     if data.get("event_type") and ("eve" in location or data.get("community_id") or data.get("flow_id")):
@@ -403,7 +456,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     src_ip = _lenient_ip(_first(data, _SRC_IP_KEYS))
     dst_ip = _lenient_ip(_first(data, _DST_IP_KEYS))
     agent_host = agent.get("name") if agent.get("id") not in (None, "000") else (
-        get(alert, "manager.name") or agent.get("name"))
+        _syslog_device(alert) or get(alert, "manager.name") or agent.get("name"))
     source = Endpoint(ip=src_ip, port=_lenient_port(_first(data, _SRC_PORT_KEYS)),
                       user=_str(_first(data, _SRC_USER_KEYS)))
     if dst_ip is not None:
@@ -422,7 +475,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     event = BlueEvent(
         event_id=make_event_id(alert), timestamp=iso(arrival), sensor=sensor,
         category=cats.wazuh_category(groups), raw_ref=raw_ref, source=source, destination=destination,
-        kind=kind, observer=agent.get("name"), protocol=proto_name(data.get("protocol")) if data.get("protocol") else None,
+        kind=kind, observer=agent_host, protocol=proto_name(data.get("protocol")) if data.get("protocol") else None,
         severity=severity_from_level(rule.get("level")), rule_id=str(rule.get("id")) if rule.get("id") else None,
         rule_name=rule.get("description"), message=rule.get("description"),
         mitre_technique=technique(mitre_ids),
@@ -487,6 +540,8 @@ def _host_details(alert: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]
         value = _first(data, keys)
         if value is not None:
             out[name] = value
+    if get(data, "audit.type") == "CONFIG_CHANGE":
+        out.pop("audit_key", None)      # an audit rule was loaded or removed; nothing touched what it watches
     fim_event = get(alert, "syscheck.event")
     if fim_event:
         out["fim_event"] = fim_event

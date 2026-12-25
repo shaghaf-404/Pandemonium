@@ -1,0 +1,130 @@
+{
+  "rounds": [
+    {
+      "findings": [
+        {
+          "finding_id": "find-1a2b3c4d",
+          "target_asset": "WEB-01",
+          "title": "Synthetic access-control finding for E08 round 1",
+          "exploit_status": "verified",
+          "cwe_id": "CWE-284",
+          "stride_category": "Elevation of Privilege",
+          "mitre_technique_id": "T1190",
+          "provenance": "verified",
+          "confirmation": "exploit",
+          "verification_state": "verified",
+          "verified_poc": "synthetic: object-id enumeration reproduced on the local lab fixture",
+          "created_at": "2026-12-23T15:00:00Z",
+          "chain": [
+            {
+              "order": 1,
+              "target": "WEB-01",
+              "technique": "T1190",
+              "description": "Synthetic step: enumerate a lab object ID",
+              "evidence": "synthetic-red-step-e08-1",
+              "t_start": "2026-12-23T15:00:00Z",
+              "t_end": "2026-12-23T15:00:02Z"
+            },
+            {
+              "order": 2,
+              "target": "WEB-01",
+              "technique": "T1068",
+              "description": "Synthetic step: read another synthetic user's record",
+              "evidence": "synthetic-red-step-e08-2",
+              "t_start": "2026-12-23T15:00:03Z",
+              "t_end": "2026-12-23T15:00:05Z"
+            }
+          ]
+        }
+      ],
+      "incidents": [
+        {
+          "incident_id": "inc-1a2b3c4d",
+          "asset_id": "WEB-01",
+          "finding_ids": ["find-1a2b3c4d"],
+          "detected": true,
+          "provenance": "verified",
+          "severity": "high",
+          "detection_layers": ["rule"],
+          "summary": "Synthetic Blue detection for E08 round 1",
+          "evidence_event_ids": ["synthetic-blue-event-e08-1"],
+          "mitre_techniques": ["T1190"],
+          "t_attack_start": "2026-12-23T15:00:00Z",
+          "t_detect": "2026-12-23T15:00:30Z",
+          "t_approve": "2026-12-23T15:01:00Z",
+          "t_contain": "2026-12-23T15:02:00Z",
+          "t_recover": "2026-12-23T15:05:00Z",
+          "containment_action": "isolate_host_core",
+          "approved_by": ["synthetic-analyst"],
+          "residual_status": "contained",
+          "control_effectiveness": [
+            {"control_id": "synthetic-rule-e08", "result": "contained"}
+          ]
+        }
+      ]
+    },
+    {
+      "findings": [
+        {
+          "finding_id": "find-5e6f7a8b",
+          "target_asset": "WEB-01",
+          "title": "Synthetic adapted finding for E08 evasion round 2",
+          "exploit_status": "verified",
+          "cwe_id": "CWE-639",
+          "stride_category": "Information Disclosure",
+          "mitre_technique_id": "T1190",
+          "provenance": "verified",
+          "confirmation": "exploit",
+          "verification_state": "verified",
+          "verified_poc": "synthetic: adapted request path reproduced on the local lab fixture",
+          "created_at": "2026-12-23T15:10:00Z",
+          "chain": [
+            {
+              "order": 1,
+              "target": "WEB-01",
+              "technique": "T1190",
+              "description": "Synthetic evasion step: switch to a new lab request shape",
+              "evidence": "synthetic-red-step-e08-3",
+              "t_start": "2026-12-23T15:10:00Z",
+              "t_end": "2026-12-23T15:10:02Z"
+            },
+            {
+              "order": 2,
+              "target": "WEB-01",
+              "technique": "T1078",
+              "description": "Synthetic evasion step: reuse a synthetic session",
+              "evidence": "synthetic-red-step-e08-4",
+              "t_start": "2026-12-23T15:10:03Z",
+              "t_end": "2026-12-23T15:10:05Z"
+            }
+          ]
+        }
+      ],
+      "incidents": [
+        {
+          "incident_id": "inc-5e6f7a8b",
+          "asset_id": "WEB-01",
+          "finding_ids": ["find-5e6f7a8b"],
+          "detected": true,
+          "provenance": "verified",
+          "severity": "high",
+          "detection_layers": ["ml"],
+          "summary": "Synthetic Blue detection for E08 evasion round 2",
+          "evidence_event_ids": ["synthetic-blue-event-e08-2"],
+          "mitre_techniques": ["T1190"],
+          "t_attack_start": "2026-12-23T15:10:00Z",
+          "t_detect": "2026-12-23T15:10:20Z",
+          "t_approve": "2026-12-23T15:10:40Z",
+          "t_contain": "2026-12-23T15:11:30Z",
+          "t_recover": "2026-12-23T15:15:00Z",
+          "containment_action": "rate_limit_llm",
+          "approved_by": ["synthetic-analyst"],
+          "residual_status": "partially_contained",
+          "control_effectiveness": [
+            {"control_id": "synthetic-rule-e08", "result": "detected"}
+          ]
+        }
+      ]
+    }
+  ]
+}

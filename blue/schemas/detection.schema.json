@@ -23,7 +23,7 @@
   "properties": {
     "detection_id": { "type": "string", "pattern": "^det-[0-9a-f]{16}$" },
     "layer": { "type": "string", "enum": ["rule", "ml", "deception"] },
-    "detector": { "type": "string", "description": "sigma:<rule uuid> or ml:<model>." },
+    "detector": { "type": "string", "description": "sigma:<rule uuid>, ml:<model> or graph:<shape>." },
     "rule_id": { "type": ["string", "null"] },
     "rule_title": { "type": ["string", "null"] },
     "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },

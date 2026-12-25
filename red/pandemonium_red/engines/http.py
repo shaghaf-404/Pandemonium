@@ -444,11 +444,18 @@ class _LinkFormParser(HTMLParser):
         if tag == "a" and a.get("href"):
             self.links.append(a["href"])
         elif tag == "form":
-            self._form = {"action": a.get("action", ""), "method": (a.get("method") or "get").lower(),
-                          "fields": []}
+            self._form = {
+                "action": a.get("action", ""),
+                "method": (a.get("method") or "get").lower(),
+                "fields": [],
+                "hidden": {},
+            }
         elif tag in ("input", "textarea", "select") and self._form is not None:
-            if a.get("name"):
-                self._form["fields"].append(a["name"])
+            name = a.get("name")
+            if name:
+                self._form["fields"].append(name)
+                if tag == "input" and (a.get("type") or "").lower() == "hidden":
+                    self._form["hidden"][name] = a.get("value", "")
 
     def handle_endtag(self, tag):
         if tag == "form" and self._form is not None:
