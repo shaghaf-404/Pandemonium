@@ -397,6 +397,26 @@ def _single_backslashes(value: Any) -> Any:
     return re.sub(r'\\(["\\])', r"\1", value)
 
 
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", '"': '"', "\\": "\\"}
+
+
+def _live_eventdata(fields: dict[str, Any]) -> dict[str, Any]:
+    """The Windows fields of one alert without the live decoder's extra escaping.
+
+    A tab or line break in a value arrives as ``\\t`` or ``\\n``. In one field that
+    can also be a normal path (``C:\\temp``), so the whole event decides: it is live
+    when some path is doubled in the middle and no field holds a backslash the
+    decoder could not have written. Otherwise each field is judged on its own.
+    """
+    texts = [v for v in fields.values() if isinstance(v, str)]
+    odd = [after for v in texts for run, after in re.findall(r"(\\+)(.?)", v, re.S) if len(run) % 2]
+    doubled = any(re.search(r"[^\s\\\"'=(,](?:\\\\)+(?!\\)", v) for v in texts)
+    if doubled and any(a != '"' for a in odd) and all(a in _ESCAPES for a in odd):
+        return {k: re.sub(r'\\(["\\bfnrt])', lambda m: _ESCAPES[m.group(1)], v) if isinstance(v, str) else v
+                for k, v in fields.items()}
+    return {k: _single_backslashes(v) for k, v in fields.items()}
+
+
 def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     if not isinstance(alert.get("rule"), dict):
         raise MappingError("wazuh alert without rule")
@@ -407,7 +427,7 @@ def map_wazuh(alert: dict[str, Any], raw_ref: str) -> Mapped:
     location = str(alert.get("location") or "")
     win = data.get("win")
     if isinstance(win, dict) and isinstance(win.get("eventdata"), dict):
-        data = {**data, "win": {**win, "eventdata": {k: _single_backslashes(v) for k, v in win["eventdata"].items()}}}
+        data = {**data, "win": {**win, "eventdata": _live_eventdata(win["eventdata"])}}
 
     # Sensor records Wazuh only relayed: map them with the sensor's own mapper.
     if data.get("event_type") and ("eve" in location or data.get("community_id") or data.get("flow_id")):

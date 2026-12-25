@@ -57,6 +57,14 @@ for line in open("/t/events.jsonl", encoding="utf-8"):
 """
 
 
+#: A tab or line break in a value, which an attacker can choose, must not hide the doubled paths.
+CONTROL = {
+    "run-key": {"event_code": 13, "image": "C:\\Users\\a\\x.exe",
+                "target_object": "HKU\\S-1-5-21\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\up\tdate"},
+    "psexec-pipe": {"event_code": 17, "image": "C:\\Windows\\PSEXESVC.exe", "pipe_name": "\\PSEXESVC-PC\n1"},
+}
+
+
 def _xml(event):
     details = dict(event.get("details") or {})
     code = details.pop("event_code")
@@ -99,6 +107,7 @@ def alerts(tmp_path_factory):
         pytest.skip(f"{IMAGE} is not available")
     work = tmp_path_factory.mktemp("wazuh")
     rows = [{"Message": f"case-{i}", "Event": _xml(event)[1]} for i, (_, _, _, event) in enumerate(_cases())]
+    rows += [{"Message": name, "Event": _xml({"details": details})[1]} for name, details in CONTROL.items()]
     (work / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8", newline="\n")
     (work / "run.sh").write_text(RUN, encoding="utf-8", newline="\n")
     (work / "send.py").write_text(SEND, encoding="utf-8", newline="\n")
@@ -133,3 +142,12 @@ def test_single_event_rules_fire_on_the_live_alerts(alerts):
         if not list(Detector(ruleset).run([mappers.map_wazuh(alerts[f"case-{i}"], "t").event.to_dict()])):
             silent.append(f"{rule}: {case['name']}")
     assert silent == []
+
+
+def test_control_characters_do_not_hide_a_path(alerts):
+    ruleset = RuleSet.load(SIGMA_DIR)
+    for name, details in CONTROL.items():
+        event = mappers.map_wazuh(alerts[name], "t").event.to_dict()
+        for field in ("target_object", "pipe_name"):
+            assert event["details"].get(field) == details.get(field)
+        assert list(Detector(ruleset).run([event])), name

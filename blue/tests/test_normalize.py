@@ -410,3 +410,15 @@ def test_windows_paths_read_the_same_live_and_recorded(sent, kept):
                     "data": {"win": {"system": {"eventID": "1"}, "eventdata": {"image": sent, "commandLine": sent}}}},
                    "t:1").event
     assert ev.details["image"] == kept and ev.details["command"] == kept
+
+
+@pytest.mark.parametrize("fields, kept", [
+    ({"image": r"C:\\a\\x.exe", "commandLine": r"C:\\Windows\\new\tname.exe"}, "C:\\Windows\\new\tname.exe"),
+    ({"image": r"C:\\Windows\\PSEXESVC.exe", "commandLine": r"\\PSEXESVC\n1"}, "\\PSEXESVC\n1"),
+    ({"image": r"C:\Windows\x.exe", "commandLine": r"\\srv\new\tools"}, r"\\srv\new\tools"),
+    ({"image": r"C:\temp\new.exe", "commandLine": r"copy \\srv\new C:\temp"}, r"copy \\srv\new C:\temp"),
+    ({"image": r"C:\Windows\x.exe", "commandLine": r"x C:\\temp\new"}, r"x C:\\temp\new"),
+], ids=["live-tab", "live-pipe-newline", "recorded-share", "recorded-letters", "recorded-mixed"])
+def test_a_control_character_does_not_leave_a_live_path_doubled(fields, kept):
+    from pandemonium_blue.normalize.mappers import _live_eventdata
+    assert _live_eventdata(fields)["commandLine"] == kept
