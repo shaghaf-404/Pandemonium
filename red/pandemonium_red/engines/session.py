@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from urllib.parse import urljoin
 
-from .http import HttpClient
+from .http import HttpClient, ResponseParser
 
 
 @dataclass
@@ -44,6 +45,10 @@ class SessionManager:
 
     def __init__(self) -> None:
         self.accounts: dict[str, SyntheticAccount] = {}
+        #: Latest hidden-field values associated with each form action.  This is
+        #: deliberately in-memory and scoped to the disposable exercise; callers
+        #: must never serialize these values into findings or logs.
+        self.form_tokens: dict[str, dict[str, str]] = {}
 
     def add_account(self, account: SyntheticAccount) -> SyntheticAccount:
         self.accounts[account.username] = account
@@ -61,6 +66,39 @@ class SessionManager:
         if acct.cookies:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in acct.cookies.items())
         return AuthContext(name=username, headers=headers)
+
+    def refresh_form_tokens(
+        self,
+        http: HttpClient,
+        source_url: str,
+        action: str,
+        method: str = "POST",
+    ) -> dict[str, str]:
+        """Fetch the form page and return its fresh hidden-field values.
+
+        Anti-CSRF tokens are normally single-use.  A caller must refresh before
+        every submission instead of replaying the token scraped during discovery.
+        The result is retained in :attr:`form_tokens` keyed by the resolved action
+        so callers can inspect what was carried without exposing it in evidence.
+        """
+        if not source_url:
+            return {}
+        action = action or source_url
+        resp = http.get(source_url)
+        if not 200 <= resp.status < 300:
+            return {}
+        normalized_action = action
+        for form in ResponseParser.forms(resp.body):
+            if (form.get("method") or "get").lower() != method.lower():
+                continue
+            candidate = urljoin(source_url, form.get("action") or source_url)
+            if candidate == action or candidate.rstrip("/") == action.rstrip("/"):
+                normalized_action = candidate
+                hidden = dict(form.get("hidden") or {})
+                self.form_tokens[normalized_action] = hidden
+                return dict(hidden)
+        self.form_tokens[normalized_action] = {}
+        return {}
 
     def login(
         self,

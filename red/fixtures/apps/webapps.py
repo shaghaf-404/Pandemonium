@@ -11,6 +11,7 @@ Nothing here talks to the internet. All credentials are disposable lab strings.
 from __future__ import annotations
 
 import argparse
+import re
 import secrets
 import time
 import urllib.request
@@ -82,6 +83,17 @@ class _BaseHandler(BaseHTTPRequestHandler):
     def _jar(self) -> dict:
         return _cookies(self.headers.get("Cookie", ""))
 
+    def _csrf_page(self) -> str:
+        token = "PDCANARY-" + secrets.token_hex(8)
+        self.server.state["csrf_token"] = token
+        return (
+            "<html><body><h1>Pandemonium CSRF lab form</h1>"
+            '<form action="/csrf" method="post">'
+            f'<input type="hidden" name="csrf_token" value="{token}">'
+            '<input name="comment"><input type="submit"></form>'
+            "</body></html>"
+        )
+
     def _index(self) -> str:
         return (
             "<html><body><h1>Pandemonium lab app</h1>"
@@ -144,7 +156,8 @@ class _VulnerableHandler(_BaseHandler):
                            set_cookie=cookie)
         elif path == "/sqli/error":
             raw = _param(self.path, "id")
-            if "'" in raw:
+            # An odd quote is the syntax break; a balanced `''` control stays clean.
+            if raw.count("'") % 2:
                 self._send(500, "<html><body><p>SQL syntax error: unclosed quotation</p>"
                                 "</body></html>", set_cookie=cookie)
             else:
@@ -152,10 +165,26 @@ class _VulnerableHandler(_BaseHandler):
                            set_cookie=cookie)
         elif path == "/sqli/time":
             raw = _param(self.path, "id")
-            if "sleep" in raw.lower():
-                time.sleep(0.35)  # controlled lab delay; never a destructive query
+            match = re.search(r"sleep\((\d+(?:\.\d+)?)\)", raw, re.IGNORECASE)
+            if match:
+                time.sleep(min(float(match.group(1)), 2.0))  # bounded lab delay
+            elif "sleep" in raw.lower():
+                time.sleep(0.35)
             self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
                        set_cookie=cookie)
+        elif path == "/sqli/error-reflect":
+            # False-positive regression: an error-looking string is always present.
+            self._send(200, "<html><body><p>SQL syntax error (static help text)</p>"
+                            "</body></html>", set_cookie=cookie)
+        elif path == "/sqli/time-fixed":
+            # False-positive regression: a fixed server delay that does not track
+            # the injected sleep value.
+            if "sleep" in _param(self.path, "id").lower():
+                time.sleep(0.35)
+            self._send(200, "<html><body><p>fixed latency</p></body></html>",
+                       set_cookie=cookie)
+        elif path == "/csrf":
+            self._send(200, self._csrf_page(), set_cookie=cookie)
         elif path == "/attribute":
             raw = _param(self.path, "q")
             self._send(200, f'<html><body><input value="{raw}"></body></html>',
@@ -264,6 +293,35 @@ class _VulnerableHandler(_BaseHandler):
             state["comments"].append(comment)  # stored raw -> stored XSS
             self._send(200, "<html><body><p>comment posted</p></body></html>",
                        set_cookie=cookie)
+        elif path == "/csrf":
+            form = self._form()
+            if not form.get("csrf_token") or form.get("csrf_token") != state.get("csrf_token"):
+                self._send(403, "<html><body><p>CSRF token rejected</p></body></html>",
+                           set_cookie=cookie)
+            else:
+                comment = form.get("comment", "")
+                state["comments"].append(comment)
+                # Deliberately reflect raw to exercise the XSS oracle through a
+                # token-protected multi-step submission.
+                self._send(200, f"<html><body><div>{comment}</div></body></html>",
+                           set_cookie=cookie)
+        elif path == "/sqli/error":
+            raw = self._form().get("id", "")
+            if raw.count("'") % 2:
+                self._send(500, "<html><body><p>SQL syntax error: unclosed quotation</p>"
+                                "</body></html>", set_cookie=cookie)
+            else:
+                self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
+                           set_cookie=cookie)
+        elif path == "/sqli/time":
+            raw = self._form().get("id", "")
+            match = re.search(r"sleep\((\d+(?:\.\d+)?)\)", raw, re.IGNORECASE)
+            if match:
+                time.sleep(min(float(match.group(1)), 2.0))
+            elif "sleep" in raw.lower():
+                time.sleep(0.35)
+            self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
+                       set_cookie=cookie)
         elif path == "/login":
             form = self._form()
             state["authenticated"].add(sid)  # adopts an attacker-supplied id
@@ -339,6 +397,11 @@ class _CleanHandler(_BaseHandler):
         elif path == "/sqli/time":
             self._send(200, "<html><body><p>No results</p></body></html>",
                        set_cookie=self._cookie(sid))
+        elif path in ("/sqli/error-reflect", "/sqli/time-fixed"):
+            self._send(200, "<html><body><p>No results</p></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/csrf":
+            self._send(200, self._csrf_page(), set_cookie=self._cookie(sid))
         elif path == "/attribute":
             q = escape(_param(self.path, "q"))
             self._send(200, f'<html><body><input value="{q}"></body></html>',
@@ -394,6 +457,16 @@ class _CleanHandler(_BaseHandler):
             comment = self._form().get("comment", "")
             state["comments"].append(comment)  # stored, then escaped on render
             self._send(200, "<html><body><p>comment posted</p></body></html>")
+        elif path == "/csrf":
+            form = self._form()
+            if not form.get("csrf_token") or form.get("csrf_token") != state.get("csrf_token"):
+                self._send(403, "<html><body><p>CSRF token rejected</p></body></html>")
+            else:
+                comment = escape(form.get("comment", ""))
+                state["comments"].append(comment)
+                self._send(200, f"<html><body><div>{comment}</div></body></html>")
+        elif path in ("/sqli/error", "/sqli/time"):
+            self._send(200, "<html><body><p>No results</p></body></html>")
         elif path == "/login":
             form = self._form()
             old = jar.get("session")
@@ -445,7 +518,8 @@ class _AppServer(ThreadingHTTPServer):
 
     def __init__(self, address, handler):
         super().__init__(address, handler)
-        self.state = {"comments": [], "sessions": {}, "authenticated": set(), "requests": []}
+        self.state = {"comments": [], "sessions": {}, "authenticated": set(),
+                      "requests": [], "csrf_token": ""}
 
 
 class VulnerableApp(_AppServer):
