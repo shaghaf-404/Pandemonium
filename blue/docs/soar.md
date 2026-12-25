@@ -66,6 +66,12 @@ machine. It reports no detection time, and its response acts on the lab's Linux
 stand-in for DC-01, not on Active Directory. It needs the recordings and
 `python-evtx` (in the `[ml]` extra); `--samples FOLDER` points to another copy.
 
+On 25 December 2026 each chain ran three times on the team PC, on commit
+`ff33c36`: 9 of 9 were contained, verified and rolled back. The approvals were
+scripted, so `approval_wait_sec` is not a person deciding. The Windows chain has
+no detection time, and its rollback has no check of its own (`rollback_checks`
+is 0).
+
 ## Playbooks
 
 | Playbook | Scenario | Lab adapter | Docker-lab adapter | Verify | Rollback |
