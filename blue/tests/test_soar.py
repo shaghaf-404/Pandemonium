@@ -316,6 +316,21 @@ def test_facts_fall_back_to_the_source_asset_for_a_sweep():
     assert outside["asset_id"] is None
 
 
+def test_audit_user_id_is_not_taken_for_an_account():
+    """auditd names users by number. Seen in EVE: a proposal to disable the account "0"."""
+    from pandemonium_blue.soar import playbooks
+    from pandemonium_blue.soar.config import Environment
+    from pandemonium_blue.soar.ingest import facts_from
+    env = Environment(name="t", allow=[], adapters={}, playbook_adapters={}, assets={"10.9.0.21": "WS-01"})
+    inc = {"source_ip": "10.9.0.21", "mitre_techniques": ["T1003.008"]}
+    audit = {"category": "audit", "source": {"user": "1001"}, "destination": {"user": "0"}, "details": {}}
+    facts = facts_from(inc, [], [audit, audit], env)
+    assert facts["user"] is None
+    assert "disable_ad_account" not in [p for p, _ in playbooks.select(facts, env)]
+    named = {"category": "auth", "source": {"user": "20231234"}, "details": {}}      # an all-digit account name is fine
+    assert facts_from(inc, [], [audit, audit, named], env)["user"] == "20231234"
+
+
 def test_console_proposer_cannot_approve_own_action(soar):
     """The console records proposers as "soar:proposer/<name>"; that is still the same person."""
     a = soar.propose(_case(soar, EXT), "block_ip_edge", actor="soar:proposer/carol")

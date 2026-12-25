@@ -97,7 +97,8 @@ def facts_from(incident: dict[str, Any], detections: list[dict[str, Any]], event
     for e in events:
         for side in ("destination", "source"):
             u = (e.get(side) or {}).get("user")
-            if u:
+            # auditd gives user ids ("0", "1001"), which are not account names
+            if u and not (e.get("category") == "audit" and str(u).isdigit()):
                 users[u] += 1
         det = e.get("details") or {}
         for k in USER_KEYS:

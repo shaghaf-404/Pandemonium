@@ -13,12 +13,12 @@ For SRS M07 and the CNC 411 demo. Each row names the file or test behind it.
 
 | Item | Docker lab (measured) | EVE-NG or vendor device |
 |---|---|---|
-| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured once** on a real FW-CORE (below). FortiGate: dry run |
+| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured twice** on a real FW-CORE (below). FortiGate: dry run |
 | Account containment | `disable_ad_account` 8 of 8, on a Linux account that stands in for AD | `Disable-ADAccount`: dry run |
 | Host isolation | `kill_process_isolate_endpoint` 7 of 7, `quarantine_switchport` 8 of 8 | Wazuh active response and Cisco IOS: dry run |
-| Human approval | Enforced in every run. In drills a script gives it | A person approved the EVE run after 262 s. The approval times in `experiments/e7-approval` are assumed |
+| Human approval | Enforced in every run. In drills a script gives it | A person approved both EVE runs, after 262 s and 123 s. The approval times in `experiments/e7-approval` are assumed |
 | False positives | Reject closes the case, records the rule in `var/soar/feedback/false_positives.jsonl` and reports it to GRC (`test_priority_delivery`) | same code |
-| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured once. FortiGate, IOS and AD undo calls: dry run |
+| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured twice. FortiGate, IOS and AD undo calls: dry run |
 | Protected assets | 38 of 38 attacks on SOAR held (`experiments/p5-soar/abuse.csv`) | same guards |
 
 Drill counts are in `experiments/p5-soar/drills.csv`, chains in `chains.csv`.
@@ -46,10 +46,37 @@ FW-CORE logged 426 blocked packets from WS-01.
 
 * **SOAR's own check failed.** Its request to read the block list carried a JSON header without a body, and OPNsense
   answered 400. The state was `verify_failed`, so the case counts as `partially_contained`. The block itself was proven by
-  the connection tests above. The header is fixed since (`test_https_call_announces_json_only_with_a_body`), but the fix has
-  not run against the real firewall.
+  the connection tests above. The header is fixed since (`test_https_call_announces_json_only_with_a_body`), and the
+  check passed in the second run below.
 * The MTTR is long because the block was held on purpose to record the "while isolated" column.
-* This is one run.
+
+### Second run, run-1901: SOAR's own check passes
+
+The same evening, with code 7429b33. WS-01 sent harmless web requests to a temporary web server at 10.10.30.50. The
+code that applies, checks and undoes a block is the same in 467a2c1, the version of the other tests that evening, but only
+7429b33 has blocked a host on the real FW-CORE.
+
+| Step | Cairo time |
+|---|---|
+| First Suricata detection | 23:25:40.4 |
+| Case `inc-4b039412eead` opened with 6 detections | 23:25:47.4 |
+| Live proposal for 10.10.20.21 | 23:26:11.6 |
+| Approved by Kareem | 23:28:15.0 |
+| Block applied | 23:28:15.0 to 23:28:17.1 |
+| **SOAR's check passed**: "10.10.20.21 listed in PANDEMO_ISOLATE" | 23:28:17.3 |
+| Rolled back by Kareem | 23:31:10.3 to 23:31:10.8 |
+| WS-01 reaches the web server again | 23:31:12 |
+
+MTTC was 156.7 s, of which 123.4 s was the wait for a person. MTTR was 173.8 s. MTTD is empty, because the case has no
+recorded attack start. While isolated, WS-01 could not reach the web server and the SOC could still reach WS-01. FW-CORE
+logged 171 blocked packets.
+
+* The live proposal was raised by hand by the operator, not by SOAR, whose default mode is dry run.
+* GRC did not get the case by itself. It was sent by hand and stored with its explanation, approval and times. The cause is
+  fixed since ([known-limits.md](known-limits.md)), but the fix has not run in EVE.
+* The rollback has no check of its own. The empty block list and the web request confirmed it.
+* The older code also opened two false cases for programs that read `/etc/shadow`. Replayed through 467a2c1, the same events
+  raise none.
 
 Also seen that day in Wazuh: OPNsense and VyOS logs, an audit event from WS-01, and from a real Windows Server 2022 some
 Application events and three Security events (4625 and 4624, a failed and a successful sign-in; 4616, time changed). In
@@ -110,7 +137,7 @@ pandemonium-blue grc kpis --out grc-kpis.csv             # MTTD, MTTC, MTTR and 
 ## Still open
 
 * A SOAR containment that changes a real FortiGate, switch or domain controller.
-* A second OPNsense run in which SOAR's own check passes.
+* A live block on the real FW-CORE with the newest code, and a case that reaches GRC by itself after it.
 * AS-REP roasting, DCSync and lsass access on the live domain controller. They were only checked on recordings and made-up
   events.
 * A re-test with a verified Red finding.

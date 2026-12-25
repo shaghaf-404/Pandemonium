@@ -175,8 +175,8 @@ applied it to the real OPNsense firewall; Kareem rolled it back.
   incident had no exercise run ID. The failed verify is a code bug, not a firewall failure: `soar/adapters/base.py`
   `send_https` sends a Content-Type header on an empty-body GET, so OPNsense
   returns 400. The block was confirmed by the separate connection tests above.
-  The fix was written after this run (commit 7429b33) and has not
-  been run against FW-CORE.
+  The fix was written after this run (commit 7429b33). It passed on FW-CORE in
+  run-1901 the same evening, see [response-evidence.md](response-evidence.md).
 - SOAR's OPNsense key was limited to the firewall alias/state functions (other
   endpoints returned 401), and was disabled again after the test;
   `live_playbooks` emptied.
