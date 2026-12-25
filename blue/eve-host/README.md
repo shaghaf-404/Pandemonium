@@ -13,6 +13,8 @@ on the EVE host, next to the lab and outside the topology. They reach the lab th
 On 25 December 2026 only the Wazuh manager and indexer and Suricata ran this way. SOAR ran on the Windows PC. The
 console, watcher, Zeek, dashboard and Ollama have not been checked on the EVE host.
 
+The EVE VM had about 10 GB of memory that day. That was enough for five nodes and those containers.
+
 These steps were done by hand there and are **not** in the scripts:
 
 - Routes to the lab networks, needed after every EVE start:
