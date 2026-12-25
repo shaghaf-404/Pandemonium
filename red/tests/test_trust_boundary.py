@@ -332,6 +332,7 @@ SUPPORTED = [
     ("broken_object_auth", VulnCategory.BROKEN_OBJECT_AUTH, "diff"),
     ("session_fixation", VulnCategory.SESSION_FIXATION, "diff"),
     ("session_lifecycle", VulnCategory.SESSION_LIFECYCLE, "diff"),
+    ("session_hijack", VulnCategory.SESSION_HIJACK, "diff"),
 ]
 
 

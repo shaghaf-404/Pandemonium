@@ -20,30 +20,44 @@ header, a reflected string or a database error message alone:
   ``UNVERIFIED`` (an exposure note, not a demonstration);
 * session fixation / insufficient logout invalidation are verified only by a differential
   access check that requires a *stable* authenticated signal against the anonymous
-  baseline, so per-request dynamic content (CSRF tokens, nonces, timestamps) cannot fake it.
+  baseline, so per-request dynamic content (CSRF tokens, nonces, timestamps) cannot fake it;
+* SSRF is verified only by the exact per-probe token arriving at an operator-controlled
+  OOB listener; a reflected callback URL is never proof;
+* CORS and clickjacking are configuration observations unless a real cross-origin read
+  or framing action is separately demonstrated.
 
-Everything is offline and stdlib-only. Deferred capabilities (advanced auth
-bypass, business-logic testing, SSRF exploitation, race conditions, deep SQLi
-exploitation, real-browser execution) are documented in ``docs/web-session-engine.md``.
+The default verifier is offline and stdlib-only. A real Playwright browser is an
+optional capability for XSS execution and frameability observations. Deferred
+capabilities (advanced auth bypass, business-logic testing, deep SSRF/SQLi
+exploitation, race conditions) are documented in ``docs/web-session-engine.md``.
 """
 from __future__ import annotations
 
 import difflib
 import hashlib
 import http.client as http_client
+import math
 import re
+import statistics
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
+from ..browser import BrowserObservation, BrowserOracle, BrowserUnavailable
+from ..cvss import score_for_category
 from ..exceptions import PandemoniumRedError
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
 from .http import HttpClient, HttpPolicyError, Response, ResponseParser
+from .oob import Interaction, OOBServer
 
-__all__ = ["SessionProbe", "StoredXSSSink", "WebSessionEngine", "dom_execution"]
+__all__ = [
+    "CORSProbe", "ClickjackingProbe", "SSRFProbe", "SQLiProbe", "SessionHijackProbe",
+    "SessionProbe", "StoredXSSSink", "WebSessionEngine", "dom_execution",
+]
 
 _MAX_BODY = 200_000            # bound response analysis work
 _MAX_ENDPOINTS = 8             # endpoints inspected per run
@@ -103,6 +117,68 @@ class SessionProbe:
     session_cookie: str = "session"
 
 
+@dataclass(frozen=True)
+class SessionHijackProbe(SessionProbe):
+    """Controlled synthetic-session reuse assessment (not token brute force)."""
+
+
+@dataclass(frozen=True)
+class SSRFProbe:
+    """An operator-approved callback test.
+
+    ``callback_base`` is the controlled OOB listener's base URL.  The engine
+    appends a fresh unpredictable token; it never supplies an arbitrary URL
+    chosen by the target or by a model.
+    """
+
+    url: str
+    param: str
+    callback_base: str = ""
+    method: str = "GET"
+    poll_timeout: float = 2.0
+    poll_interval: float = 0.05
+
+
+@dataclass(frozen=True)
+class CORSProbe:
+    """Controlled Origin variations for one response endpoint."""
+
+    url: str
+    canary: str = ""
+    origins: tuple[str, ...] = ("https://evil.example", "null")
+    method: str = "GET"
+    preflight: bool = True
+
+
+@dataclass(frozen=True)
+class ClickjackingProbe:
+    """A dedicated framing-policy check; browser verification is optional."""
+
+    url: str
+    use_browser: bool = False
+
+
+@dataclass(frozen=True)
+class SQLiProbe:
+    """Configured advanced SQLi checks.
+
+    The existing boolean differential remains the default generated check.
+    Error- and time-based modes are opt-in because they need a fixture that
+    deliberately exposes a database error or a controlled delay.
+    """
+
+    url: str
+    param: str
+    method: str = "GET"
+    modes: tuple[str, ...] = ("error", "time")
+    baseline_value: str = ""
+    control_value: str = ""
+    error_payload: str = "'"
+    time_payload: str = "' OR SLEEP(1)--"
+    delay_seconds: float = 1.0
+    samples: int = 3
+
+
 # --- small deterministic helpers -------------------------------------------
 
 
@@ -116,6 +192,12 @@ def _html_payload(token: str) -> str:
 
 def _js_payload(token: str) -> str:
     return f'";alert("{token}");//'
+
+
+def _attribute_payload(token: str, quote: str) -> str:
+    """Break out of a quoted HTML attribute and install an event handler."""
+    return (f"' onmouseover='alert(\"{token}\")' x='"
+            if quote == "'" else f'" onmouseover="alert(\'{token}\')" x="')
 
 
 def _normalize(body: str) -> str:
@@ -230,6 +312,41 @@ def _first_session_cookie(resp: Response, preferred: str = "") -> tuple[str, str
         if preferred and name == preferred:
             return name, value, attrs
     return found[0] if found else None
+
+
+def _db_error_class(body: str) -> str:
+    """A short error class, never the full database error text."""
+    match = _DB_ERROR_RE.search(body or "")
+    return match.group(0).lower() if match else ""
+
+
+def _entropy_bits(value: str) -> float:
+    """Shannon entropy estimate of an observed synthetic token (informational)."""
+    if not value:
+        return 0.0
+    counts = Counter(value)
+    n = float(len(value))
+    return -sum((count / n) * math.log2(count / n) for count in counts.values())
+
+
+def _valid_callback_base(value: str) -> bool:
+    """Only plain HTTP(S) operator callback URLs are acceptable."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parts = urlsplit(value.strip())
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in {"http", "https"} or not host:
+        return False
+    if parts.username or parts.password or parts.query or parts.fragment:
+        return False
+    return True
+
+
+def _median_elapsed(samples: list[Response]) -> float:
+    return statistics.median(s.elapsed for s in samples)
 
 
 # --- the DOM-context oracle ------------------------------------------------
@@ -356,6 +473,13 @@ def _analyze_dom(body: str, token: str, vector: str) -> tuple[str | None, bool]:
                 return "an unescaped JavaScript break-out into executable code", True
         return None, True
 
+    if vector in ("attr_double", "attr_single"):
+        expected_attr = {expected, f"alert('{token}')"}
+        for tag, attr, value in scan.event_handlers:
+            if value.strip().startswith(tuple(expected_attr)):
+                return f"an injected {tag} {attr} event handler", True
+        return None, True
+
     return None, True
 
 
@@ -384,8 +508,12 @@ class WebSessionEngine(TestEngine):
     categories = (
         VulnCategory.XSS,
         VulnCategory.SQLI,
+        VulnCategory.SSRF,
         VulnCategory.SESSION_FIXATION,
         VulnCategory.SESSION_LIFECYCLE,
+        VulnCategory.SESSION_HIJACK,
+        VulnCategory.CORS,
+        VulnCategory.CLICKJACKING,
         VulnCategory.COOKIE_CONFIGURATION,
         VulnCategory.SECURITY_HEADERS,
     )
@@ -394,9 +522,24 @@ class WebSessionEngine(TestEngine):
         self,
         stored_xss_sinks: list[StoredXSSSink] | None = None,
         session_probes: list[SessionProbe] | None = None,
+        *,
+        ssrf_probes: list[SSRFProbe] | None = None,
+        cors_probes: list[CORSProbe] | None = None,
+        clickjacking_probes: list[ClickjackingProbe] | None = None,
+        sqli_probes: list[SQLiProbe] | None = None,
+        session_hijack_probes: list[SessionHijackProbe] | None = None,
+        oob_server: OOBServer | None = None,
+        browser: BrowserOracle | None = None,
     ) -> None:
         self.stored_xss_sinks = list(stored_xss_sinks or [])
         self.session_probes = list(session_probes or [])
+        self.ssrf_probes = list(ssrf_probes or [])
+        self.cors_probes = list(cors_probes or [])
+        self.clickjacking_probes = list(clickjacking_probes or [])
+        self.sqli_probes = list(sqli_probes or [])
+        self.session_hijack_probes = list(session_hijack_probes or [])
+        self.oob_server = oob_server
+        self.browser = browser
 
     # -- discovery ---------------------------------------------------------
 
@@ -433,6 +576,31 @@ class WebSessionEngine(TestEngine):
                     asset, VulnCategory.SESSION_LIFECYCLE, probe.protected_url, "",
                     {"check": "session_lifecycle", "probe": probe},
                     "Does logout invalidate the server-side session?"))
+        for probe in self.ssrf_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.SSRF, probe.url, probe.param,
+                {"check": "ssrf", "probe": probe},
+                "SSRF: does the server call the controlled OOB callback?"))
+        for probe in self.cors_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.CORS, probe.url, "",
+                {"check": "cors", "probe": probe},
+                "CORS/SOP: is an untrusted Origin allowed to read the response?"))
+        for probe in self.clickjacking_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.CLICKJACKING, probe.url, "",
+                {"check": "clickjacking", "probe": probe},
+                "Clickjacking: does the response permit framing?"))
+        for probe in self.sqli_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.SQLI, probe.url, probe.param,
+                {"check": "sqli_advanced", "probe": probe},
+                "SQL injection: controlled error/time differential"))
+        for probe in self.session_hijack_probes:
+            configured.append(self._hypothesis(
+                asset, VulnCategory.SESSION_HIJACK, probe.protected_url, "",
+                {"check": "session_hijack", "probe": probe},
+                "Session hijacking: does an old synthetic session survive login?"))
 
         generated: list[Hypothesis] = []
         seen: set[tuple[str, str]] = set()
@@ -483,8 +651,13 @@ class WebSessionEngine(TestEngine):
             "reflected_xss": self._reflected_xss,
             "stored_xss": self._stored_xss,
             "sqli": self._sqli,
+            "sqli_advanced": self._sqli_advanced,
+            "ssrf": self._ssrf,
+            "cors": self._cors,
+            "clickjacking": self._clickjacking,
             "session_fixation": self._session_fixation,
             "session_lifecycle": self._session_lifecycle,
+            "session_hijack": self._session_hijacking,
         }.get(check)
         # Redact the active probe's configured credential field names too, so a custom
         # pass_field (e.g. "pin") in a failing GET-login URL is never exposed.
@@ -516,20 +689,22 @@ class WebSessionEngine(TestEngine):
                 title: str = "", observations: dict | None = None,
                 cwe: str | None = None, mitre: str | None = None,
                 auth: str = "anonymous") -> TestResult:
+        vector = score_for_category(h.category)[0] if status == TestStatus.VERIFIED else None
         return TestResult(
             test_id=new_test_id(), category=h.category, target=h.target,
             endpoint=h.endpoint, status=status,
             auth_context=auth, title=title or h.rationale,
             observations=dict(observations or {}), cwe_id=cwe, mitre_technique=mitre,
-            engine=self.name, t_start=_now(),
+            cvss_vector=vector, engine=self.name, t_start=_now(),
         )
 
-    def _inconclusive(self, h: Hypothesis, reason: str) -> TestResult:
-        result = self._result(
-            h, TestStatus.INCONCLUSIVE,
-            observations={"check": h.data.get("check", ""), "param": h.param,
-                          "reason": reason},
-        )
+    def _inconclusive(self, h: Hypothesis, reason: str,
+                      observations: dict | None = None) -> TestResult:
+        details = {"check": h.data.get("check", ""), "param": h.param,
+                   "reason": reason}
+        if observations:
+            details.update(observations)
+        result = self._result(h, TestStatus.INCONCLUSIVE, observations=details)
         result.add_evidence("response", "test could not complete", reason,
                             independently_validated=False)
         return result
@@ -551,7 +726,13 @@ class WebSessionEngine(TestEngine):
         token = _new_token()
         auth = session.anonymous().name if session is not None else "anonymous"
 
-        for vector, payload in (("html", _html_payload(token)), ("js", _js_payload(token))):
+        vectors = (
+            ("html", _html_payload(token)),
+            ("js", _js_payload(token)),
+            ("attr_double", _attribute_payload(token, '"')),
+            ("attr_single", _attribute_payload(token, "'")),
+        )
+        for vector, payload in vectors:
             resp = self._send_param(http, h.endpoint, method, param, payload)
             contexts = ResponseParser.reflected_contexts(resp.body, token)
             executed, parsed = _analyze_dom(resp.body, token, vector) if contexts else (None, True)
@@ -565,6 +746,19 @@ class WebSessionEngine(TestEngine):
                 "executed": executed or "",
             }
             if executed:
+                browser_detail = ""
+                if self.browser is not None and method.upper() == "GET":
+                    try:
+                        observation: BrowserObservation = self.browser.verify_xss(
+                            _with_param(h.endpoint, param, payload), token)
+                        observations["browser_oracle"] = observation.detail
+                        if not observation.executed:
+                            # A real browser is stricter than the stdlib parser;
+                            # never promote a non-executing response.
+                            continue
+                        browser_detail = "; real browser: " + observation.detail
+                    except (BrowserUnavailable, ValueError, OSError) as exc:
+                        observations["browser_oracle"] = f"unavailable: {exc}"
                 result = self._result(
                     h, TestStatus.VERIFIED,
                     title=f"Reflected XSS in parameter {param!r}",
@@ -572,7 +766,7 @@ class WebSessionEngine(TestEngine):
                 result.add_evidence(
                     "dom", f"payload executed as {executed}",
                     f"method={method} param={param} vector={vector} "
-                    f"contexts={','.join(contexts)} status={resp.status}",
+                    f"contexts={','.join(contexts)} status={resp.status}{browser_detail}",
                     oracle="dom", independently_validated=True)
                 self._http_metadata(result, resp, "injected request")
                 return result
@@ -689,6 +883,334 @@ class WebSessionEngine(TestEngine):
         result.add_evidence(
             "response", "negative result",
             "no controlled TRUE/FALSE differential; an error string alone is not proof",
+            independently_validated=False)
+        return result
+
+    def _sqli_advanced(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        """Opt-in error/time SQLi checks with controlled, bounded differentials."""
+        probe: SQLiProbe = h.data["probe"]
+        auth = session.anonymous().name if session is not None else "anonymous"
+        base = probe.baseline_value or _original_param(probe.url, probe.param) or "1"
+        control = probe.control_value or base
+        modes = tuple(dict.fromkeys(str(mode).lower() for mode in probe.modes))
+        try:
+            samples = max(2, min(int(probe.samples), 5))
+        except (TypeError, ValueError):
+            return self._inconclusive(h, "configured SQLi sample count is not numeric")
+        observations = {
+            "check": "sqli_advanced", "param": probe.param, "method": probe.method,
+            "modes": list(modes), "baseline_value": base,
+            "control_value": control,
+        }
+
+        if "error" in modes:
+            baseline = self._send_param(http, probe.url, probe.method, probe.param, base)
+            control_resp = self._send_param(http, probe.url, probe.method, probe.param, control)
+            probe_a = self._send_param(http, probe.url, probe.method, probe.param, probe.error_payload)
+            probe_b = self._send_param(http, probe.url, probe.method, probe.param, probe.error_payload)
+            baseline_error = _db_error_class(baseline.body)
+            control_error = _db_error_class(control_resp.body)
+            probe_errors = [_db_error_class(probe_a.body), _db_error_class(probe_b.body)]
+            observations["error_based"] = {
+                "baseline_error": bool(baseline_error),
+                "control_error": bool(control_error),
+                "probe_error_repeated": all(probe_errors),
+                "error_class": probe_errors[0] if all(probe_errors) else "",
+            }
+            if (not baseline_error and not control_error and all(probe_errors)
+                    and baseline.status < 400 and control_resp.status < 400):
+                result = self._result(
+                    h, TestStatus.VERIFIED,
+                    title=f"Error-based SQL injection in parameter {probe.param!r}",
+                    observations=observations, cwe="CWE-89", mitre="T1190", auth=auth)
+                result.add_evidence(
+                    "db_oracle", "controlled baseline/control/probe database-error differential",
+                    f"baseline_status={baseline.status} control_status={control_resp.status} "
+                    f"probe_status={probe_a.status} error_class={probe_errors[0]} "
+                    "probe_error_repeated=true",
+                    oracle="db_oracle", independently_validated=True)
+                self._http_metadata(result, probe_a, "probe request")
+                return result
+
+        if "time" in modes:
+            try:
+                configured_delay = float(probe.delay_seconds)
+            except (TypeError, ValueError):
+                return self._inconclusive(h, "configured SQLi delay is not numeric")
+            if not (0.1 <= configured_delay <= 3.0):
+                return self._inconclusive(h, "configured SQLi delay is outside the safe range")
+            baseline_samples = [
+                self._send_param(http, probe.url, probe.method, probe.param, base)
+                for _ in range(samples)
+            ]
+            probe_samples = [
+                self._send_param(http, probe.url, probe.method, probe.param, probe.time_payload)
+                for _ in range(samples)
+            ]
+            baseline_median = _median_elapsed(baseline_samples)
+            probe_median = _median_elapsed(probe_samples)
+            threshold = max(0.2, configured_delay * 0.5)
+            slow = sum(1 for sample in probe_samples
+                       if sample.elapsed - baseline_median >= threshold)
+            repeatable = (probe_median - baseline_median >= threshold
+                          and slow >= max(2, samples - 1))
+            observations["time_based"] = {
+                "baseline_median_s": round(baseline_median, 4),
+                "probe_median_s": round(probe_median, 4),
+                "threshold_s": round(threshold, 4),
+                "slow_samples": slow,
+                "samples": samples,
+                "repeatable": repeatable,
+            }
+            if repeatable:
+                result = self._result(
+                    h, TestStatus.VERIFIED,
+                    title=f"Time-based SQL injection in parameter {probe.param!r}",
+                    observations=observations, cwe="CWE-89", mitre="T1190", auth=auth)
+                result.add_evidence(
+                    "db_oracle", "repeatable median timing differential above the documented threshold",
+                    f"baseline_median_s={baseline_median:.4f} probe_median_s={probe_median:.4f} "
+                    f"threshold_s={threshold:.4f} slow_samples={slow}/{samples}",
+                    oracle="db_oracle", independently_validated=True)
+                self._http_metadata(result, probe_samples[-1], "time-based probe request")
+                return result
+            # A noisy timing signal is not a safe negative; leave it inconclusive.
+            if any(sample.elapsed - baseline_median >= threshold / 2
+                   for sample in probe_samples):
+                return self._inconclusive(
+                    h, "timing signal was present but not repeatable enough to verify")
+
+        result = self._result(
+            h, TestStatus.REJECTED,
+            title=f"No advanced SQL injection differential in {probe.param!r}",
+            observations={**observations, "result": "no repeatable error/time differential"},
+            cwe="CWE-89", auth=auth)
+        result.add_evidence(
+            "response", "negative result",
+            "no controlled error differential and no repeatable timing differential",
+            independently_validated=False)
+        return result
+
+    def _ssrf(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        probe: SSRFProbe = h.data["probe"]
+        auth = session.anonymous().name if session is not None else "anonymous"
+        callback_base = probe.callback_base or (
+            self.oob_server.base_url if self.oob_server is not None else "")
+        if self.oob_server is None:
+            return self._inconclusive(h, "OOB listener is not configured")
+        if not _valid_callback_base(callback_base):
+            return self._inconclusive(h, "OOB callback base must be a plain http(s) URL")
+        if getattr(self.oob_server, "port", 0) <= 0:
+            return self._inconclusive(h, "OOB listener is not running")
+        try:
+            poll_timeout = float(probe.poll_timeout)
+            poll_interval = float(probe.poll_interval)
+        except (TypeError, ValueError):
+            return self._inconclusive(h, "OOB polling configuration is not numeric")
+        token = _new_token()
+        callback_url = callback_base.rstrip("/") + "/" + token
+        send_error = ""
+        try:
+            resp = self._send_param(http, probe.url, probe.method, probe.param, callback_url)
+        except (PandemoniumRedError, HttpPolicyError, OSError,
+                http_client.HTTPException) as exc:
+            resp = None
+            send_error = _sanitize_diagnostic(f"{type(exc).__name__}: {exc}")
+        deadline = time.monotonic() + max(0.1, min(poll_timeout, 5.0))
+        interval = max(0.01, min(poll_interval, 0.5))
+        hits: list[Interaction] = []
+        try:
+            while time.monotonic() < deadline:
+                hits = self.oob_server.received(token)
+                if hits:
+                    break
+                time.sleep(min(interval, max(0.0, deadline - time.monotonic())))
+        except Exception as exc:  # listener failure must not crash the engine
+            return self._inconclusive(
+                h, _sanitize_diagnostic(f"OOB listener failed: {type(exc).__name__}: {exc}"))
+        reflected = bool(resp is not None and callback_url in (resp.body or ""))
+        observations = {
+            "check": "ssrf", "param": probe.param, "method": probe.method,
+            "callback_url": redact(callback_url), "callback_count": len(hits),
+            "reflected_without_callback": reflected,
+            "send_error": send_error,
+        }
+        if hits:
+            result = self._result(
+                h, TestStatus.VERIFIED,
+                title=f"SSRF: controlled OOB callback for parameter {probe.param!r}",
+                observations=observations, cwe="CWE-918", mitre="T1190", auth=auth)
+            result.add_evidence(
+                "oob", "target contacted the exact per-probe OOB callback token",
+                f"token={redact(token)} callbacks={len(hits)} "
+                f"methods={','.join(sorted({hit.method for hit in hits}))}",
+                oracle="oob", independently_validated=True)
+            if resp is not None:
+                self._http_metadata(result, resp, "probe request")
+            return result
+        reason = ("callback URL was reflected but the OOB listener was never called"
+                  if reflected else "no OOB callback observed")
+        if send_error:
+            reason += f"; request error: {send_error}"
+        return self._inconclusive(h, reason, observations=observations)
+
+    def _cors(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        probe: CORSProbe = h.data["probe"]
+        canary = probe.canary or "PANDEMO-CORS-CANARY"
+        origins = tuple(probe.origins or ("https://evil.example", "null"))
+        observations: dict = {"check": "cors", "origins": {}, "preflight": {},
+                              "canary_configured": bool(probe.canary)}
+        unsafe_credentialed = False
+        exposed = False
+        reflected_origin = False
+        missing_vary = False
+        for origin in origins:
+            try:
+                resp = http.request(probe.method, probe.url, headers={"Origin": origin})
+            except (PandemoniumRedError, HttpPolicyError, OSError,
+                    http_client.HTTPException) as exc:
+                return self._inconclusive(
+                    h, _sanitize_diagnostic(f"CORS request failed: {type(exc).__name__}: {exc}"))
+            acao = resp.header("Access-Control-Allow-Origin")
+            acac = resp.header("Access-Control-Allow-Credentials").strip().lower() == "true"
+            vary = resp.header("Vary").lower()
+            wildcard = acao.strip() == "*"
+            reflected = bool(acao and acao.strip() == origin)
+            unsafe = wildcard or reflected
+            body_exposed = canary in (resp.body or "")
+            observations["origins"][origin] = {
+                "status": resp.status, "allow_origin": acao,
+                "allow_credentials": acac, "wildcard": wildcard,
+                "reflected": reflected, "canary_in_body": body_exposed,
+                "vary_origin": "origin" in vary,
+            }
+            reflected_origin = reflected_origin or reflected
+            missing_vary = missing_vary or (unsafe and "origin" not in vary)
+            if unsafe and acac:
+                unsafe_credentialed = True
+                exposed = exposed or body_exposed
+            if probe.preflight:
+                try:
+                    pre = http.request("OPTIONS", probe.url, headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": probe.method,
+                        "Access-Control-Request-Headers": "X-Probe",
+                    })
+                    observations["preflight"][origin] = {
+                        "status": pre.status,
+                        "allow_origin": pre.header("Access-Control-Allow-Origin"),
+                        "allow_methods": pre.header("Access-Control-Allow-Methods"),
+                        "allow_credentials": pre.header(
+                            "Access-Control-Allow-Credentials").strip().lower() == "true",
+                    }
+                except (PandemoniumRedError, HttpPolicyError, OSError,
+                        http_client.HTTPException) as exc:
+                    observations["preflight"][origin] = {
+                        "error": _sanitize_diagnostic(f"{type(exc).__name__}: {exc}")}
+        observations["missing_vary_origin"] = missing_vary
+        observations["unsafe_credentialed"] = unsafe_credentialed
+        observations["sensitive_response_exposed"] = exposed
+        if unsafe_credentialed and exposed:
+            result = self._result(
+                h, TestStatus.VERIFIED,
+                title="Unsafe CORS policy exposes a sensitive cross-origin response",
+                observations=observations, cwe="CWE-942", auth="anonymous")
+            result.add_evidence(
+                "header", "untrusted Origin is reflected/allowed with credentials and canary readable",
+                f"origins={len(origins)} reflected={reflected_origin} "
+                f"unsafe_credentials=true canary_readable=true "
+                f"missing_vary_origin={missing_vary}",
+                oracle="header", independently_validated=True)
+            return result
+        if unsafe_credentialed:
+            result = self._result(
+                h, TestStatus.UNVERIFIED,
+                title="CORS policy is unsafe but sensitive exposure was not demonstrated",
+                observations=observations, cwe="CWE-942", auth="anonymous")
+            result.add_evidence(
+                "header", "unsafe CORS policy without a readable canary",
+                "credentialed origin handling observed; no sensitive canary in the response",
+                independently_validated=False)
+            return result
+        result = self._result(
+            h, TestStatus.REJECTED,
+            title="No exploitable CORS/SOP policy observed",
+            observations=observations, cwe="CWE-942", auth="anonymous")
+        result.add_evidence(
+            "header", "no unsafe credentialed origin handling with readable canary",
+            f"reflected={reflected_origin} missing_vary_origin={missing_vary}",
+            independently_validated=False)
+        return result
+
+    def _clickjacking(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        probe: ClickjackingProbe = h.data["probe"]
+        try:
+            resp = http.get(probe.url)
+        except (PandemoniumRedError, HttpPolicyError, OSError,
+                http_client.HTTPException) as exc:
+            return self._inconclusive(
+                h, _sanitize_diagnostic(f"framing-policy request failed: {type(exc).__name__}: {exc}"))
+        xfo = resp.header("X-Frame-Options").strip().lower()
+        csp = resp.header("Content-Security-Policy")
+        frame_ancestors = ""
+        for directive in csp.split(";"):
+            if directive.strip().lower().startswith("frame-ancestors"):
+                frame_ancestors = directive.split(None, 1)[1].strip().lower() if " " in directive else ""
+                break
+        xfo_strong = xfo in {"deny", "sameorigin"}
+        ancestor_tokens = frame_ancestors.split()
+        broad_sources = {"*", "http:", "https:", "data:", "file:"}
+        csp_strong = (
+            bool(ancestor_tokens)
+            and not any(token in broad_sources for token in ancestor_tokens)
+            and not ("'none'" in ancestor_tokens and len(ancestor_tokens) > 1)
+        )
+        xfo_weak = bool(xfo) and not xfo_strong
+        csp_weak = bool(frame_ancestors) and not csp_strong
+        missing = not xfo and not frame_ancestors
+        conflict = xfo_strong and csp_weak
+        weak = missing or xfo_weak or csp_weak or conflict
+        browser_result: dict = {}
+        frameable: bool | None = None
+        if probe.use_browser and self.browser is not None:
+            try:
+                observation = self.browser.frameable(probe.url)
+                frameable = observation.executed
+                browser_result = {"frameable": frameable, "detail": observation.detail}
+            except (BrowserUnavailable, ValueError, OSError) as exc:
+                browser_result = {"unavailable": str(exc)}
+        observations = {
+            "check": "clickjacking", "status": resp.status, "x_frame_options": xfo,
+            "csp_frame_ancestors": frame_ancestors,
+            "xfo_strong": xfo_strong, "csp_strong": csp_strong,
+            "weak_or_conflicting": weak, "browser": browser_result,
+            "redirect": resp.status in _REDIRECT_STATUSES,
+            "note": "header weakness is configuration evidence; browser frameability is separate",
+        }
+        if resp.status in _REDIRECT_STATUSES and frameable is None:
+            return self._inconclusive(h, "framing policy was not established across a redirect",
+                                      observations=observations)
+        if weak:
+            result = self._result(
+                h, TestStatus.VERIFIED,
+                title="Clickjacking framing-policy weakness",
+                observations=observations, cwe="CWE-1021", auth="anonymous")
+            detail = ("missing X-Frame-Options and CSP frame-ancestors" if missing
+                      else "malformed/contradictory frame policy")
+            if frameable is not None:
+                detail += f"; browser_frameable={frameable}"
+            result.add_evidence(
+                "header", detail,
+                f"x_frame_options={xfo or 'absent'} csp_frame_ancestors="
+                f"{frame_ancestors or 'absent'}",
+                oracle="header", independently_validated=True)
+            return result
+        result = self._result(
+            h, TestStatus.REJECTED, title="Framing protection is present",
+            observations=observations, cwe="CWE-1021", auth="anonymous")
+        result.add_evidence(
+            "header", "strong framing protection observed",
+            f"x_frame_options={xfo} csp_frame_ancestors={frame_ancestors}",
             independently_validated=False)
         return result
 
@@ -897,6 +1419,65 @@ class WebSessionEngine(TestEngine):
                             f"before={_statuses(before)} after={_statuses(after)} "
                             f"logout={logout.status}",
                             independently_validated=False)
+        return result
+
+    def _session_hijacking(self, h: Hypothesis, http: HttpClient, session) -> TestResult:
+        """Check whether an explicitly controlled pre-auth session survives login.
+
+        This is a controlled synthetic-session reuse test. It never guesses or
+        brute-forces a real user's token and never treats token appearance as proof.
+        """
+        probe: SessionHijackProbe = h.data["probe"]
+        auth = probe.username or "synthetic"
+        token = _new_token()
+        anon = [http.get(probe.protected_url) for _ in range(_BASELINE_SAMPLES)]
+        pre = _first_session_cookie(anon[-1], probe.session_cookie)
+        cookie_name = pre[0] if pre else probe.session_cookie
+        pre_value = pre[1] if pre else "pandemo" + token
+        pre_header = {"Cookie": f"{cookie_name}={pre_value}"}
+        login = self._login(http, probe, cookie=f"{cookie_name}={pre_value}")
+        post = _first_session_cookie(login, probe.session_cookie)
+        rotated = bool(post and post[1] and post[1] != pre_value)
+        old_access = [http.get(probe.protected_url, headers=pre_header)
+                      for _ in range(_BASELINE_SAMPLES)]
+        old_valid = _authenticated(anon, old_access)
+        entropy = _entropy_bits(pre_value)
+        observations = {
+            "check": "session_hijack", "login_status": login.status,
+            "rotation_observed": rotated,
+            "pre_session_id": redact(pre_value),
+            "post_session_id": redact(post[1]) if post else "",
+            "old_session_valid": old_valid,
+            "old_status": _statuses(old_access),
+            "entropy_bits": round(entropy, 2),
+            "weak_token_appearance": len(pre_value) < 16 or entropy < 32.0,
+            "note": "token appearance is informational only; impact requires old-session access",
+        }
+        if old_valid is None:
+            return self._inconclusive(
+                h, "could not determine whether the pre-auth session survived login",
+                observations=observations)
+        if old_valid:
+            result = self._result(
+                h, TestStatus.VERIFIED,
+                title="Session hijacking: pre-authentication session survives login",
+                observations=observations, cwe="CWE-384", auth=auth)
+            result.add_evidence(
+                "diff", "the same synthetic session id remained authenticated after login",
+                f"rotation_observed={rotated} old_status={_statuses(old_access)} "
+                f"entropy_bits={entropy:.2f}",
+                oracle="diff", independently_validated=True)
+            self._http_metadata(result, old_access[-1], "old-session access")
+            return result
+        result = self._result(
+            h, TestStatus.REJECTED,
+            title="Pre-authentication session did not survive login",
+            observations={**observations, "result": "old synthetic session was invalidated"},
+            cwe="CWE-384", auth=auth)
+        result.add_evidence(
+            "response", "negative result",
+            f"rotation_observed={rotated} old_status={_statuses(old_access)}",
+            independently_validated=False)
         return result
 
     # -- transport helpers -------------------------------------------------

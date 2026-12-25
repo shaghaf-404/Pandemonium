@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import secrets
+import time
+import urllib.request
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -35,6 +37,13 @@ def _cookies(header: str) -> dict:
         if sep:
             jar[name.strip()] = value.strip()
     return jar
+
+
+def _loopback_callback(url: str) -> bool:
+    """Keep the deliberately vulnerable fetch endpoint inside the local lab."""
+    parts = urlsplit(url or "")
+    return (parts.scheme in {"http", "https"}
+            and (parts.hostname or "").lower() in {"127.0.0.1", "localhost", "::1"})
 
 
 class _BaseHandler(BaseHTTPRequestHandler):
@@ -133,6 +142,98 @@ class _VulnerableHandler(_BaseHandler):
             else:
                 self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
                            set_cookie=cookie)
+        elif path == "/sqli/error":
+            raw = _param(self.path, "id")
+            if "'" in raw:
+                self._send(500, "<html><body><p>SQL syntax error: unclosed quotation</p>"
+                                "</body></html>", set_cookie=cookie)
+            else:
+                self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
+                           set_cookie=cookie)
+        elif path == "/sqli/time":
+            raw = _param(self.path, "id")
+            if "sleep" in raw.lower():
+                time.sleep(0.35)  # controlled lab delay; never a destructive query
+            self._send(200, f"<html><body><p>Profile {escape(raw)}</p></body></html>",
+                       set_cookie=cookie)
+        elif path == "/attribute":
+            raw = _param(self.path, "q")
+            self._send(200, f'<html><body><input value="{raw}"></body></html>',
+                       set_cookie=cookie)
+        elif path == "/attribute-single":
+            raw = _param(self.path, "q")
+            self._send(200, f"<html><body><input value='{raw}'></body></html>",
+                       set_cookie=cookie)
+        elif path == "/attribute-quoted":
+            raw = _param(self.path, "q").replace("<", "&lt;").replace(">", "&gt;")
+            self._send(200, f'<html><body><input value="{raw}"></body></html>',
+                       set_cookie=cookie)
+        elif path == "/fetch":
+            callback = _param(self.path, "url")
+            delay = _param(self.path, "delay")
+            if not _loopback_callback(callback):
+                self._send(400, "<html><body>callback outside the local lab</body></html>",
+                           set_cookie=cookie)
+            else:
+                if delay:
+                    try:
+                        delay_s = float(delay)
+                    except ValueError:
+                        delay_s = 0.0
+                    time.sleep(min(max(delay_s, 0.0), 1.0))
+                try:
+                    with urllib.request.urlopen(callback, timeout=1.0) as reply:
+                        fetched = reply.read(64).decode("utf-8", "replace")
+                    self._send(200, f"<html><body>fetched {escape(fetched)}</body></html>",
+                               set_cookie=cookie)
+                except Exception as exc:
+                    self._send(502, f"<html><body>fetch failed: {escape(type(exc).__name__)}"
+                                    "</body></html>", set_cookie=cookie)
+        elif path == "/fetch-safe":
+            self._send(200, "<html><body>fetch disabled</body></html>", set_cookie=cookie)
+        elif path == "/cors/unsafe":
+            origin = self.headers.get("Origin", "")
+            self._send(200, "<html><body>CORS-CANARY sensitive lab data</body></html>",
+                       headers={"Access-Control-Allow-Origin": origin,
+                                "Access-Control-Allow-Credentials": "true"},
+                       set_cookie=cookie)
+        elif path == "/cors/wildcard":
+            self._send(200, "<html><body>CORS-CANARY public lab data</body></html>",
+                       headers={"Access-Control-Allow-Origin": "*"},
+                       set_cookie=cookie)
+        elif path == "/cors/null":
+            origin = self.headers.get("Origin", "")
+            allow = "null" if origin == "null" else ""
+            self._send(200, "<html><body>CORS-CANARY null-origin data</body></html>",
+                       headers={"Access-Control-Allow-Origin": allow,
+                                "Access-Control-Allow-Credentials": "true"},
+                       set_cookie=cookie)
+        elif path == "/cors/safe":
+            self._send(200, "<html><body>CORS-CANARY safe data</body></html>",
+                       headers={"Access-Control-Allow-Origin": "http://127.0.0.1",
+                                "Vary": "Origin"},
+                       set_cookie=cookie)
+        elif path == "/frame/unsafe":
+            self._send(200, "<html><body>clickjacking canary</body></html>",
+                       set_cookie=cookie)
+        elif path == "/frame/safe":
+            self._send(200, "<html><body>clickjacking canary</body></html>",
+                       headers={"X-Frame-Options": "DENY",
+                                "Content-Security-Policy": "frame-ancestors 'none'"},
+                       set_cookie=cookie)
+        elif path == "/frame/conflict":
+            self._send(200, "<html><body>clickjacking canary</body></html>",
+                       headers={"X-Frame-Options": "DENY",
+                                "Content-Security-Policy": "frame-ancestors *"},
+                       set_cookie=cookie)
+        elif path == "/frame/allowlist":
+            self._send(200, "<html><body>clickjacking canary</body></html>",
+                       headers={"Content-Security-Policy":
+                                "frame-ancestors https://trusted.example"},
+                       set_cookie=cookie)
+        elif path == "/frame/redirect":
+            self._send(302, "<html><body>redirecting</body></html>",
+                       headers={"Location": "/frame/safe"}, set_cookie=cookie)
         elif path == "/comments":
             body = "<html><body><h1>Comments</h1><ul>" + "".join(
                 f"<li>{comment}</li>" for comment in state["comments"]) + "</ul></body></html>"
@@ -175,8 +276,16 @@ class _VulnerableHandler(_BaseHandler):
             self._send(404, "<html><body>not found</body></html>", set_cookie=cookie)
 
     def do_OPTIONS(self):
+        path = urlsplit(self.path).path
         self.send_response(200)
-        self.send_header("Allow", "GET, POST, PUT, DELETE, OPTIONS, TRACE")
+        if path.startswith("/cors/"):
+            origin = self.headers.get("Origin", "")
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "X-Probe")
+        else:
+            self.send_header("Allow", "GET, POST, PUT, DELETE, OPTIONS, TRACE")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -224,6 +333,39 @@ class _CleanHandler(_BaseHandler):
         elif path == "/brittle":
             self._send(200, "<html><body><p>No results</p></body></html>",
                        set_cookie=self._cookie(sid))
+        elif path == "/sqli/error":
+            self._send(200, "<html><body><p>No results</p></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/sqli/time":
+            self._send(200, "<html><body><p>No results</p></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/attribute":
+            q = escape(_param(self.path, "q"))
+            self._send(200, f'<html><body><input value="{q}"></body></html>',
+                       set_cookie=self._cookie(sid))
+        elif path == "/attribute-single":
+            q = escape(_param(self.path, "q"))
+            self._send(200, f"<html><body><input value='{q}'></body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/attribute-quoted":
+            q = escape(_param(self.path, "q"), quote=True)
+            self._send(200, f'<html><body><input value="{q}"></body></html>',
+                       set_cookie=self._cookie(sid))
+        elif path == "/fetch-safe":
+            self._send(200, "<html><body>fetch disabled</body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/cors/safe":
+            origin = self.headers.get("Origin", "")
+            allow = "http://127.0.0.1" if origin == "http://127.0.0.1" else ""
+            self._send(200, "<html><body>CORS-CANARY safe data</body></html>",
+                       headers={"Access-Control-Allow-Origin": allow, "Vary": "Origin"},
+                       set_cookie=self._cookie(sid))
+        elif path == "/frame/safe":
+            self._send(200, "<html><body>clickjacking canary</body></html>",
+                       set_cookie=self._cookie(sid))
+        elif path == "/frame/redirect":
+            self._send(302, "<html><body>redirecting</body></html>",
+                       headers={"Location": "/frame/safe"}, set_cookie=self._cookie(sid))
         elif path == "/comments":
             body = "<html><body><h1>Comments</h1><ul>" + "".join(
                 f"<li>{escape(c)}</li>" for c in state["comments"]) + "</ul></body></html>"

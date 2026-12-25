@@ -25,13 +25,20 @@ from pathlib import Path
 from . import __version__, banner
 from .allowlist import Allowlist
 from .backend import BackendError, parse_backend_url
+from .browser import BrowserOracle
 from .config import load_allowlist
 from .engines import (
     ApplicationContext,
+    CORSProbe,
+    ClickjackingProbe,
     HttpClient,
+    OOBServer,
     RequestBudget,
+    SessionHijackProbe,
     SessionManager,
     SessionProbe,
+    SQLiProbe,
+    SSRFProbe,
     StoredXSSSink,
     TestStatus,
     default_engines,
@@ -276,14 +283,46 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
         sinks.append(StoredXSSSink(args.stored_write, args.stored_read,
                                    field=args.stored_field))
     probes = []
+    hijack_probes = []
     if args.login_url and args.protected_url:
         probes.append(SessionProbe(
             login_url=args.login_url, protected_url=args.protected_url,
             logout_url=args.logout_url, username=args.session_user,
             password=args.session_pass, session_cookie=args.session_cookie,
         ))
+        if args.session_hijack:
+            hijack_probes.append(SessionHijackProbe(
+                login_url=args.login_url, protected_url=args.protected_url,
+                logout_url=args.logout_url, username=args.session_user,
+                password=args.session_pass, session_cookie=args.session_cookie,
+            ))
 
-    registry = default_engines(sinks, probes)
+    oob = None
+    ssrf_probes = []
+    if args.ssrf_url:
+        callback = args.ssrf_callback
+        if not callback:
+            oob = OOBServer().start()
+            callback = oob.base_url
+        ssrf_probes.append(SSRFProbe(args.ssrf_url, args.ssrf_param, callback))
+
+    cors_probes = [CORSProbe(url, canary=args.cors_canary)
+                   for url in args.cors_url]
+    clickjacking_probes = [ClickjackingProbe(url) for url in args.clickjacking_url]
+    sqli_probes = []
+    if args.sqli_url and args.sqli_param:
+        modes = tuple(mode.strip().lower() for mode in args.sqli_modes.split(",")
+                      if mode.strip())
+        sqli_probes.append(SQLiProbe(
+            args.sqli_url, args.sqli_param, modes=modes,
+            delay_seconds=args.sqli_delay))
+
+    browser = BrowserOracle(allowlist) if args.browser else None
+    registry = default_engines(
+        sinks, probes, ssrf_probes=ssrf_probes, cors_probes=cors_probes,
+        clickjacking_probes=clickjacking_probes, sqli_probes=sqli_probes,
+        session_hijack_probes=hijack_probes, oob_server=oob, browser=browser,
+    )
     engine = registry.by_name("web-session")
     budget = RequestBudget()
     gateway = _build_gateway(settings, allowlist)
@@ -292,12 +331,18 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                       default_headers=gateway.headers("webcheck"))
     ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
     if not ctx.headers and not ctx.endpoints:
+        if oob is not None:
+            oob.stop()
         print(_bad("  application did not answer discovery; engine not run"))
         return 1
 
     _print_header("web-session engine", f"HttpClient @ {target}", settings,
                   f"{len(ctx.endpoints)} endpoint(s) discovered")
-    results = engine.run(ctx, SessionManager(), http, budget)
+    try:
+        results = engine.run(ctx, SessionManager(), http, budget)
+    finally:
+        if oob is not None:
+            oob.stop()
 
     findings = []
     verified = published = rejected = 0
@@ -504,6 +549,26 @@ def main(argv: list[str] | None = None) -> int:
     p_web.add_argument("--stored-write", default="")
     p_web.add_argument("--stored-read", default="")
     p_web.add_argument("--stored-field", default="comment")
+    p_web.add_argument("--session-hijack", action="store_true",
+                       help="also test controlled pre-auth session reuse")
+    p_web.add_argument("--browser", action="store_true",
+                       help="enable the optional Playwright XSS execution oracle")
+    p_web.add_argument("--ssrf-url", default="",
+                       help="approved endpoint that accepts an outbound URL")
+    p_web.add_argument("--ssrf-param", default="url")
+    p_web.add_argument("--ssrf-callback", default="",
+                       help="controlled OOB callback base (default: start a local listener)")
+    p_web.add_argument("--cors-url", action="append", default=[],
+                       help="approved endpoint for a CORS policy check (repeatable)")
+    p_web.add_argument("--cors-canary", default="",
+                       help="synthetic sensitive marker expected in the response body")
+    p_web.add_argument("--clickjacking-url", action="append", default=[],
+                       help="approved endpoint for a framing-policy check (repeatable)")
+    p_web.add_argument("--sqli-url", default="",
+                       help="approved endpoint for opt-in error/time SQLi checks")
+    p_web.add_argument("--sqli-param", default="id")
+    p_web.add_argument("--sqli-modes", default="error,time")
+    p_web.add_argument("--sqli-delay", type=float, default=1.0)
 
     args = parser.parse_args(argv)
 
