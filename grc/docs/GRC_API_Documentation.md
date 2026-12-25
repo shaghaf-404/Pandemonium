@@ -117,8 +117,10 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/audit-log/verify` | Append-only chain verifier: `OK` or the first broken link |
 | GET | `/api/v1/health` | Storage, LLM, corpus and auth health |
 | GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens (probe=1 checks the endpoint) |
+| GET | `/api/v1/ai/quality-gates` | E06-01: release gate thresholds, pass/fail history and recorded provider degradations |
 | GET | `/api/v1/diagnostics` | PDF and OCR availability, installed languages, dependency versions |
-| GET | `/api/v1/finops` | LLM usage, estimated costs, latency and budget |
+| GET | `/api/v1/finops` | E05-01: LLM usage, unit economics per module/run and budget-vs-actual |
+| GET | `/finops` | Server-rendered FinOps admin page (tokens, cost, latency per module/run; budget vs actual) |
 | GET | `/api/v1/frameworks` | Pre-loaded frameworks with version, coverage and source |
 | GET | `/api/v1/frameworks/controls` | Controls of one framework |
 | GET | `/api/v1/crosswalk` | Reviewed links between frameworks |
