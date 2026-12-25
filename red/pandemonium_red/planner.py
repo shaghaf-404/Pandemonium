@@ -101,6 +101,18 @@ class RulePlanner(Planner):
         if not isinstance(target, str) or not target.lower().startswith(("http://", "https://")):
             return []  # engines speak HTTP; a bare host is handled by executor tools
         actions: list[AttackAction] = []
+        access = self.engines.by_name("access-control")
+        if access is not None and getattr(access, "configured", False):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="access-control",
+                technique="T1190",
+                title=f"Business logic and access-control probing on {asset.asset_id}",
+                stride_category="Elevation of Privilege",
+                rationale="configured multi-user authorization and workflow checks",
+            ))
         if self.engines.for_category(VulnCategory.XSS):
             actions.append(AttackAction(
                 asset_id=asset.asset_id,
@@ -111,6 +123,19 @@ class RulePlanner(Planner):
                 title=f"Web application and session security testing on {asset.asset_id}",
                 stride_category="Tampering",
                 rationale="native web/session checks with deterministic oracles",
+            ))
+        llm = self.engines.by_name("llm-rag")
+        if llm is not None and getattr(llm, "configured", False):
+            actions.append(AttackAction(
+                asset_id=asset.asset_id,
+                target=target,
+                tool="",
+                engine="llm-rag",
+                technique="T1190",
+                title=f"LLM, RAG and model-output red teaming on {asset.asset_id}",
+                stride_category="Tampering",
+                rationale=("configured chatbot/RAG/summarisation probes verified by "
+                           "synthetic canary disclosure"),
             ))
         return actions
 

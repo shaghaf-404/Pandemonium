@@ -34,7 +34,6 @@ exploitation, race conditions) are documented in ``docs/web-session-engine.md``.
 from __future__ import annotations
 
 import difflib
-import hashlib
 import http.client as http_client
 import math
 import re
@@ -44,11 +43,12 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..browser import BrowserObservation, BrowserOracle, BrowserUnavailable
 from ..cvss import score_for_category
 from ..exceptions import PandemoniumRedError
+from ..redaction import redact, sanitize_diagnostic as _sanitize_diagnostic
 from .base import Hypothesis, TestEngine, TestResult, TestStatus, VulnCategory, new_test_id
 from .budget import BudgetExceeded
 from .http import HttpClient, HttpPolicyError, Response, ResponseParser
@@ -228,49 +228,6 @@ def _strip(body: str, payload: str) -> str:
     for value in (payload, payload.replace('"', "&quot;"), payload.replace('"', "&#34;")):
         text = text.replace(value, "")
     return _normalize(text)
-
-
-def redact(value: str) -> str:
-    """Stable, non-reversible placeholder for a secret (never log the value)."""
-    if not value:
-        return ""
-    return "<redacted:" + hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:12] + ">"
-
-
-#: Query/parameter names whose VALUES must never reach a log, observation or finding.
-_SENSITIVE_KEY_RE = re.compile(
-    r"(?i)(pass|pwd|secret|token|auth|api[_-]?key|apikey|session|sid|sess|"
-    r"csrf|xsrf|otp|passcode|credential|cookie|bearer|key)")
-#: A ``name=value`` pair anywhere in free text (keys stop at ? & = # or whitespace).
-_QUERY_PAIR_RE = re.compile(r"([^\s?&=#]+)=([^\s&#]*)")
-
-
-def _sanitize_diagnostic(text: str, extra_keys: "tuple | list | set" = ()) -> str:
-    """Make an exception/diagnostic string safe to store.
-
-    Credential-bearing URLs can reach here when the HTTP client embeds a full
-    request URL in an error (a redirect error, an unresolved host). This drops URL
-    fragments and redacts the value of any sensitive ``name=value`` pair — passwords,
-    tokens, secrets, session identifiers and the like — while leaving the host, path,
-    error category and non-sensitive parameters intact for diagnosis.
-
-    ``extra_keys`` names additional parameter keys to redact whatever they are called
-    (e.g. an operator-configured ``pass_field`` such as ``pin`` or ``my_login_secret``
-    that the global pattern would not recognise). Keys are compared case-insensitively
-    and after URL-decoding, so an encoded field name (``my%20login%20secret``) still
-    matches.
-    """
-    text = re.sub(r"(https?://\S*?)#\S*", r"\1", text or "")   # strip URL fragments
-    extra = {str(k).strip().lower() for k in extra_keys if k and str(k).strip()}
-
-    def _repl(match: "re.Match") -> str:
-        key = match.group(1)
-        decoded = unquote_plus(key).lower()
-        sensitive = (_SENSITIVE_KEY_RE.search(key) or _SENSITIVE_KEY_RE.search(decoded)
-                     or key.lower() in extra or decoded in extra)
-        return f"{key}=<redacted>" if sensitive else match.group(0)
-
-    return _QUERY_PAIR_RE.sub(_repl, text)
 
 
 def _with_param(url: str, param: str, value: str) -> str:

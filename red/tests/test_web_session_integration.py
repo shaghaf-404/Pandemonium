@@ -200,7 +200,8 @@ def test_engine_skips_discovery_when_the_application_does_not_answer(tmp_path):
     result = Campaign(_gateway(tmp_path, base, allowlist), DryRunExecutor(allowlist),
                       planner=RulePlanner(engines), engines=engines).run_round()
     assert result.verified == 0 and result.published == 0
-    assert any("did not answer discovery" in (f.status_note or "") for f in result.findings)
+    assert any("discovery failed" in (f.status_note or "")
+               or "did not answer discovery" in (f.status_note or "") for f in result.findings)
 
 
 def test_unknown_engine_name_is_reported_not_executed(tmp_path, serve_webapp):

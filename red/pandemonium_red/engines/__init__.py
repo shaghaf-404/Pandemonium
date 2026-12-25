@@ -16,11 +16,43 @@ from .base import (
     VulnCategory,
     new_test_id,
 )
+from .access_control import (
+    AccessControlConfig,
+    AccessControlEngine,
+    AccessControlError,
+    ObjectProbe,
+    ParameterProbe,
+    RequestStep,
+    VerticalProbe,
+    WorkflowProbe,
+)
 from .budget import BudgetExceeded, RequestBudget
 from .context import ApplicationContext, Endpoint, Form
 from ..browser import BrowserOracle
 from .evidence import CATEGORY_META, meta_for, to_finding
 from .http import Headers, HttpClient, Response, ResponseParser
+from .llm_rag import (
+    LLMChatProvider,
+    LLMPromptProvider,
+    LLMProbeProvider,
+    LLMRagConfig,
+    LLMRagEngine,
+    LLMRagError,
+    LLMTarget,
+    LLMTenant,
+    MockProvider,
+    ModelReply,
+    ModelRequest,
+    ProbeOutcome,
+    ProbeResult,
+    ProviderMalformedResponse,
+    ProviderResponseTooLarge,
+    ProviderTimeout,
+    ProviderUnavailable,
+    fixture_app,
+    fixture_module,
+    fixture_target,
+)
 from .oob import Interaction, OOBServer
 from .session import AuthContext, SessionManager, SyntheticAccount
 from .web_session import (
@@ -38,6 +70,8 @@ from .web_session import (
 def default_engines(
     stored_xss_sinks: list[StoredXSSSink] | None = None,
     session_probes: list[SessionProbe] | None = None,
+    access_control_config: AccessControlConfig | None = None,
+    llm_rag_config: LLMRagConfig | None = None,
     *,
     ssrf_probes: list[SSRFProbe] | None = None,
     cors_probes: list[CORSProbe] | None = None,
@@ -50,7 +84,9 @@ def default_engines(
     """Build the registry with every implemented engine — the real orchestration hook.
 
     The planner and orchestrator consume this registry; it is the same
-    ``EngineRegistry`` the foundation defined, not a second one.
+    ``EngineRegistry`` the foundation defined, not a second one. The
+    access-control and LLM/RAG engines are always registered; the planner only
+    selects them when they have at least one configured probe.
     """
     registry = EngineRegistry()
     registry.register(WebSessionEngine(
@@ -64,6 +100,8 @@ def default_engines(
         oob_server=oob_server,
         browser=browser,
     ))
+    registry.register(AccessControlEngine(access_control_config))
+    registry.register(LLMRagEngine(llm_rag_config))
     return registry
 
 __all__ = [
@@ -84,6 +122,34 @@ __all__ = [
     "CORSProbe",
     "ClickjackingProbe",
     "SQLiProbe",
+    "AccessControlConfig",
+    "AccessControlEngine",
+    "AccessControlError",
+    "ObjectProbe",
+    "ParameterProbe",
+    "RequestStep",
+    "VerticalProbe",
+    "WorkflowProbe",
+    "LLMRagConfig",
+    "LLMRagEngine",
+    "LLMRagError",
+    "LLMTarget",
+    "LLMTenant",
+    "LLMProbeProvider",
+    "LLMPromptProvider",
+    "LLMChatProvider",
+    "MockProvider",
+    "ModelRequest",
+    "ModelReply",
+    "ProbeOutcome",
+    "ProbeResult",
+    "ProviderTimeout",
+    "ProviderUnavailable",
+    "ProviderMalformedResponse",
+    "ProviderResponseTooLarge",
+    "fixture_app",
+    "fixture_module",
+    "fixture_target",
     "default_engines",
     "RequestBudget",
     "BudgetExceeded",

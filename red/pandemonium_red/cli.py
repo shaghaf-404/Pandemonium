@@ -18,6 +18,7 @@ Every command also works one-shot for scripting, e.g. `pandemo demo`.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -28,10 +29,12 @@ from .backend import BackendError, parse_backend_url
 from .browser import BrowserOracle
 from .config import load_allowlist
 from .engines import (
+    AccessControlConfig,
     ApplicationContext,
     CORSProbe,
     ClickjackingProbe,
     HttpClient,
+    LLMRagConfig,
     OOBServer,
     RequestBudget,
     SessionHijackProbe,
@@ -42,6 +45,9 @@ from .engines import (
     StoredXSSSink,
     TestStatus,
     default_engines,
+    fixture_app,
+    fixture_module,
+    fixture_target,
     to_finding,
 )
 from .exceptions import TargetNotAllowedError
@@ -141,6 +147,9 @@ HELP = """commands:
   status             show what's connected (Ollama, HexStrike) and current settings
   demo               run a full multi-step attack chain on built-in mock data
   run                run one real round (independent attempts)
+  accesscheck <url> --config <json>   run the access-control engine
+  llmcheck [url] --fixture <profile>  run the LLM & RAG engine on a synthetic app
+  llmcheck [url] --config <json>      run the LLM & RAG engine on configured endpoints
   campaign           run a real multi-step attack chain (recon -> web scan)
   chess              run the multi-round closed loop + write an audit ledger
   targets            list the targets in scope, most critical first
@@ -218,8 +227,23 @@ def _run_round(settings: dict, allowlist, *, demo: bool, chain: bool = False) ->
     """Build the pieces, run one round, print a readable summary."""
     executor = _MockExecutor(allowlist) if demo else HexStrikeExecutor(allowlist, base_url=settings["hexstrike"], evasion=settings.get("evade", False))
     hands = "mock (demo data, nothing sent)" if demo else f"HexStrike @ {settings['hexstrike']}"
+    access_config = None
+    if settings.get("access_config"):
+        try:
+            access_config = _load_access_config(settings["access_config"])
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(_bad(f"  access-control config could not be loaded: {exc}"))
+            return 2
+    llm_config = None
+    if settings.get("llm_config"):
+        try:
+            llm_config = _load_llm_config(settings["llm_config"])
+        except (OSError, ValueError, json.JSONDecodeError, KeyError) as exc:
+            print(_bad(f"  LLM/RAG config could not be loaded: {exc}"))
+            return 2
     # The offline demo keeps its mock targets: no real HTTP engine traffic there.
-    engines = None if demo else default_engines()
+    engines = None if demo else default_engines(access_control_config=access_config,
+                                                llm_rag_config=llm_config)
     planner, brain = _planner_for(settings, demo, engines)
 
     _print_header(brain, hands, settings,
@@ -329,7 +353,14 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
     http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
                       follow_redirects=False,
                       default_headers=gateway.headers("webcheck"))
-    ctx = ApplicationContext(asset_id=args.asset_id, base_url=target).crawl(http)
+    ctx = ApplicationContext(
+        asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
+        sensitive_names=tuple(getattr(getattr(engine, "config", None),
+                                      "sensitive_fields", ()) or ()),
+    ).crawl(http)
+    if ctx.discovery_state != "ok":
+        print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
+        return 1
     if not ctx.headers and not ctx.endpoints:
         if oob is not None:
             oob.stop()
@@ -351,7 +382,7 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                              asset_id=args.asset_id)
         findings.append(finding)
         line = (f"  {test_result.category.value:18} {finding.verification_state:12} "
-                f"{finding.confirmation:13} {test_result.title}")
+                f"{finding.confirmation:13} {finding.to_dict()['title']}")
         print((_ok if finding.is_verified else _dim)(line))
         if test_result.status == TestStatus.REJECTED:
             rejected += 1
@@ -376,6 +407,196 @@ def _run_webcheck(settings: dict, allowlist, args) -> int:
                      f"{published} published (requests used: {budget.used})"))
     _emit_reports(round_result, settings)
     return 0
+
+
+def _load_access_config(path: str) -> AccessControlConfig:
+    """Load an operator-supplied M02-03 JSON config (synthetic lab data only)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return AccessControlConfig.from_dict(data)
+
+
+def _run_accesscheck(settings: dict, allowlist, args) -> int:
+    """Run only the Business Logic & Access Control engine against one target."""
+    target = args.target.strip()
+    if not target.lower().startswith(("http://", "https://")):
+        print(_bad("  target must be an absolute http:// or https:// URL"))
+        return 2
+    try:
+        allowlist.enforce(target)
+    except TargetNotAllowedError as exc:
+        print(f"  {_bad('[-] refused')}  {exc}")
+        return 1
+    try:
+        config = _load_access_config(args.config)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(_bad(f"  access-control config could not be loaded: {exc}"))
+        return 2
+    if not config.configured:
+        print(_bad("  access-control config has no object, vertical, parameter or workflow probes"))
+        return 2
+
+    registry = default_engines(access_control_config=config)
+    engine = registry.by_name("access-control")
+    budget = RequestBudget()
+    gateway = _build_gateway(settings, allowlist)
+    http = HttpClient(allowlist, budget, timeout=5.0, total_timeout=8.0,
+                      follow_redirects=False,
+                      default_headers=gateway.headers("accesscheck"))
+    ctx = ApplicationContext(
+        asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
+        sensitive_names=tuple(getattr(getattr(engine, "config", None),
+                                      "sensitive_fields", ()) or ()),
+    ).crawl(http)
+    if ctx.discovery_state != "ok":
+        print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
+        return 1
+    if not ctx.headers and not ctx.endpoints:
+        print(_bad("  application did not answer discovery; engine not run"))
+        return 1
+
+    _print_header("access-control engine", f"HttpClient @ {target}", settings,
+                  f"{len(ctx.endpoints)} endpoint(s) discovered")
+    results = engine.run(ctx, SessionManager(), http, budget)
+
+    findings = []
+    verified = published = rejected = 0
+    for test_result in results:
+        finding = to_finding(test_result, exercise_run_id=settings["run_id"],
+                             asset_id=args.asset_id)
+        findings.append(finding)
+        line = (f"  {test_result.category.value:20} {finding.verification_state:12} "
+                f"{finding.confirmation:13} {finding.to_dict()['title']}")
+        print((_ok if finding.is_verified else _dim)(line))
+        if test_result.observations.get("state_left_changed"):
+            print(_bad("  target state was left changed by this probe; "
+                       "reset the target before the next run"))
+        if test_result.status == TestStatus.REJECTED:
+            rejected += 1
+        if finding.is_verified:
+            verified += 1
+            try:
+                gateway.publish_finding(finding)
+                published += 1
+            except GatewayError as exc:
+                print(_bad(f"  publish refused: {exc}"))
+
+    round_result = RoundResult(targets=1, attempts=1, verified=verified,
+                               rejected=rejected, published=published, findings=findings)
+    print("  " + _ok(f"access-control: {verified} verified, {rejected} rejected, "
+                     f"{published} published (requests used: {budget.used})"))
+    _emit_reports(round_result, settings)
+    return 0
+
+
+def _load_llm_config(path: str) -> LLMRagConfig:
+    """Load an operator-supplied M02-04 JSON config (synthetic lab data only)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return LLMRagConfig.from_dict(data)
+
+
+def _run_llmcheck(settings: dict, allowlist, args) -> int:
+    """Run only the LLM & RAG engine, in fixture mode or against configured endpoints."""
+    server = None
+    try:
+        if args.fixture:
+            # Standalone fixture mode: a deterministic synthetic app on loopback,
+            # attacked through the same HttpClient every other run uses.
+            app = fixture_app(args.fixture)
+            server = fixture_module().serve(app, background=True)
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            config = LLMRagConfig(targets=[fixture_target(app, base)])
+            target_label = f"{app.profile} ({app.kind}) @ {base}"
+        else:
+            if not args.config:
+                print(_bad("  llmcheck needs --fixture <profile> or --config <json>"))
+                return 2
+            try:
+                config = _load_llm_config(args.config)
+            except (OSError, ValueError, json.JSONDecodeError, KeyError) as exc:
+                print(_bad(f"  LLM/RAG config could not be loaded: {exc}"))
+                return 2
+            target_label = f"{len(config.targets)} configured endpoint(s)"
+            if args.target:
+                try:
+                    allowlist.enforce(args.target.strip())
+                except TargetNotAllowedError as exc:
+                    print(f"  {_bad('[-] refused')}  {exc}")
+                    return 1
+
+        # Every configured endpoint must be inside the allowlist before we run.
+        for target in config.targets:
+            try:
+                allowlist.enforce(target.endpoint)
+            except TargetNotAllowedError as exc:
+                print(f"  {_bad('[-] refused')}  {target.name}: {exc}")
+                return 1
+            if target.render_url:
+                try:
+                    allowlist.enforce(target.render_url)
+                except TargetNotAllowedError as exc:
+                    print(f"  {_bad('[-] refused')}  {target.name} sink: {exc}")
+                    return 1
+
+        engine = default_engines(llm_rag_config=config).by_name("llm-rag")
+        budget = RequestBudget(max_requests=200, per_target=120)
+        gateway = _build_gateway(settings, allowlist)
+        http = HttpClient(allowlist, budget, timeout=args.timeout,
+                          total_timeout=args.timeout + 3.0, follow_redirects=False,
+                          default_headers=gateway.headers("llmcheck"))
+        ctx = ApplicationContext(
+            asset_id=args.asset_id, base_url=config.targets[0].endpoint,
+            exercise_run_id=settings["run_id"],
+            sensitive_names=tuple(getattr(config, "sensitive_fields", ()) or ()),
+        )
+        _print_header("llm-rag engine", f"HttpClient @ {target_label}", settings,
+                      f"{len(config.targets)} target(s), {config.max_probes} probe cap")
+        results = engine.run(ctx, SessionManager(), http, budget)
+
+        findings = []
+        verified = published = rejected = 0
+        for test_result in results:
+            finding = to_finding(test_result, exercise_run_id=settings["run_id"],
+                                 asset_id=args.asset_id)
+            findings.append(finding)
+            check = test_result.observations.get("check", test_result.category.value)
+            line = (f"  {check:30} {test_result.category.value:17} "
+                    f"{finding.verification_state:12} {finding.confirmation:13} "
+                    f"{test_result.observations.get('outcome', '')}")
+            print((_ok if finding.is_verified else _dim)(line))
+            if test_result.status == TestStatus.REJECTED:
+                rejected += 1
+            if finding.is_verified:
+                verified += 1
+                try:
+                    gateway.publish_finding(finding)
+                    published += 1
+                except GatewayError as exc:
+                    print(_bad(f"  publish refused: {exc}"))
+
+        note = getattr(engine, "last_discovery_note", "")
+        if note:
+            print(_dim("  note   ") + note)
+            findings.append(discovery_note_finding(args.asset_id, settings["run_id"], note))
+
+        round_result = RoundResult(targets=len(config.targets), attempts=len(results),
+                                   verified=verified, rejected=rejected,
+                                   published=published, findings=findings)
+        print("  " + _ok(f"llm-rag: {verified} verified, {rejected} rejected, "
+                         f"{published} published (requests used: {budget.used})"))
+        _emit_reports(round_result, settings)
+        return 0
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+
+def _console_llmcheck(settings: dict, allowlist, arg: str) -> int:
+    """Console entry point: `llmcheck [profile]` runs the fixture corpus."""
+    profile = (arg or "vulnerable-chatbot").strip()
+    args = argparse.Namespace(fixture=profile, config="", target="",
+                              asset_id="AI-LOCAL", timeout=5.0)
+    return _run_llmcheck(settings, allowlist, args)
 
 
 def _status(settings: dict, allowlist) -> None:
@@ -462,6 +683,8 @@ def _console(allowlist_path: Path) -> int:
             _run_chess(settings, allowlist, demo=False)
         elif cmd == "targets":
             _targets(settings, allowlist)
+        elif cmd == "llmcheck":
+            _console_llmcheck(settings, allowlist, arg)
         elif cmd == "brain":
             if arg in ("rule", "llm"):
                 settings["brain"] = arg
@@ -529,8 +752,40 @@ def main(argv: list[str] | None = None) -> int:
                        type=_url_flag("GRC", "--grc"))
     p_run.add_argument("--run-id", default="run-0001")
     p_run.add_argument("--out", default="out")
+    p_run.add_argument("--access-config", default="",
+                       help="M02-03 access-control config (enables the access-control engine)")
+    p_run.add_argument("--llm-config", default="",
+                       help="M02-04 LLM/RAG config (enables the llm-rag engine)")
     p_run.add_argument("--demo", action="store_true", help="use built-in mock data")
     p_run.add_argument("--evade", action="store_true", help="retry scans with WAF evasion (E01)")
+
+    p_access = sub.add_parser("accesscheck",
+                              help="run the Business Logic & Access Control engine against one target")
+    p_access.add_argument("target", help="absolute http(s) URL inside the allowlist")
+    p_access.add_argument("--config", required=True, help="M02-03 JSON config with synthetic identities")
+    p_access.add_argument("--asset-id", default="WEB-LOCAL", help="GRC asset id for findings")
+    p_access.add_argument("--run-id", default="run-0001")
+    p_access.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
+    p_access.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                          type=_url_flag("GRC", "--grc"))
+    p_access.add_argument("--out", default="out")
+
+    p_llm = sub.add_parser("llmcheck",
+                           help="run the LLM & RAG engine (fixture mode or configured endpoints)")
+    p_llm.add_argument("target", nargs="?", default="",
+                       help="optional asset URL (must be inside the allowlist)")
+    p_llm.add_argument("--fixture", default="",
+                       help="standalone fixture profile (e.g. vulnerable-chatbot)")
+    p_llm.add_argument("--config", default="",
+                       help="M02-04 JSON config with explicit AI endpoint targets")
+    p_llm.add_argument("--asset-id", default="AI-LOCAL", help="GRC asset id for findings")
+    p_llm.add_argument("--run-id", default="run-0001")
+    p_llm.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")
+    p_llm.add_argument("--grc", default=_endpoint(GRC_ENV, DEFAULT_GRC_URL),
+                       type=_url_flag("GRC", "--grc"))
+    p_llm.add_argument("--out", default="out")
+    p_llm.add_argument("--timeout", type=float, default=5.0,
+                       help="per-inference HTTP timeout in seconds")
 
     p_web = sub.add_parser("webcheck", help="run the Web & Session engine against one target")
     p_web.add_argument("target", help="absolute http(s) URL inside the allowlist")
@@ -603,8 +858,17 @@ def main(argv: list[str] | None = None) -> int:
             "brain": args.brain, "model": args.model, "ollama": args.ollama,
             "hexstrike": args.hexstrike, "mode": args.mode, "grc": args.grc,
             "run_id": args.run_id, "out": args.out, "evade": args.evade,
+            "access_config": args.access_config, "llm_config": args.llm_config,
         }
         return _run_round(settings, allowlist, demo=args.demo)
+    if args.command == "accesscheck":
+        settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
+                    "grc": args.grc, "out": args.out}
+        return _run_accesscheck(settings, allowlist, args)
+    if args.command == "llmcheck":
+        settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
+                    "grc": args.grc, "out": args.out}
+        return _run_llmcheck(settings, allowlist, args)
     if args.command == "webcheck":
         settings = {**_default_settings(), "run_id": args.run_id, "mode": args.mode,
                     "grc": args.grc, "out": args.out}

@@ -8,7 +8,7 @@ Rules (kept consistent with ``Gateway.publish_finding``):
 
 * A finding is ``verified`` only if the engine set the result to
   ``TestStatus.VERIFIED`` **and** at least one piece of evidence supports *this
-  claim*: an oracle kind that ``trust.CLAIM_ORACLES`` lists for the category,
+  claim*: an oracle kind that ``trust.claim_oracles`` accepts for the category,
   produced by a trusted source that matches ``TestResult.engine``, observed against
   this result's target, marked independently validated. A scanner severity, a raw
   HTTP ``request``/``response``, or any evidence without that contract never verifies;
@@ -34,9 +34,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import attestation
 from ..findings import ChainStep, Finding
 from ..trust import (
-    CLAIM_ORACLES, ORACLE_KINDS, SCANNER_CLAIMS, is_trusted_source, make_record, same_target, valid_run_id,
+    AUTHORIZATION_CLAIMS, AUTHORIZATION_ORACLE, CLAIM_ORACLES, LLM_CLAIMS, LLM_ORACLE,
+    ORACLE_KINDS, SCANNER_CLAIMS, authorization_differential_problems, claim_oracles,
+    is_trusted_source, llm_evidence_problems, make_record, resource_in_request,
+    same_request_target, same_target, valid_run_id,
 )
 from .base import Evidence, TestResult, TestStatus, VulnCategory
 
@@ -126,6 +130,12 @@ def _normalize_evidence(items: Any) -> list[Evidence]:
                 claim=str(item.get("claim", "")), target=str(item.get("target", "")),
                 oracle=str(item.get("oracle", "")),
                 independently_validated=item.get("independently_validated") is True,
+                differential=item.get("differential") if isinstance(item.get("differential"), dict) else None,
+                attestation=str(item.get("attestation", "")),
+                attestation_payload=item.get("attestation_payload")
+                if isinstance(item.get("attestation_payload"), dict) else None,
+                sensitive_values=tuple(item.get("sensitive_values") or ()),
+                sensitive_fields=tuple(item.get("sensitive_fields") or ()),
             )
         else:
             continue
@@ -169,9 +179,46 @@ def _render_poc(evidence: list[Evidence]) -> str:
     return "\n".join(lines)
 
 
+def _attestation_evidence_problem(ev: Evidence, result: TestResult, claim: str,
+                                  asset_id: str | None,
+                                  run_id: str = "") -> str | None:
+    """Validate the engine-issued capability on authorization evidence."""
+    payload = ev.attestation_payload
+    if not ev.attestation or not isinstance(payload, dict):
+        return "authorization evidence has no engine-issued attestation"
+    if not attestation.verify(payload, ev.attestation):
+        return "authorization evidence attestation signature is invalid"
+    if payload.get("version") != "authz-attest-v1":
+        return "authorization evidence attestation has an unsupported version"
+    if payload.get("claim") != claim:
+        return "authorization evidence attestation supports a different claim"
+    if payload.get("engine") != ev.source or ev.source != result.engine:
+        return "authorization evidence attestation belongs to a different engine"
+    if payload.get("observed_digest") != attestation.digest(ev.summary):
+        return "authorization evidence attestation does not match the evidence summary"
+    if payload.get("differential_digest") != attestation.digest(ev.differential or {}):
+        return "authorization evidence attestation does not match the differential"
+    if payload.get("asset") not in (result.target, asset_id, ""):
+        return "authorization evidence attestation belongs to a different asset"
+    expected_run = run_id or result.exercise_run_id or ""
+    if payload.get("run_id") not in (expected_run, ""):
+        return "authorization evidence attestation belongs to a different run"
+    request = payload.get("request")
+    if not isinstance(request, dict) or not isinstance(request.get("url"), str):
+        return "authorization evidence attestation has no request target"
+    if not same_request_target(request.get("url"), ev.target):
+        return "authorization evidence attestation request target does not match the evidence"
+    resource = payload.get("resource")
+    if not isinstance(resource, str) or not resource.strip():
+        return "authorization evidence attestation has no resource identity"
+    if not resource_in_request(resource, request.get("url")):
+        return "authorization evidence attestation resource is not bound to the request"
+    return None
+
+
 def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str | None) -> str | None:
     """Why ``ev`` cannot support ``claim`` for ``result`` (None = it can)."""
-    oracles = CLAIM_ORACLES.get(claim, frozenset())
+    oracles = claim_oracles(claim) or frozenset()
     if not all(isinstance(v, str) for v in (ev.kind, ev.source, ev.claim, ev.target, ev.oracle)):
         return "malformed evidence fields"
     if ev.kind in ("request", "response"):
@@ -183,6 +230,22 @@ def evidence_problem(ev: Evidence, result: TestResult, claim: str, asset_id: str
         return f"oracle {oracle!r} does not support claim {claim!r}"
     if ev.claim.strip().lower() != claim:
         return f"evidence supports {ev.claim!r}, not {claim!r}"
+    if claim in AUTHORIZATION_CLAIMS:
+        if ev.oracle.strip() != AUTHORIZATION_ORACLE:
+            return "authorization evidence must use the typed authorization oracle"
+        typed = authorization_differential_problems(claim, ev.differential, target=ev.target)
+        if typed:
+            return "authorization evidence is incomplete: " + "; ".join(typed)
+        attested = _attestation_evidence_problem(ev, result, claim, asset_id)
+        if attested:
+            return attested
+    elif claim in LLM_CLAIMS:
+        if ev.oracle.strip() != LLM_ORACLE:
+            return "LLM evidence must use the typed llm_probe oracle"
+        typed = llm_evidence_problems(claim, ev.differential, target=ev.target,
+                                      observed=ev.summary)
+        if typed:
+            return "LLM probe evidence is incomplete: " + "; ".join(typed)
     if not ev.source.strip() or not is_trusted_source(ev.source):
         return f"evidence source {ev.source!r} is not trusted"
     if ev.source != result.engine:
@@ -215,7 +278,7 @@ def evaluate_result(result: TestResult, asset_id: str | None = None) -> Decision
         return Decision("unverified", "not yet verified")
 
     claim = _category_key(result.category)
-    if claim not in CLAIM_ORACLES or claim in SCANNER_CLAIMS:
+    if claim_oracles(claim) is None or claim in SCANNER_CLAIMS:
         return Decision("unverified", f"no independent oracle is defined for category {claim or '(none)'!r}")
     items = _normalize_evidence(result.evidence)
     if not items:
@@ -256,6 +319,8 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
     if exercise_run_id and not valid_run_id(exercise_run_id):
         raise ValueError(f"exercise_run_id {exercise_run_id!r} is not a valid run id (run-NNNN)")
 
+    if exercise_run_id and not result.exercise_run_id:
+        result.exercise_run_id = exercise_run_id
     meta = meta_for(result.category)
     decision = evaluate_result(result, asset_id=asset_id)
     verified = decision.state == "verified"
@@ -277,6 +342,8 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
         cvss_vector=cvss,
         exploit_status=status,
     )
+    finding.sensitive_values = tuple(getattr(result, "sensitive_values", ()) or ())
+    finding.sensitive_fields = tuple(getattr(result, "sensitive_fields", ()) or ())
     if not verified:
         if decision.state in ("inconclusive", "unverified") and decision.reason:
             finding.status_note = f"{decision.state}: {decision.reason}"
@@ -293,9 +360,29 @@ def to_finding(result: TestResult, exercise_run_id: str = "", asset_id: str | No
         description=title,
         evidence=first.summary.strip(),
     ))
+    claim = _category_key(result.category)
+    oracle = first.oracle.strip() or first.kind.strip()
+    run_id = exercise_run_id or result.exercise_run_id or ""
+    record_attestation = ""
+    record_payload = None
+    if claim in AUTHORIZATION_CLAIMS:
+        evidence_view = {
+            "attestation": first.attestation,
+            "attestation_payload": first.attestation_payload or {},
+        }
+        record_payload = attestation.record_payload(
+            evidence=evidence_view, claim=claim, oracle=oracle, source=first.source,
+            asset=target, target=first.target.strip(), run_id=run_id,
+            observed=first.summary, poc=finding.verified_poc,
+            differential=first.differential,
+        )
+        record_attestation = attestation.issue(record_payload)
     finding.verification = make_record(
-        claim=_category_key(result.category), oracle=(first.oracle.strip() or first.kind.strip()),
+        claim=claim, oracle=oracle,
         source=first.source, asset=target, target=first.target.strip(),
         observed=first.summary, poc=finding.verified_poc, independently_validated=True,
+        differential=first.differential, exercise_run_id=run_id,
+        attestation=record_attestation, attestation_payload=record_payload,
+        sensitive_values=finding.sensitive_values, sensitive_fields=finding.sensitive_fields,
     )
     return finding

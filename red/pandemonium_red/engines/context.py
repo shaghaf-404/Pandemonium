@@ -9,10 +9,13 @@ to generate context-aware hypotheses — e.g. "this endpoint reflects `q` into a
 """
 from __future__ import annotations
 
+import http.client as http_client
 from dataclasses import dataclass, field
 from urllib.parse import urljoin
 
-from .http import HttpClient, ResponseParser
+from ..exceptions import TargetNotAllowedError
+from ..redaction import sanitize_diagnostic
+from .http import HttpClient, HttpPolicyError, ResponseParser
 
 
 @dataclass
@@ -42,6 +45,14 @@ class ApplicationContext:
     tech: list[str] = field(default_factory=list)
     openapi: dict | None = None
     graphql_schema: dict | None = None
+    #: Structured discovery outcome. Empty/``ok`` means discovery succeeded;
+    #: otherwise the campaign surfaces a sanitized diagnostic instead of
+    #: silently treating the target as having no endpoints.
+    discovery_state: str = "ok"
+    discovery_error: str = ""
+    exercise_run_id: str = ""
+    #: Operator-defined sensitive field names, propagated to diagnostics.
+    sensitive_names: tuple = ()
 
     # -- queries engines use ----------------------------------------------
 
@@ -61,11 +72,25 @@ class ApplicationContext:
 
         Records response headers, extracts links (as endpoints, with their query
         params) and forms. Deeper crawling / spec ingestion is done by the
-        individual engines. Failures are swallowed so recon never crashes a run.
+        individual engines. A failure is recorded in ``discovery_state`` /
+        ``discovery_error`` (sanitized) so recon never crashes a run and the
+        campaign does not mistake a blocked target for an empty application.
         """
         try:
             resp = http.get(self.base_url)
-        except Exception:
+        except TargetNotAllowedError as exc:
+            self.discovery_state = "blocked"
+            self.discovery_error = sanitize_diagnostic(str(exc), extra_keys=self.sensitive_names)
+            return self
+        except (HttpPolicyError, OSError, http_client.HTTPException) as exc:
+            self.discovery_state = "transport_error"
+            self.discovery_error = sanitize_diagnostic(
+                f"{type(exc).__name__}: {exc}", extra_keys=self.sensitive_names)
+            return self
+        except Exception as exc:  # keep campaign alive, but never hide the failure
+            self.discovery_state = "internal_error"
+            self.discovery_error = sanitize_diagnostic(
+                f"{type(exc).__name__}: {exc}", extra_keys=self.sensitive_names)
             return self
         self.headers = resp.headers
         server = resp.header("Server")
