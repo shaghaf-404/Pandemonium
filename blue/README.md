@@ -132,7 +132,7 @@ and the allowlist guards. Accounts from the CLI:
 | `experiments/e6-llm-triage/`, `docs/triage.md` | E6: citation validity, agreement, rejection rate, latency and retrieval recall on the Phase 3 incidents | done |
 | `pandemonium_blue/redcheck.py`, `docker/redcheck/`, `docs/redcheck.md` | Red's tool classes (nmap, nikto, gobuster, sqlmap, hydra from Kali) against Juice Shop and OpenSSH on an isolated network, scored through Blue's sensors, rules and ML | done |
 | `experiments/red-tools/` | which Blue layer catches each Red tool, and false positives on a benign visitor (`pandemonium-blue redcheck run`) | done |
-| `pandemonium_blue/soar/` | SOAR: 6 playbooks, guards (allowlist, protected ranges, strict parameter patterns, kill switch), approval engine (N analysts, parameter hash, expiry), adapters with dry-run (FortiGate, OPNsense, Cisco IOS, AD, Wazuh active response, AI-01 admin API) and Docker-lab adapters, verify and rollback, hash-chained audit log, evidence vault, NIST SP 800-61r3 reports | done; OPNsense has run once on a real device, the other device adapters only in dry-run |
+| `pandemonium_blue/soar/` | SOAR: 6 playbooks, guards (allowlist, protected ranges, strict parameter patterns, kill switch), approval engine (N analysts, parameter hash, expiry), adapters with dry-run (FortiGate, OPNsense, Cisco IOS, AD, Wazuh active response, AI-01 admin API) and Docker-lab adapters, verify and rollback, hash-chained audit log, evidence vault, NIST SP 800-61r3 reports | done; OPNsense has run twice on a real device, the other device adapters only in dry-run |
 | `pandemonium_blue/soar/web.py`, `pandemonium_blue/console/` | the Blue console: one role-based site over every stage, with the approval UI (FastAPI, CSP, CSRF, live progress over Server-Sent Events), health checks and account admin | done |
 | `run-blue.ps1`, `stop-blue.ps1` (and `.bat`) | start and stop the whole Blue system in order, with health checks | done |
 | `docker/soarlab/`, `configs/wazuh/active-response/` | containment lab: firewall, DMZ, users, servers, SOC and quarantine networks, no internet; endpoint containment script | done |
@@ -255,6 +255,30 @@ repository root), set `PANDEMONIUM_GRC_URL` in `blue/.env` and run the `up` line
   containers cannot reach. Join it to Blue's network with
   `docker network connect --alias grc pandemonium-blue_default grc-grc-1`
   and use `http://grc:8765`.
+
+### With Red and GRC, from the root `docker-compose.yml`
+
+Blue's sensors listen to the replay tap by default, so they do not see Red's attacks in this stack until they
+are pointed at the lab's DMZ network. From the repository root, on Linux, after the steps in the root README:
+
+```bash
+docker compose --profile tools run --rm rules-update                 # once: the Suricata rules
+docker compose --profile soc run --rm blue-console soar analyst add NAME --role lead --generate
+docker network inspect pandemonium_lab-dmz --format 'br-{{slice .Id 0 12}}'   # the interface name
+```
+
+Add this to the root `.env`, then run `docker compose --profile blue --profile soc up -d` again:
+
+```
+SENSOR_NETWORK_MODE=host
+SENSOR_IFACE=br-...              # from the last command; it changes when the network is made again
+SURICATA_EXTERNAL_NET=any
+PANDEMONIUM_RUN_ID=run-0001      # the run id Red uses
+```
+
+Checked on 25 December 2026 in Linux Docker: Red's `webcheck` on WEB-01 opened a Blue case for its cross-site
+scripting, which GRC stored with the explanation after `grc push`. A later run added the SQL injection to the
+same case. Not checked on Docker Desktop.
 
 Console: http://127.0.0.1:8766. Which EVE-NG images the Blue machine needs,
 and how the lab reaches these containers: [docs/eve-ng-blue-host.md](docs/eve-ng-blue-host.md).
