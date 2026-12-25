@@ -16,17 +16,16 @@ reported as having no text. Without an LLM, every feature runs in deterministic 
 
 ## 1. Windows: every command
 
-PowerShell, from the project folder. `C:\Users\hp\Pandemonium-GRC` is the team's folder; use your own path if it differs.
+Open PowerShell from the repository root directory.
 
 ```powershell
-cd C:\Users\hp\Pandemonium-GRC
 
 # 1. Check the branch: it must print main
 git branch --show-current
 git status --short
 
 # 2-3. Create the virtual environment, activate it and install the packages
-py -3 -m venv grc\.venv
+python -m venv grc\.venv
 grc\.venv\Scripts\Activate.ps1
 python -m pip install -r grc\requirements-dev.txt
 
@@ -66,8 +65,8 @@ docker compose -f grc/docker-compose.yml down
 If PowerShell refuses to run `Activate.ps1`, use `grc\.venv\Scripts\python` instead of `python`. If port 8765 is in use (Blue's console
 uses it too), add `--port 8780` and point Red's gateway at `http://127.0.0.1:8780`.
 
-To get the code the first time: `git clone https://github.com/shaghaf-404/Pandemonium.git`, then
-`git switch feature/grc-srs-completion`.
+To get the code the first time: `git clone --branch main https://github.com/shaghaf-404/Pandemonium.git`, then
+`cd Pandemonium`.
 
 ## 2. Install (Linux or macOS)
 
