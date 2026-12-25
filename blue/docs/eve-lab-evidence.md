@@ -225,7 +225,9 @@ false canary alarm below. Alerts that arrive in different polls were not tested.
 | Made-up empty canary created, read, deleted, 467a2c1 | 20:22:59 to 20:23:13 | 80790, 80784, 80791 | alarm for each |
 
 Wazuh rule 100301 did not fire here, because the audit rules for the folder took the event before the
-canary's own rule. The order was changed after this session and not repeated in EVE.
+canary's own rule. With the order changed, 100301 (level 12) fired on WS-01 for creating, reading and deleting
+a made-up empty canary, at 20:35:35, 20:35:39 and 20:35:41. The reload before it raised only 80705, level 3.
+Blue was not run again on these three alerts.
 
 ## Lateral movement, 20:23:25
 
