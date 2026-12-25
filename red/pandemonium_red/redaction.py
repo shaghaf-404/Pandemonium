@@ -15,6 +15,23 @@ SENSITIVE_KEY_RE = re.compile(
     r"csrf|xsrf|otp|passcode|credential|cookie|bearer|key)")
 #: A ``name=value`` pair anywhere in free text (keys stop at ? & = # or whitespace).
 _QUERY_PAIR_RE = re.compile(r"([^\s?&=#]+)=([^\s&#]*)")
+#: The start of a URL query or fragment parameter (``?name=``, ``&name=``, ...).
+_URL_PARAM_RE = re.compile(r"[?&;#]([^?&;#=\s\"<>]+)=")
+#: A parameter value; a credential may itself contain ``?`` or ``;``.
+_URL_VALUE_RE = re.compile(r"[^&#\s\"<>]*")
+_URL_PLAIN_VALUE_RE = re.compile(r"[^?&;#\s\"<>]*")
+_MAX_URL_NESTING = 6
+
+
+def _fully_decode(value: str) -> str:
+    """Decode nested URL layers, bounded to avoid unbounded hostile input."""
+    decoded = value
+    for _ in range(_MAX_URL_NESTING):
+        candidate = unquote_plus(decoded)
+        if candidate == decoded:
+            break
+        decoded = candidate
+    return decoded
 
 
 def redact(value: str) -> str:
@@ -84,19 +101,56 @@ def redact_values(value: object, secrets: "tuple | list | set" = ()) -> object:
     return _walk(value)
 
 
+def redact_url_parameters(text: str, sensitive_names: "tuple | list | set" = (),
+                          _depth: int = 0) -> str:
+    """Redact credential values in URL parameters anywhere inside ``text``.
+
+    The rest of the URL is kept as written. A URL nested in another parameter is
+    covered too, whether or not it is percent-encoded.
+    """
+    if "=" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    while match := _URL_PARAM_RE.search(text, pos):
+        start = match.end()
+        out.append(text[pos:start])
+        if is_sensitive_name(match.group(1), sensitive_names):
+            secret = _URL_VALUE_RE.match(text, start)
+            out.append(redact(secret.group()))
+            pos = secret.end()
+            continue
+        plain = _URL_PLAIN_VALUE_RE.match(text, start)
+        nested = plain.group()
+        if _depth < _MAX_URL_NESTING and "%" in nested:
+            # Decode every nested layer, not just the outer one, so double- and
+            # triple-encoded credentials expose their parameter delimiters.
+            decoded = "?" + _fully_decode(nested)
+            cleaned = redact_url_parameters(decoded, sensitive_names, _depth + 1)
+            if cleaned != decoded:
+                nested = quote(cleaned[1:], safe="")
+        out.append(nested)
+        pos = plain.end()
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def redact_structure(value: object, sensitive_names: "tuple | list | set" = (),
                      secrets: "tuple | list | set" = ()) -> object:
     """Redact a serialized structure by field name and by known secret value.
 
     Field-name redaction is useful for a value whose exact secret is not known
     at the serialization boundary; value redaction is the final backstop for a
-    secret copied into a differently named field.
+    secret copied into a differently named field. Credentials in URL parameters
+    are redacted in every string, because a URL is stored under neutral names.
     """
     extra = normalize_sensitive_names(sensitive_names)
 
     def _walk(item: object, inherited_sensitive: bool = False) -> object:
         if isinstance(item, str):
-            return redact(item) if inherited_sensitive and item else item
+            if inherited_sensitive and item:
+                return redact(item)
+            return redact_url_parameters(item, extra)
         if isinstance(item, dict):
             out = {}
             for key, val in item.items():

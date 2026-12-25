@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import http.client as http_client
 import json
+import math
 import re
 import sys
 import time
@@ -548,8 +549,11 @@ class LLMRagConfig:
         if not isinstance(self.retries, int) or isinstance(self.retries, bool) \
                 or not 0 <= self.retries <= 3:
             raise LLMRagError("retries must be an integer between 0 and 3")
-        if not isinstance(self.inference_timeout, (int, float)) or self.inference_timeout <= 0:
-            raise LLMRagError("inference_timeout must be a positive number")
+        if (not isinstance(self.inference_timeout, (int, float))
+                or isinstance(self.inference_timeout, bool)
+                or not math.isfinite(self.inference_timeout)
+                or self.inference_timeout <= 0):
+            raise LLMRagError("inference_timeout must be a positive finite number")
 
         names: set[str] = set()
         canaries: dict[str, str] = {}
