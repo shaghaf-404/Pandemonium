@@ -143,6 +143,14 @@ def init_db(path):
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT, prev_hash TEXT, hash TEXT
             )
         """)
+        # Append-only at the storage layer: only the chain walker may change history,
+        # and it never does. Dropping these triggers is itself tamper-evidence work.
+        for operation in ("UPDATE", "DELETE"):
+            db.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS audit_log_no_{operation.lower()}
+                BEFORE {operation} ON audit_log
+                BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END
+            """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS asset_versions (
                 asset_id TEXT, version INTEGER, payload TEXT, PRIMARY KEY (asset_id, version)

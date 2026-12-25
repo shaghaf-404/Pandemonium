@@ -83,6 +83,7 @@ summary { cursor: pointer; }
       <div class="row">
         <span class="pill" id="health">health: …</span>
         <span class="pill" id="who">not signed in</span>
+        <a class="sub" href="/timeline" target="_blank" rel="noopener">Executive timeline (E07)</a>
         <label class="sub">Workspace <select id="roles">
           <option value="all">Everything</option><option value="ciso" data-role-panel="ciso">CISO</option>
           <option value="compliance" data-role-panel="compliance">Compliance officer</option>
@@ -530,8 +531,9 @@ const PAGES = {
   } },
   timeline: { title: "Incident timeline", group: "Incidents and After-Action Reviews", filters: true, render: async () => {
     const t = await api(`/api/v1/traceability?asset_id=${encodeURIComponent(state.asset)}${state.run ? "&exercise_run_id=" + encodeURIComponent(state.run) : ""}`);
-    if (!t.items || !t.items.length) return [stateBox("No risks for this asset and run yet.")];
-    return t.items.map((i) => wideCard(`${i.risk_id}: ${i.inherent_score} → ${i.residual_score}`, "Asset → exercise → verified finding → incident → containment → risk update → treatment → approval → AAR (E07)",
+    const executive = kids(el("div", null, { class: "row" }), el("span", "Executive view:", { class: "sub" }), el("a", "one server-rendered timeline from asset to after-action review (E07-01)", { href: "/timeline", target: "_blank" }));
+    if (!t.items || !t.items.length) return [executive, stateBox("No risks for this asset and run yet.")];
+    return [executive, ...t.items.map((i) => wideCard(`${i.risk_id}: ${i.inherent_score} → ${i.residual_score}`, "Asset → exercise → verified finding → incident → containment → risk update → treatment → approval → AAR (E07)",
       table(["Time (UTC)", "Event"], (i.timeline || []).map((e) => [ts(e.at), e.explanation ? kids(el("div"), e.event, el("div", "Why: " + e.explanation, { class: "sub" })) : e.event])),
       el("h3", "Requirement → organizational control → policy → implementation evidence"), table(["Requirement", "Org controls", "Regulatory clauses"], (i.requirements || []).slice(0, 10).map((r) => [`${r.control_id} ${r.title}`, (r.org_controls || []).map((o) => `${o.org_control} (${o.coverage}${o.policy_ref ? ", policy " + o.policy_ref : ""}${o.evidence_ref ? ", evidence " + o.evidence_ref : ""})`).join(", ") || "gap", (r.regulatory_clauses || []).map((c) => `${c.source} ${c.citation}`).join("; ")])),
       el("h3", "Treatment decisions"), table(["Treatment", "Decision", "State", "Decided by", "Signature"], (i.treatment_decisions || []).map((d) => [d.treatment_id, d.decision, badge(d.workflow_state), d.approved_by || d.rejected_by, d.signature_valid === null || d.signature_valid === undefined ? "–" : d.signature_valid ? "valid" : "INVALID"]), "No treatment decisions.")));
@@ -586,9 +588,12 @@ const PAGES = {
         wideCard("History", "Only real calls are listed; estimated token counts are labelled", table(["At", "Operation", "Model", "Tokens in/out", "Source", "Latency (ms)", "Status", "Cost"], (f.history || []).slice().reverse().map((h) => [ts(h.at), h.operation, h.model, `${h.input_tokens}/${h.output_tokens}`, h.token_source, h.latency_ms, h.status, h.cost === null ? "unpriced" : h.cost]), "No history.")))];
   } },
   audit: { title: "Audit logs", group: "Administration and Audit Logs", render: async () => {
-    const log = await api("/api/v1/audit-log"); const headers = ["#", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
+    const [log, chain] = await Promise.all([api("/api/v1/audit-log"), api("/api/v1/audit-log/verify")]);
+    const headers = ["#", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
     const rows = log.entries.slice().reverse().map((e) => [e.seq, ts(e.at), e.actor, e.authenticated ? "yes" : "no", e.action, e.target, e.status, e.intact === false ? "NO" : "yes"]);
-    return [wideCard("Tamper-evident audit trail", log.chain_valid ? `${log.entries.length} entries · hash chain intact` : "HASH CHAIN BROKEN: a stored entry was modified", table(headers, rows, "No writes yet."), exportButtons("audit-log", headers, rows, log))];
+    const broken = chain.first_broken ? `First broken link: seq ${chain.first_broken.seq} (${chain.first_broken.reason}).` : `Verified ${chain.entries_checked} entries; head ${chain.head.slice(0, 16)}….`;
+    return [wideCard("Tamper-evident audit trail", `Append-only hash chain: ${chain.status}. ${broken} ${log.chain_valid ? "A stored entry was not modified." : "HASH CHAIN BROKEN: a stored entry was modified."}`,
+      table(headers, rows, "No writes yet."), exportButtons("audit-log", headers, rows, log))];
   } },
 };
 let clockData = { clocks: [], offset: 0 };

@@ -27,9 +27,11 @@ import llm
 from auth import Directory
 import recovery
 import assets as asset_rules
+import audit_chain
 import diagnostics
 import openapi
 import sla
+import timeline as timeline_view
 import xai
 from recovery import RecoveryValidationError, validate_plan
 from finops import UsageMeter
@@ -363,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/v1/finops": "get_finops",
         "/api/v1/whoami": "get_whoami",
         "/api/v1/audit-log": "get_audit_log",
+        "/api/v1/audit-log/verify": "get_audit_log_verify",
         "/api/v1/assets/profile": "get_assets",
         "/api/v1/frameworks": "get_frameworks",
         "/api/v1/frameworks/controls": "get_controls",
@@ -379,6 +382,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/v1/risk": "get_risk",
         "/api/v1/after-action": "get_after_action",
         "/api/v1/traceability": "get_traceability",
+        "/api/v1/timeline": "get_timeline",
         "/api/v1/treatments": "get_treatments",
         "/api/v1/optimizer-runs": "get_optimizer_runs",
         "/api/v1/recovery-plans": "get_recovery_plans",
@@ -424,6 +428,9 @@ class Handler(BaseHTTPRequestHandler):
         params = {key: values[0] for key, values in parse_qs(request.query, keep_blank_values=True).items()}
         if request.path in ("/", "/dashboard"):
             self.send_dashboard()
+            return
+        if request.path == "/timeline":
+            self.send_timeline(params)
             return
         name = self.GET_ROUTES.get(request.path)
         if name is None:
@@ -477,7 +484,13 @@ class Handler(BaseHTTPRequestHandler):
             self.audit_target = None
 
     def send_dashboard(self):
-        payload = DASHBOARD.read_bytes()
+        self.send_html(DASHBOARD.read_bytes())
+
+    def send_timeline(self, params):
+        data = self.timeline(params.get("asset_id") or None, params.get("exercise_run_id") or None)
+        self.send_html(timeline_view.render_page(data, filters=params).encode())
+
+    def send_html(self, payload):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
@@ -515,6 +528,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.directory().enforced:
             self.authorize("read_audit")
         return self.audit_log()
+
+    def get_audit_log_verify(self, params):
+        if self.directory().enforced:
+            self.authorize("read_audit")
+        return self.audit_verify()
 
     def get_assets(self, params):
         asset_id = params.get("asset_id")
@@ -614,6 +632,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_traceability(self, params):
         return self.traceability(params.get("asset_id"), params.get("exercise_run_id"))
+
+    def get_timeline(self, params):
+        return self.timeline(params.get("asset_id") or None, params.get("exercise_run_id") or None)
 
     def get_treatments(self, params):
         run_id = params.get("exercise_run_id", "")
@@ -1570,6 +1591,38 @@ class Handler(BaseHTTPRequestHandler):
         return {"items": items, "nodes": list(nodes.values()),
                 "edges": [{"from": a, "to": b, "label": label} for a, b, label in dict.fromkeys(edges)]}
 
+    # Unified end-to-end timeline (SRS M09-04, E07-01) --------------------------
+
+    def timeline(self, asset_id=None, run_id=None):
+        """One executive timeline per exercise run, assembled from stored records."""
+        runs = {}
+        for row in self.risk_register()["risks"]:
+            if (asset_id is None or row["asset_id"] == asset_id) and (run_id is None or row["exercise_run_id"] == run_id):
+                runs.setdefault((row["asset_id"], row["exercise_run_id"]), []).append(row)
+        keys = ("asset_id", "exercise_run_id", "trigger", "inherent", "residual", "recorded_at")
+        sources = []
+        for (asset, exercise), rows in sorted(runs.items()):
+            finding_ids = {row["finding_id"] for row in rows}
+            findings, incidents = self.evidence(exercise, asset)
+            findings = [finding for finding in findings if finding["finding_id"] in finding_ids]
+            linked = [{**incident, "explanation": xai.describe(incident)["text"]}
+                      for incident in incidents if finding_ids & set(incident.get("finding_ids") or [])]
+            history = [dict(zip(keys, row)) for row in self.rows(
+                "SELECT asset_id, run_id, trigger, inherent, residual, recorded_at FROM risk_history "
+                "WHERE asset_id = ? AND run_id = ? ORDER BY seq", (asset, exercise))]
+            report = self.report(asset, exercise)
+            statuses = sorted({row["status"] for row in rows})
+            sources.append({
+                "exercise_run_id": exercise, "asset_id": asset,
+                "asset": publish(self.assets[asset]),
+                "posture": report.get("posture"),
+                "status": statuses[0] if len(statuses) == 1 else "mixed",
+                "level": rows[0]["level"],
+                "findings": findings, "incidents": linked, "risk_history": history,
+                "after_action": self.review(report),
+            })
+        return timeline_view.build(sources)
+
     # Tamper-evident audit log (SRS M01-06, E04-01) -----------------------------
 
     def audit(self, path, record):
@@ -1587,23 +1640,18 @@ class Handler(BaseHTTPRequestHandler):
         entry = {"at": now(), "actor": str(actor), "authenticated": bool(token_owner), "action": f"POST {path}",
                  "target": target, "status": self.last_status, "provenance": record.get("provenance")}
         with closing(sqlite3.connect(self.database)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
-            previous = row[0] if row else "0" * 64
-            digest = hashlib.sha256((previous + json.dumps(entry, sort_keys=True)).encode()).hexdigest()
-            db.execute("INSERT INTO audit_log (entry, prev_hash, hash) VALUES (?, ?, ?)",
-                       (json.dumps(entry, sort_keys=True), previous, digest))
+            audit_chain.append(db, entry)
+
+    def _audit_rows(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            return db.execute("SELECT seq, entry, prev_hash, hash FROM audit_log ORDER BY seq").fetchall()
+
+    def audit_verify(self):
+        return audit_chain.report(self._audit_rows())
 
     def audit_log(self):
-        with closing(sqlite3.connect(self.database)) as db:
-            rows = db.execute("SELECT seq, entry, prev_hash, hash FROM audit_log ORDER BY seq").fetchall()
-        previous, valid, entries = "0" * 64, True, []
-        for seq, entry, prev_hash, digest in rows:
-            ok = prev_hash == previous and hashlib.sha256((prev_hash + entry).encode()).hexdigest() == digest
-            valid = valid and ok
-            entries.append({"seq": seq, **json.loads(entry), "hash": digest, "intact": ok})
-            previous = digest
-        return {"entries": entries, "chain_valid": valid}
+        walked = audit_chain.walk(self._audit_rows())
+        return {**audit_chain.summary(walked), "entries": walked["entries"]}
 
     def list_treatments(self, run_id, asset_id):
         query = "SELECT treatment_id, payload, recorded_at FROM treatments WHERE run_id = ?"
