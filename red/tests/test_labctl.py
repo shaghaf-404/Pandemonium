@@ -5,6 +5,8 @@ not a live engine.
 """
 from __future__ import annotations
 
+import socket
+
 import pytest
 
 from pandemonium_red import labctl
@@ -57,3 +59,39 @@ def test_run_dispatches_each_action(monkeypatch):
 def test_port_open_is_false_for_a_closed_port():
     # a port nothing is listening on returns False rather than raising
     assert labctl._port_open(9) is False
+
+
+def test_http_responds_true_when_the_app_answers():
+    # readiness means "the app returns an HTTP status", not just an open port —
+    # and a 404 (as the API root serves) still counts as serving.
+    import http.server
+    import threading
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404 if self.path == "/missing" else 200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):  # keep the test output quiet
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert labctl._http_responds(f"http://127.0.0.1:{port}/") is True
+        assert labctl._http_responds(f"http://127.0.0.1:{port}/missing") is True
+    finally:
+        srv.shutdown()
+        thread.join(timeout=2)
+
+
+def test_http_responds_false_when_nothing_listens():
+    # grab an ephemeral port and free it, so nothing is listening there
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    closed_port = s.getsockname()[1]
+    s.close()
+    assert labctl._http_responds(f"http://127.0.0.1:{closed_port}/", timeout=1.0) is False
