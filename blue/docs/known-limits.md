@@ -21,6 +21,11 @@ SSH key check. The Windows fixes were seen working on DC-01 as a real domain con
 | Live Wazuh doubles the backslashes and escapes the quotes in Windows events, so rules that match a path missed them | The extra escaping is undone before the rules run, also when a value holds a tab or line break | `test_normalize`, `test_wazuh_windows`, and the public attack logs below |
 | Reloading the audit rules raised the critical canary file alarm, seen in EVE. A real touch under the canary's own audit key stayed silent in Wazuh | Blue ignores the key when an audit rule is only loaded or removed, and local Wazuh rule 100301 reports a touch. The canary's audit rule now comes before the ones for its folder, which used to take the event | EVE: a reload is quiet and a touch raises Blue's alarm, by file name. Rule 100301 did not fire there with the old order, and did with the new one. `test_wazuh_auditd` checks the rule and Blue's alarm together |
 | A new SSH key in a home folder was missed on WS-01. The rule exists, but no Linux agent group watched the home folders | All four Linux groups watch `authorized_keys` files under `/home` and `/root`, and no other file there | EVE: missed in the first run, detected in a separate retest after the change. In the real 4.14.11 image, other files stay quiet |
+| Blue's web rules (SQL injection, path traversal and others) never saw live requests, because Wazuh keeps plain HTTP records to itself. Red's SQL injection on WEB-01 was missed | Local Wazuh rule 100103 passes on requests whose address looks like an attack; Blue's own rules still decide | Red, Blue and GRC together in Docker: missed before, detected after. `test_wazuh_web` checks the web rule cases and ordinary requests |
+| One pattern in the SQL injection rule could take practically forever on a request with many `/*a*/` parts, which would stop the watcher. The security scan of PR 51 found it | The pattern reads each comment in only one way | `test_rule_speed` runs every rule's patterns on text built to slow them down: over 20 s before, under 1 s after |
+| A finished case could stay out of GRC. SOAR's own dry-run proposal for the same action was still open after the live block was rolled back, so the case never counted as settled. Rejecting it marked the whole case as a false positive | The dry-run copy is withdrawn after the rollback, an expired proposal settles its case, and rejecting a leftover no longer changes a case that was contained | Seen on the real FW-CORE in run-1901. `test_priority_delivery`. In EVE, the case of run-1902 reached GRC by itself after the rollback |
+| auditd names users by number, and SOAR once proposed to disable the account "0" (dry run, nobody approved it) | A number from auditd is not used as an account name | `test_soar` |
+| Windows writes `::1` as the source of its own local actions. Blue took it for an attacker's address, so nine tests on DC-01, replayed through the watcher, opened two cases instead of one | A loopback address on a known asset is not used as the attacker's address | `test_detect`, `test_watch` |
 
 **Windows rules through a real Wazuh.** The 49 public attack logs were replayed through an isolated Wazuh 4.14.11 and then
 Blue: 10 caught with the old Wazuh rules, 39 with all of these fixes. Read straight from the recordings, without Wazuh, it
@@ -28,7 +33,7 @@ is 42. Of the 10 missed, 7 are missed on the recordings too, and 3 raise no Wazu
 These are replayed recordings, not attacks on a live domain controller.
 
 The address fix works inside one incident. If the host alert and the network alert reach the watcher in different polls,
-they open two cases, and only the second one has the address.
+they open two cases, and only the second one has the address. This happened on DC-01 on 26 December, with start-up noise and test pings.
 
 ## Still open
 
@@ -36,6 +41,10 @@ they open two cases, and only the second one has the address.
 |---|---|---|
 | The scan rule needs 30 ports in a minute and Zeek records | A small scan of 6 ports was not detected | None; lowering it would raise false alarms |
 | The agents do not send Windows events 4656 and 5145, because there are too many | The lsass handle case and the ADMIN$ copy case are not seen that way | Sysmon events 10, 17 and 18 cover most of the same attacks |
-| On the real domain controller, only 7 single test actions were run, all detected. AS-REP roasting, DCSync, lsass access and a full attack chain were not run there | Live results for those can be lower than on recordings | DC-01 has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
-| Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is not linked. A device's sign-in log gives its name, its next session gives its address, and the asset list has no entry that joins them | Only chains between known hosts raise the alert | Add the device's name and addresses to the asset list |
-| The lateral movement graph has no measured false-alarm rate | A person must judge each alert | SOAR never acts on it alone |
+| On the real domain controller, only 7 single test actions and one harmless chain of 5 suspicious steps were run, all detected. AS-REP roasting, DCSync, lsass access and a real attack were not run there | Live results for those can be lower than on recordings | DC-01 has to audit the right events, see [eve-ng-telemetry.md](eve-ng-telemetry.md) |
+| Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is linked by the device's name, tested on scripted sign-in lines only. In EVE, the test path was refused by a device, so it proved nothing. A device whose address or name is not under `hosts` in `configs/assets/lab-assets.json` is still not joined | A renamed or new device breaks the chain | Add its addresses there and its name to `NETWORK_DEVICES` in `detect/lateral.py` |
+| `isolate_host_core` also cuts the host's Wazuh agent (port 1514), seen on WS-01 | An isolated host sends no logs until the rollback | The SOC can still reach the host, and the network sensors still see it |
+| FW-CORE's own block messages open a second case for the isolated host | One extra case per isolation | Close it with the first one |
+| A rollback on OPNsense has no check of its own | SOAR reports it as done without reading the block list again | Test the connection, as in the three EVE runs |
+| Starting a container again with the same address raises the ARP spoofing alarm, because its hardware address is new | One false case per restart in Docker, for example on each `docker compose run red` | Reject it as a false positive |
+| The lateral movement graph raised no false alarm in 4,557 normal sessions of CIC-IDS2017, but no host there both receives and opens sessions, so the chain alarm was not really tested ([lateral-graph](../experiments/lateral-graph/README.md)) | A person must judge each alert | SOAR never acts on it alone |

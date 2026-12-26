@@ -1,0 +1,5 @@
+dataset,traffic,admin_records,sessions,hosts,max_hosts_reached_by_one,hosts_reached_and_reaching,pivot_detections,fan_out_detections
+cic-ids2017/monday,benign day,,2339,12,2,0,0,0
+cic-ids2017/friday,benign flows only,2249,2218,11,2,0,0,0
+cic-ids2017/friday,all flows,3043,2237,12,2,0,0,0
+unsw-nb15/2015-01-22,all flows,3235,0,0,0,0,,

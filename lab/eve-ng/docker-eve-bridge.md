@@ -24,7 +24,7 @@ host (`pnetN`), so whatever is plugged into it is on that network segment.
 | DOCKER-APP | pnet7 | 10.10.30.0/24 | `app-01` .20 | Blue |
 | DOCKER-IDS | pnet8 | mirror port | Suricata, Zeek | Blue |
 | DOCKER-SOC | pnet9 | 10.10.40.0/24 | Wazuh, SOAR | Blue |
-| DOCKER-GRC, DOCKER-RED | not assigned yet | 192.168.100.0/24 side | | GRC, Red |
+| DOCKER-GRC, DOCKER-RED | pnet1 and pnet2 on Blue's host; not used yet | 192.168.100.0/24 side | | GRC, Red |
 | VPN-FABRIC | pnet3 | 192.168.100.0/24 | none | all |
 
 The gateways are the lab devices: INET-RTR `203.0.113.1`, FW-EDGE port3

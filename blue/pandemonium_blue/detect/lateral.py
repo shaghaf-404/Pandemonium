@@ -15,9 +15,14 @@ and RDP logons), from Zeek SSH records with a successful logon, and from Zeek
 connections that carried data both ways on an admin port. The last kind shows a
 session, not a logon, and the explanation says which kind each hop was.
 
+A network device has several addresses and signs its logs with its name only, so
+FW-CORE, CORE-SW and CTRL-BLUE are one node each, by name. ``hosts`` in the asset
+file gives the name for each address.
+
 Known admin hosts (JUMP-01) are expected to reach everything, so they are never
-the pivot or the fan-out source. The thresholds are fixed by hand, not learned,
-and have not been measured on a public dataset. So every detection is marked
+the pivot or the fan-out source. The thresholds are fixed by hand, not learned.
+They raised no false alarm on two days of CIC-IDS2017, but no host there could
+form a chain (experiments/lateral-graph). So every detection is marked
 uncertain, which stops SOAR's tiered autonomy from acting on it alone.
 
 This is a separate detector. It adds no feature to the trained ML models and
@@ -41,13 +46,15 @@ FANOUT_HOSTS = 4
 FANOUT_SEC = 600.0
 MAX_HOPS = 6
 ADMIN_ASSETS = frozenset({"JUMP-01"})
+#: Devices that are one node whichever address they use (``hosts`` in the asset file names the addresses).
+NETWORK_DEVICES = frozenset({"FW-CORE", "CORE-SW", "CTRL-BLUE"})
 #: Port to ATT&CK technique for a remote admin session.
 ADMIN_PORTS = {22: "T1021.004", 135: "T1021.003", 445: "T1021.002", 3389: "T1021.001",
                5985: "T1021.006", 5986: "T1021.006"}
 #: Zeek states of a connection that was established.
 ESTABLISHED = {"SF", "S1", "S2", "S3", "RSTO", "RSTR"}
 _PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-_REASON = "graph thresholds are set by hand and not measured on a public dataset"
+_REASON = "graph thresholds are set by hand, and no public dataset could test false alarms on a chain of hosts"
 
 
 @dataclass(frozen=True)
@@ -63,7 +70,20 @@ class Session:
 
 
 def _node(ep: dict[str, Any]) -> str | None:
+    device = str(ep.get("host") or "").split(".")[0].upper()
+    if device in NETWORK_DEVICES:
+        return device
     return ep.get("asset_id") or ep.get("ip") or ep.get("host")
+
+
+def _asset(hops: list[Session]) -> str | None:
+    """The asset the case is about: the last host reached, or the nearest one before it that GRC lists."""
+    for h in reversed(hops):
+        for end in ("destination", "source"):
+            asset = (h.event.get(end) or {}).get("asset_id")
+            if asset:
+                return asset
+    return None
 
 
 def _inside(ep: dict[str, Any]) -> bool:
@@ -141,7 +161,7 @@ def _detection(name: str, title: str, severity: str, hops: list[Session], last: 
         "timestamp": iso_ts(hops[0].t), "t_detect": iso_ts(last.t),
         "exercise_run_id": last.event.get("exercise_run_id"), "dataset": last.event.get("dataset"),
         "source": _endpoint(src), "destination": _endpoint(dst),
-        "asset_id": dst.get("asset_id") or src.get("asset_id"),
+        "asset_id": _asset([*hops, last]),
         "event_ids": [h.event["event_id"] for h in hops][:50], "evidence_count": len(hops),
         "explanation": {"kind": "correlation", **explanation,
                         "uncertainty": {"uncertain": True, "reasons": [_REASON]}},
