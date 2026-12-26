@@ -10,6 +10,7 @@ and stops instead of failing obscurely.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import subprocess
@@ -132,5 +133,67 @@ def status() -> int:
     return 0
 
 
-def run(action: str) -> int:
+_LAB_IDENTITIES = {
+    "login_url": "http://127.0.0.1:8080/login",
+    "accounts": [
+        {"username": "alice", "password": "alice-lab-pass", "role": "user",  "owns": ["1001"]},
+        {"username": "bob",   "password": "bob-lab-pass",   "role": "user",  "owns": ["1002", "2000"]},
+        {"username": "admin", "password": "admin-lab-pass", "role": "admin", "owns": ["9001"]},
+    ],
+    "objects": [{
+        "name": "alice-resource",
+        "template": "http://127.0.0.1:8080/resource/{object_id}",
+        "object_id": "1001", "own_object_id": "1002",
+        "owner": "alice", "attacker": "bob",
+    }],
+}
+
+
+def configs(dest: str = ".") -> int:
+    """Write ready-to-run lab config files into *dest* so a pip install alone is
+    enough to attack every victim: synthetic access identities, plus a Mobile/API
+    config with its OpenAPI/traffic copied alongside and referenced by absolute
+    path (so `apicheck` runs from any directory)."""
+    from .paths import assets_root
+
+    base = assets_root()
+    out = Path(dest).expanduser().resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+
+    ident = out / "lab-identities.json"
+    ident.write_text(json.dumps(_LAB_IDENTITIES, indent=2) + "\n", encoding="utf-8")
+    written.append(ident.name)
+
+    example = base / "fixtures" / "api" / "config_mobile.example.json"
+    if example.is_file():
+        cfg = json.loads(example.read_text(encoding="utf-8"))
+        for key in ("openapi", "traffic"):
+            resolved = []
+            for rel in cfg.get(key, []) or []:
+                src = base / rel
+                if not src.is_file():
+                    src = base / "fixtures" / "api" / Path(rel).name
+                if src.is_file():
+                    dst = out / Path(rel).name
+                    shutil.copyfile(src, dst)
+                    resolved.append(str(dst))
+            cfg[key] = resolved
+        api = out / "lab-api.json"
+        api.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+        written.append(api.name)
+
+    print(f"  wrote lab configs to {out}:")
+    for name in written:
+        print(f"      {name}")
+    print("  now attack the lab with:")
+    print(f"      pandemo accesscheck http://127.0.0.1:8080/ --config {out / 'lab-identities.json'}")
+    if (out / "lab-api.json").is_file():
+        print(f"      pandemo apicheck    http://127.0.0.1:8090/ --config {out / 'lab-api.json'}")
+    return 0
+
+
+def run(action: str, dest: str = ".") -> int:
+    if action == "configs":
+        return configs(dest)
     return {"up": up, "down": down, "status": status}[action]()

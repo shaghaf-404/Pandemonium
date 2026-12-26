@@ -850,9 +850,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("console", help="open the interactive console")
     sub.add_parser("version", help="print the version")
 
-    p_lab = sub.add_parser("lab", help="bring the victim lab up in Docker on localhost (up/down/status)")
-    p_lab.add_argument("action", choices=["up", "down", "status"],
-                       help="up = start the lab · down = stop it · status = show reachability")
+    p_lab = sub.add_parser("lab", help="bring the victim lab up in Docker on localhost (up/down/status/configs)")
+    p_lab.add_argument("action", choices=["up", "down", "status", "configs"],
+                       help="up = start the lab · down = stop it · status = show reachability · "
+                            "configs = write ready-to-run lab config files")
+    p_lab.add_argument("--dir", default=".",
+                       help="directory `lab configs` writes the lab config files into (default: .)")
 
     sub.add_parser("campaign", help="run a real multi-step attack chain (recon -> web scan)")
 
@@ -973,7 +976,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "lab":
         from . import labctl
-        return labctl.run(args.action)
+        return labctl.run(args.action, dest=args.dir)
 
     allowlist = _resolve_allowlist(args.allowlist)
 

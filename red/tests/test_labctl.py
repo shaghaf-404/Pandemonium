@@ -5,6 +5,7 @@ not a live engine.
 """
 from __future__ import annotations
 
+import pathlib
 import socket
 
 import pytest
@@ -95,3 +96,25 @@ def test_http_responds_false_when_nothing_listens():
     closed_port = s.getsockname()[1]
     s.close()
     assert labctl._http_responds(f"http://127.0.0.1:{closed_port}/", timeout=1.0) is False
+
+
+def test_lab_configs_writes_runnable_files(tmp_path):
+    import json
+    rc = labctl.run("configs", dest=str(tmp_path))
+    assert rc == 0
+
+    ident = tmp_path / "lab-identities.json"
+    assert ident.is_file(), "accesscheck identities must be written"
+    data = json.loads(ident.read_text())
+    assert data["login_url"].startswith("http://127.0.0.1:8080")
+    assert {a["username"] for a in data["accounts"]} >= {"alice", "bob", "admin"}
+
+    # The API config is written when the bundled example is available (it is in a
+    # source tree / wheel); its openapi/traffic are copied alongside by absolute
+    # path so apicheck runs from anywhere.
+    api = tmp_path / "lab-api.json"
+    if api.is_file():
+        cfg = json.loads(api.read_text())
+        for key in ("openapi", "traffic"):
+            for p in cfg.get(key, []):
+                assert pathlib.Path(p).is_file(), f"{key} source {p} must be copied next to the config"

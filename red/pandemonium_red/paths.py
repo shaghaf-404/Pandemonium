@@ -1,10 +1,10 @@
 """Where Red finds its on-disk runtime assets (config/, fixtures/, schemas/).
 
 Those directories live next to the package in the repository, not inside it,
-so a plain wheel install does not carry them. Every consumer has a built-in
-fallback, so Red works without them; a deployment that does ship them (the
-Docker image) points ``PANDEMO_ASSETS_DIR`` at the directory that contains
-``config/``, ``fixtures/`` and ``schemas/``.
+so the wheel build (see ``setup.py``) copies them into ``pandemonium_red/
+_assets/`` and :func:`assets_root` falls back to that copy. A deployment can
+still point ``PANDEMO_ASSETS_DIR`` at a directory that contains ``config/``,
+``fixtures/`` and ``schemas/`` to override both.
 
 Without the variable the behaviour is unchanged: the repository checkout
 (the parent of this package) is used.
@@ -21,4 +21,12 @@ def assets_root() -> Path:
     override = os.environ.get(ASSETS_ENV, "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    return Path(__file__).resolve().parent.parent
+    # Source tree / editable install: the assets sit next to the package.
+    external = Path(__file__).resolve().parent.parent
+    if (external / "fixtures").is_dir():
+        return external
+    # Installed wheel: setup.py bundled a copy inside the package.
+    bundled = Path(__file__).resolve().parent / "_assets"
+    if (bundled / "fixtures").is_dir():
+        return bundled
+    return external
