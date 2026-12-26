@@ -53,20 +53,25 @@ Owners: **A** = target environment, **B** = Red, **C** = Blue + GRC
 ### Control plane (OOB) — 192.168.100.0/24
 | Host | IP | Owner |
 |------|----|-------|
-| **RED-OPS-01** | **192.168.100.20** | **B (Red)** |
-| **CTRL-RED** (OOB interface) | **192.168.100.21** | **B (Red)** |
+| **CTRL-RED** | **192.168.100.20** | **B (Red)** |
+| **RED-OPS-01** | **192.168.100.21** | **B (Red)** |
 | CTRL-BLUE | 192.168.100.30 | C |
+| CTRL-GRC | 192.168.100.40 | C |
 | CORE-SW (eth9, toward FW-CTRL) | 192.168.100.34 | A |
 | GRC-01 / ORCH-01 | assigned by GRC team | C |
 | BLUE-SOC-01 | assigned by Blue team | C |
 | operator host (over VPN) | 192.168.100.201 | — |
 
+Convention: each team's control router takes an `.x0` (`CTRL-RED` = .20,
+`CTRL-BLUE` = .30, `CTRL-GRC` = .40); hosts behind it count up from `.x1`.
+
 ## Allocation blocks (so the three teams never collide)
 
 | Range | Owner | Notes |
 |-------|-------|-------|
-| 192.168.100.20–.29 | **B (Red)** | RED-OPS-01 = .20, CTRL-RED = .21; rest reserved for Red |
+| 192.168.100.20–.29 | **B (Red)** | CTRL-RED = .20, RED-OPS-01 = .21; rest reserved for Red |
 | 192.168.100.30–.39 | C (Blue) | CTRL-BLUE = .30 |
+| 192.168.100.40–.49 | C (GRC) | CTRL-GRC = .40 |
 | 192.168.100.34 | A | CORE-SW eth9 (edge/core toward FW-CTRL) |
 | 192.168.100.200–.254 | operator / VPN | host-side addresses reached over ZT-CTRL |
 
@@ -74,15 +79,16 @@ GRC-01, ORCH-01 and BLUE-SOC-01 sit on the control plane too; their exact host
 addresses are owned by the GRC / Blue teams and are **not** set here, to avoid
 clobbering work those teams have already finished. Red reaches GRC-01 on **:8765**
 (the report/ledger endpoint) over the shared **`VPN-FABRIC` (pnet3)**: `RED-OPS-01`
-→ `CTRL-RED` → `VPN-FABRIC`, the same flat control segment Blue already joins via
-`CTRL-BLUE eth1` (`.30`). Red touches no Blue/GRC node on this path.
+(`.21`) joins `VPN-FABRIC` directly, alongside `CTRL-RED` (`.20`) — the same flat
+control segment Blue joins via `CTRL-BLUE eth1` (`.30`) and GRC via `CTRL-GRC`
+(`.40`). Red touches no Blue/GRC node on this path.
 
 ## Notes / open items
 
 - **FW-CTRL is not yet installed** (see `blue-lab-notes.md`), so the control plane
   runs flat over `VPN-FABRIC` (pnet3) — which Blue has already verified
   (`CTRL-BLUE .30` ↔ operator `.201`). On that flat segment RED-OPS-01 → GRC-01
-  reporting works once `CTRL-RED` is bridged to `VPN-FABRIC` and GRC-01 is on it;
+  reporting works once RED-OPS-01 (`.21`) is on `VPN-FABRIC` and GRC-01 is on it;
   `FW-CTRL` is only required if the control plane is later split into routed
   segments.
 - Management (`10.10.99.0/24`) and SOC (`10.10.40.0/24`) stay off Red's allowlist.
