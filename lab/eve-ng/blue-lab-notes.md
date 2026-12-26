@@ -36,8 +36,8 @@ AI-01, APP-01, GRC-01, ORCH-01, RED-OPS-01, BLUE-SOC-01 and RED-EXT-01 are no lo
 | DOCKER-RED | pnet2 | CTRL-RED fa0/1 |
 | VPN-FABRIC | pnet3 | CTRL-BLUE eth1, FW-CTRL vtnet3 |
 
-Only DOCKER-SOC and DOCKER-IDS have had containers attached on this host. pnet4 is kept free for the VPN between
-FW-EDGE and FW-CORE.
+Only DOCKER-SOC, DOCKER-IDS and DOCKER-APP have had containers attached on this host. pnet4 is kept free for the
+VPN between FW-EDGE and FW-CORE.
 
 Differences from Sheghaf's drawing: FW-CTRL connects to VPN-FABRIC instead of CTRL-BLUE, its vtnet2 goes to
 CTRL-RED, and SIM-EXT and CTRL-RED have no link to VPN-FABRIC. CTRL-BLUE stays on VPN-FABRIC for the ping test.
@@ -48,6 +48,8 @@ The images are not in this repository. The names ending in `-key`, `-ws01` and `
 copies prepared on this host, so install your own image and select it on the node.
 
 ## Interfaces and addresses
+
+The short list of static addresses for the team is in `ip-plan.md`.
 
 | Node | Interface | VLAN | Address |
 |---|---|---|---|
