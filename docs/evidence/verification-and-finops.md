@@ -771,3 +771,14 @@ $ python -m pytest -q tests/test_ingest_rag.py -k 'finops or token_budget'
 Captured commands were run from the repository root unless the prompt shows
 `cd red` or `cd grc`. The fixture and server processes were stopped after the
 capture.
+
+Secret hygiene for these new documentation files was checked with the official
+gitleaks container over the working tree:
+
+```console
+$ sudo docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+    detect --source=/repo --no-git --redact --verbose
+...
+INF scanned ~13032439 bytes (13.03 MB) in 5.85s
+INF no leaks found
+```
