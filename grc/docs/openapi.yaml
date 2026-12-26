@@ -1342,6 +1342,10 @@ paths:
                   type: array
                   items:
                     type: string
+                exercise_run_id:
+                  type: string
+                incident_id:
+                  type: string
   /api/v1/compliance/reviews:
     post:
       tags:

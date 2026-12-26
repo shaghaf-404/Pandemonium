@@ -1,12 +1,15 @@
 """AI FinOps: token, cost and latency records for every LLM call (SRS E05-01)."""
 
 import html
-import os
+import re
 import sqlite3
 from contextlib import closing
 
 import llm
 from common import now
+
+
+OUTCOMES = ("supported", "abstained", "rejected", "invalid_output")
 
 
 class UsageMeter:
@@ -35,6 +38,31 @@ class UsageMeter:
                 (now(), operation, primary_model, fallback_model, reason, outcome, refs.get("document"),
                  refs.get("incident"), refs.get("exercise_run_id") or refs.get("run_id")))
 
+    def record_outcome(self, operation, outcome, reason=None, refs=None, reused=False):
+        """What the checks made of a reply. A call that ran and an answer that may be used are different things."""
+        refs = refs or {}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO ai_outcomes (at, operation, outcome, reason, run_id, incident, reused) VALUES (?,?,?,?,?,?,?)",
+                       (now(), operation, outcome, reason and reason[:300], refs.get("exercise_run_id") or refs.get("run_id"),
+                        refs.get("incident"), int(reused)))
+
+    def outcomes(self):
+        """Replies by outcome. ``supported_rate`` is the share of checked replies that were used, not model accuracy."""
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT operation, outcome, COUNT(*), SUM(reused) FROM ai_outcomes GROUP BY operation, outcome").fetchall()
+        empty = {**dict.fromkeys(OUTCOMES, 0), "reused": 0}
+        total, by_operation = dict(empty), {}
+        for operation, outcome, count, reused in rows:
+            for item in (total, by_operation.setdefault(operation, dict(empty))):
+                item[outcome] = item.get(outcome, 0) + count
+                item["reused"] += reused or 0
+        for item in (total, *by_operation.values()):
+            item["replies"] = sum(item[name] for name in OUTCOMES)
+            item["supported_rate"] = round(item["supported"] / item["replies"], 3) if item["replies"] else None
+        return {**total, "by_operation": by_operation, "notes": "supported: passed the evidence checks and was used; abstained: "
+                "the model gave no answer; rejected: the checks removed the answer; invalid_output: the reply could not be read. "
+                "Counted since this version; earlier calls have no outcome."}
+
     def degradations(self, limit=20):
         with closing(sqlite3.connect(self.database)) as db:
             total = db.execute("SELECT COUNT(*) FROM ai_degradations").fetchone()[0]
@@ -61,14 +89,15 @@ class UsageMeter:
         return row[0]
 
     def month_local_hours(self, month=None):
+        """Time the local model worked. A request that timed out used the computer too; reused and blocked ones took none."""
         with closing(sqlite3.connect(self.database)) as db:
-            row = db.execute("SELECT COALESCE(SUM(latency_ms), 0) FROM ai_usage WHERE month = ? AND local = 1 "
-                             "AND status LIKE 'ok%'", (month or now()[:7],)).fetchone()
+            row = db.execute("SELECT COALESCE(SUM(latency_ms), 0) FROM ai_usage WHERE month = ? AND local = 1",
+                             (month or now()[:7],)).fetchone()
         return row[0] / 3_600_000
 
     def month_unpriced_calls(self, month=None):
         with closing(sqlite3.connect(self.database)) as db:
-            row = db.execute("SELECT COUNT(*) FROM ai_usage WHERE month = ? AND cost IS NULL AND status LIKE 'ok%'",
+            row = db.execute("SELECT COUNT(*) FROM ai_usage WHERE month = ? AND cost IS NULL AND local = 0 AND status LIKE 'ok%'",
                              (month or now()[:7],)).fetchone()
         return row[0]
 
@@ -77,13 +106,14 @@ class UsageMeter:
         answered = [c for c in calls if c["status"].startswith("ok")]
         local = [c for c in answered if c["local"]]
         external = [c for c in answered if not c["local"]]
-        hours = sum(c["latency_ms"] for c in local) / 3_600_000
-        try:
-            rate = float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR") or "")
-        except ValueError:
-            rate = None
+        hours = sum(c["latency_ms"] for c in calls if c["local"]) / 3_600_000
+        rate = llm.infra_cost_per_hour() or None        # 0 means that no rate is known, never that it is free
         limit = llm.cost_limit()
-        spent = self.month_cost()
+        snapshot = llm.budget_snapshot(self)
+        spent = snapshot["estimated_spend_this_month"]
+        unknown = [text for text, present in (
+            ("local inference has no hourly rate", rate is None and local),
+            ("external calls have no configured price", any(c["cost"] is None for c in external))) if present]
         return {
             "provider_reported_cost": None,
             "external_api_estimated_cost": round(sum(c["cost"] or 0 for c in external), 6),
@@ -93,6 +123,7 @@ class UsageMeter:
             "infrastructure_basis": ("unknown: set GRC_LLM_INFRA_COST_PER_HOUR to estimate it; local inference is not free"
                                      if rate is None else f"{rate} per inference hour (operator-supplied rate)"),
             "monthly_cost_limit": limit or None, "estimated_spend_this_month": spent,
+            "estimate_complete": not unknown, "cost_not_included": unknown,
             "limit_percent_used": round(100 * spent / limit, 1) if limit else None,
         }
 
@@ -107,18 +138,18 @@ class UsageMeter:
 
         def group(field):
             out = {}
-            for call in calls:
-                key = call[field]
-                if key is None:
-                    continue
+            for key, call in ((key, call) for call in calls for key in _keys(call, field)):
                 item = out.setdefault(key, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost": 0.0,
-                                            "cost_unpriced_calls": 0, "measured_token_calls": 0})
+                                            "cost_unpriced_calls": 0, "local_calls": 0, "measured_token_calls": 0})
                 item["calls"] += 1
                 item["input_tokens"] += call["input_tokens"]
                 item["output_tokens"] += call["output_tokens"]
+                item["local_calls"] += bool(call["local"]) and call["status"].startswith("ok")
                 item["measured_token_calls"] += call["token_source"] == "measured"
+                if field == "incident":
+                    item["shared_calls"] = item.get("shared_calls", 0) + (len(_keys(call, field)) > 1)
                 if call["cost"] is None:
-                    item["cost_unpriced_calls"] += 1
+                    item["cost_unpriced_calls"] += call["status"].startswith("ok")
                 else:
                     item["estimated_cost"] = round(item["estimated_cost"] + call["cost"], 6)
             return out
@@ -132,7 +163,8 @@ class UsageMeter:
         snapshot = llm.budget_snapshot(self)
         return {
             "calls": len(calls), "successful_calls": sum(1 for c in calls if c["status"].startswith("ok")),
-            "failed_calls": sum(1 for c in calls if c["status"] in ("error", "timeout")),
+            "failed_calls": sum(1 for c in calls if c["status"] in FAILED),
+            "outcomes": self.outcomes(),
             "cached_calls": sum(1 for c in calls if c["status"] == "cached"),
             "blocked_calls": sum(1 for c in calls if c["status"] == "blocked_budget"),
             "input_tokens": sum(c["input_tokens"] for c in calls), "output_tokens": sum(c["output_tokens"] for c in calls),
@@ -152,9 +184,22 @@ class UsageMeter:
             },
             "degradations": self.degradations(),
             "history": calls[-100:],
-            "notes": "Tokens are 'measured' when the provider returned usage, otherwise 'estimated' (chars/4). "
+            "notes": "successful_calls counts replies that arrived; outcomes says how many could be used. "
+                     "A call about several incidents is listed under each of them (shared_calls), so incident rows can add up "
+                     "to more than the total. Tokens are 'measured' when the provider returned usage, otherwise 'estimated' (chars/4). "
                      "Costs are estimates from config/llm_pricing.json; unpriced models report no cost.",
         }
+
+
+FAILED = ("error", "timeout", "busy")
+
+
+def _keys(call, field):
+    """The groups a call belongs to; an after-action summary can cover several incidents."""
+    value = call[field]
+    if value is None or value == "":
+        return []
+    return [part for part in value.split(",") if part] if field == "incident" else [value]
 
 
 def _percentile(values, fraction):
@@ -169,14 +214,15 @@ def _unit_economics(calls):
         key = (call["run_id"], call["operation"])
         item = groups.setdefault(key, {"run_id": call["run_id"], "module": call["operation"], "calls": 0,
                                        "input_tokens": 0, "output_tokens": 0, "estimated_cost": 0.0,
-                                       "unpriced_calls": 0, "latencies": []})
+                                       "unpriced_calls": 0, "local_calls": 0, "latencies": []})
         item["calls"] += 1
         item["input_tokens"] += call["input_tokens"]
         item["output_tokens"] += call["output_tokens"]
         if call["cost"] is None:
-            item["unpriced_calls"] += 1
+            item["unpriced_calls"] += call["status"].startswith("ok")
         else:
             item["estimated_cost"] = round(item["estimated_cost"] + call["cost"], 6)
+        item["local_calls"] += bool(call["local"]) and call["status"].startswith("ok")
         if call["status"].startswith("ok"):
             item["latencies"].append(call["latency_ms"])
     out = []
@@ -216,8 +262,16 @@ a { color: var(--accent); }
 .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tile .l { color: var(--text-secondary); font-size: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
-td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: bottom; }
+td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .viz-root { padding: 14px 12px 40px; }
+  thead { display: none; }
+  tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+  td { display: grid; grid-template-columns: minmax(90px, 38%) minmax(0, 1fr); gap: 10px; border: 0; padding: 3px 0; }
+  td::before { content: attr(data-label); color: var(--text-secondary); font-family: system-ui, sans-serif; }
+  td[colspan] { display: block; }
+}
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .ok { color: var(--good); font-weight: 600; }
 .bad { color: var(--critical); font-weight: 600; }
@@ -235,8 +289,21 @@ def render_page(report, verify_url="/api/v1/finops"):
     def money(value):
         return "unknown" if value is None else f"{value:.6f}".rstrip("0").rstrip(".") or "0"
 
+    def cost(item):
+        """A group's cost. Calls without a price, and local calls without an hourly rate, are never shown as free."""
+        unpriced = item.get("unpriced_calls", item.get("cost_unpriced_calls", 0))
+        parts = [money(item["estimated_cost"])] if item["estimated_cost"] or not (unpriced or item["local_calls"]) else []
+        parts += [f"{unpriced} unpriced"] if unpriced else []
+        parts += ["local cost not included"] if item["local_calls"] else []
+        return " + ".join(parts)
+
+    def history_cost(call):
+        if not call["status"].startswith("ok"):
+            return "–"
+        return "unpriced" if call["cost"] is None else "local, no token price" if call["local"] else money(call["cost"])
+
     budget_rows = [
-        ["Monthly token budget", snapshot["monthly_token_budget"] or "not set", report["total_tokens"],
+        ["Monthly token budget", snapshot["monthly_token_budget"] or "not set", report["budget"]["used_this_month"],
          snapshot["tokens_remaining"] if snapshot["tokens_remaining"] is not None else "unlimited",
          "blocked" if snapshot["blocking_reason"] == "monthly_token_budget" else "ok"],
         ["Monthly cost limit (API + infrastructure)", money(snapshot["monthly_cost_limit"]) if snapshot["monthly_cost_limit"] else "not set",
@@ -263,7 +330,7 @@ def render_page(report, verify_url="/api/v1/finops"):
     unit_rows = "".join(
         f'<tr><td class="mono">{escape(item["run_id"] or "no run")}</td><td>{escape(item["module"])}</td>'
         f'<td>{item["calls"]}</td><td class="mono">{item["total_tokens"]}</td>'
-        f'<td class="mono">{escape(money(item["estimated_cost"]))}</td>'
+        f'<td class="mono">{escape(cost(item))}</td>'
         f'<td class="mono">{item["latency_ms"]["p50"] if item["latency_ms"]["p50"] is not None else "–"}</td>'
         f'<td class="mono">{item["latency_ms"]["avg"] if item["latency_ms"]["avg"] is not None else "–"}</td>'
         f'<td class="mono">{item["latency_ms"]["max"] if item["latency_ms"]["max"] is not None else "–"}</td></tr>'
@@ -271,13 +338,13 @@ def render_page(report, verify_url="/api/v1/finops"):
 
     module_rows = "".join(
         f'<tr><td>{escape(name)}</td><td>{item["calls"]}</td><td class="mono">{item["input_tokens"]}</td>'
-        f'<td class="mono">{item["output_tokens"]}</td><td class="mono">{escape(money(item["estimated_cost"]))}</td>'
+        f'<td class="mono">{item["output_tokens"]}</td><td class="mono">{escape(cost(item))}</td>'
         f'<td class="mono">{item["measured_token_calls"]}</td></tr>'
         for name, item in sorted(report["by_operation"].items())) or '<tr><td colspan="6" class="muted">No modules used AI.</td></tr>'
 
     run_rows = "".join(
         f'<tr><td class="mono">{escape(name)}</td><td>{item["calls"]}</td><td class="mono">{item["input_tokens"] + item["output_tokens"]}</td>'
-        f'<td class="mono">{escape(money(item["estimated_cost"]))}</td></tr>'
+        f'<td class="mono">{escape(cost(item))}</td></tr>'
         for name, item in sorted(report["by_run"].items())) or '<tr><td colspan="4" class="muted">No exercise-run metering yet.</td></tr>'
 
     degradation_rows = "".join(
@@ -291,7 +358,7 @@ def render_page(report, verify_url="/api/v1/finops"):
         f'<td>{escape(str(call["model"]))}</td><td class="mono">{call["input_tokens"]}/{call["output_tokens"]}</td>'
         f'<td>{escape(call["token_source"])}</td><td class="mono">{call["latency_ms"]}</td>'
         f'<td class="{tone(call["status"])}">{escape(call["status"])}</td>'
-        f'<td class="mono">{escape("unpriced" if call["cost"] is None else money(call["cost"]))}</td></tr>'
+        f'<td class="mono">{escape(history_cost(call))}</td></tr>'
         for call in reversed(report["history"][-25:])) or '<tr><td colspan="9" class="muted">No calls yet.</td></tr>'
 
     if snapshot["blocking_reason"]:
@@ -302,7 +369,12 @@ def render_page(report, verify_url="/api/v1/finops"):
     else:
         state = '<div class="state">Within budget. Values are estimates, never billing figures.</div>'
 
-    return f"""<!DOCTYPE html>
+    outcome = report["outcomes"]
+    outcome_rows = "".join(
+        f'<tr><td>{escape(name)}</td>' + "".join(f'<td class="mono">{item[key]}</td>' for key in OUTCOMES) + "</tr>"
+        for name, item in sorted(outcome["by_operation"].items())) or '<tr><td colspan="5" class="muted">No checked replies yet.</td></tr>'
+
+    return label_cells(f"""<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
@@ -328,7 +400,7 @@ def render_page(report, verify_url="/api/v1/finops"):
   <div class="tiles">
     <div class="tile"><div class="v">{report["calls"]}</div><div class="l">LLM calls</div></div>
     <div class="tile"><div class="v">{report["total_tokens"]}</div><div class="l">tokens recorded</div></div>
-    <div class="tile"><div class="v">{escape(money(snapshot["estimated_spend_this_month"]))}</div><div class="l">estimated spend this month</div></div>
+    <div class="tile"><div class="v">{escape(money(snapshot["estimated_spend_this_month"]))}</div><div class="l">estimated spend this month{escape("" if spending["estimate_complete"] else "; not included: " + "; ".join(spending["cost_not_included"]))}</div></div>
     <div class="tile"><div class="v">{report["budget"]["percent_used"] if report["budget"]["percent_used"] is not None else "no cap"}</div><div class="l">% of token budget</div></div>
     <div class="tile"><div class="v">{escape(str(spending["limit_percent_used"]) if spending["limit_percent_used"] is not None else "no cap")}</div><div class="l">% of cost limit</div></div>
     <div class="tile"><div class="v">{report["latency_ms"]["p95"] if report["latency_ms"]["p95"] is not None else "–"}</div><div class="l">p95 latency (ms)</div></div>
@@ -342,6 +414,14 @@ def render_page(report, verify_url="/api/v1/finops"):
     </table>
     <p class="muted">Enforcement happens before every call. A blocked call is metered as "blocked_budget" and the caller
       uses deterministic logic, so no request fails because of a budget.</p>
+  </section>
+  <section class="card">
+    <h2>Replies after the checks</h2>
+    <table>
+      <thead><tr><th>Module</th><th>Supported and used</th><th>Abstained</th><th>Rejected by the checks</th><th>Unreadable</th></tr></thead>
+      <tbody>{outcome_rows}</tbody>
+    </table>
+    <p class="muted">A call that ran is not yet an answer that may be used. {escape(outcome["notes"])}</p>
   </section>
   <section class="card">
     <h2>Unit economics per module and run</h2>
@@ -383,4 +463,16 @@ def render_page(report, verify_url="/api/v1/finops"):
 </div>
 </body>
 </html>
-"""
+""")
+
+
+def label_cells(page):
+    """Give every cell its column name, so that a narrow screen can show a row as a list of labelled values."""
+    def table(match):
+        headers = re.findall(r"<th>(.*?)</th>", match[0], re.S)
+
+        def row(line):
+            names = iter(headers)
+            return re.sub(r"<td(?![^>]*colspan)", lambda _: f'<td data-label="{next(names, "")}"', line[0])
+        return re.sub(r"<tr>(?:(?!</tr>).)*</tr>", row, match[0], flags=re.S)
+    return re.sub(r"<table>.*?</table>", table, page, flags=re.S)

@@ -53,6 +53,18 @@ class GateUnitTest(unittest.TestCase):
         self.assertEqual(partial["failing"], ["xai_completeness", "min_confidence"])
         self.assertIn("missing", partial["gates"][0]["detail"])
 
+    def test_rule_explanations_are_not_asked_for_model_fields(self):
+        """Blue's rule explanations failed the gate because it expected a score, features and a confidence."""
+        rule = {"summary": "Rule fired", "kind": "rule", "detector": "web_sqli", "rule_title": "SQL injection",
+                "matched": {"http.uri": "synthetic"}, "evidence": ["det-1"], "provenance": "verified"}
+        self.assertEqual(quality.evaluate_xai(rule)["status"], "PASS")
+        for kind in ("correlation", "deception"):
+            self.assertEqual(quality.evaluate_xai({**rule, "kind": kind, "matched": None})["status"], "PASS", kind)
+        # Still a real gate: a rule must say what matched, a stated low confidence counts, and a model needs its fields.
+        self.assertEqual(quality.evaluate_xai({**rule, "matched": None})["failing"], ["xai_completeness"])
+        self.assertEqual(quality.evaluate_xai({**rule, "confidence": "low"})["failing"], ["min_confidence"])
+        self.assertEqual(quality.evaluate_xai({**rule, "kind": "ml"})["failing"], ["xai_completeness", "min_confidence"])
+
     def test_low_confidence_fails_even_when_complete(self):
         explanation = copy.deepcopy(example("incident.json")["xai_explanation"])
         explanation["confidence"] = "low"
@@ -159,6 +171,23 @@ class RagGateTest(GrcFixture):
             body = self.call("/api/v1/ai/quality-gates")[1]
         self.assertEqual((body["status"], body["checks"]["passed"]), ("pass", 1))
 
+
+
+class RefusalTest(unittest.TestCase):
+    def test_a_refusal_is_not_applicable_and_never_a_pass(self):
+        refusal = {"status": "insufficient_evidence", "quality": {"citation_validity": None, "unsupported_claims": 0, "supported_claims": 0}}
+        self.assertTrue(quality.is_refusal(refusal))
+        dropped = {**refusal, "quality": {"citation_validity": 0.0, "unsupported_claims": 2, "supported_claims": 0}}
+        self.assertFalse(quality.is_refusal(dropped), "claims that were made and dropped stay a failed check")
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Path(tmp) / "grc.sqlite3"
+            init_db(database)
+            quality.record(database, quality.evaluate(refusal, "refusal"), "q1")
+            report = quality.status(database)
+            self.assertEqual((report["status"], report["checks"]["not_applicable"], report["checks"]["passed"]), ("not_applicable", 1, 0))
+            self.assertEqual(report["by_gate"]["citation_validity"]["checks"], 0)
+            quality.record(database, quality.evaluate_rag({"quality": {"citation_validity": 1.0, "supported_claims": 1}}), "q2")
+            self.assertEqual(quality.status(database)["status"], "pass")
 
 if __name__ == "__main__":
     unittest.main()

@@ -82,6 +82,22 @@ English, or when a scan cannot be read by English OCR. `POST /compliance/ask` re
 
 `GET /api/v1/ai/status?probe=1` reports the model state; `GET /api/v1/diagnostics` reports PDF, OCR and dependency status.
 
+### Answers of `POST /compliance/ask`
+
+Optional request fields, both of a recorded exercise: `exercise_run_id` and `incident_id`. They only attribute the usage; an unknown ID returns 422.
+
+New response fields; the earlier ones are unchanged:
+
+| Field | Content |
+|---|---|
+| `reason` | Why there is no answer (`null` when there is one): `reference_not_found`, `reference_not_in_catalog`, `no_relevant_evidence`, `insufficient_control_detail`, `model_abstained`, `claims_rejected` |
+| `references` | Each control or article found in the question, with `status`: `found`, `broader`, `partial`, `not_in_catalog`, `does_not_exist` |
+| `notice` | Standing warnings of the records used, such as the legal check that the PDPL records still need |
+| `evidence[].match` | `exact_reference` or `topic` |
+| `claims[].provenance` | `deterministic` on text that GRC added from a record because the model left that source out |
+
+`method` has one new value, `reference_lookup`: the question asked only what a named control says, so the record answers and no model is called.
+
 ## BIA validation error (example)
 
 ```json

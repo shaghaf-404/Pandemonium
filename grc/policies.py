@@ -178,7 +178,7 @@ def generate_policy(corpus, record):
     if record.get("expand_with_llm") and llm.configured():
         try:
             reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}),
-                                      operation="policy_procedures", refs={"policy_topic": topic_key})
+                                      operation="policy_procedures", refs={"policy_topic": topic_key}, max_tokens=900)
             expanded, run, ai_status = reply.get("procedures"), reply.run, "answer did not have the required structure"
             if isinstance(expanded, list) and len(expanded) == len(procedures) and all(
                 isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10
@@ -191,6 +191,8 @@ def generate_policy(corpus, record):
                 ai_status = "ok"
                 if any(p["provenance"] == "ai_inferred" for p in procedures):
                     method = "template_with_llm_procedures"
+            llm.record_outcome("policy_procedures", "supported" if ai_status == "ok" else "rejected",
+                               None if ai_status == "ok" else ai_status, reused=bool(run and run["cached"]))
         except llm.LLMError as exc:
             ai_status = f"unavailable: {exc}"
     conflicts = [

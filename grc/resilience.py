@@ -57,7 +57,7 @@ def ai_threats(services, dependents, spofs):
             {"asset_id": s["asset_id"], "services_lost": s["business_impact"]["services_lost"],
              "critical_or_high_services_lost": len(s["business_impact"]["critical_or_high"]),
              "critical_or_high": s["business_impact"]["critical_or_high"]} for s in spofs]})
-        reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling")
+        reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling", max_tokens=900)
     except llm.LLMError as exc:
         return [], [], f"unavailable: {exc}", None
     accepted, rejected = [], []
@@ -107,6 +107,9 @@ def ai_threats(services, dependents, spofs):
                 "provenance": "ai_inferred", "model": llm.settings()[1], "review_status": "pending_human_review"}
             continue
         rejected.append({"output": item, "reason": reason})
+    explained = any("ai_explanation" in s for s in spofs)
+    llm.record_outcome("threat_modeling", "supported" if accepted or explained else "rejected" if rejected else "abstained",
+                       rejected[0]["reason"] if rejected and not accepted else None, reused=bool(reply.run and reply.run["cached"]))
     return accepted, rejected, "ok", reply.run
 
 

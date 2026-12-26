@@ -136,6 +136,8 @@ def init_db(path):
                    "document TEXT, incident TEXT, run_id TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS ai_quality_checks (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, "
                    "kind TEXT, subject TEXT, status TEXT, payload TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS ai_outcomes (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, "
+                   "operation TEXT, outcome TEXT, reason TEXT, run_id TEXT, incident TEXT, reused INTEGER DEFAULT 0)")
         db.execute("CREATE TABLE IF NOT EXISTS documents (sha256 TEXT PRIMARY KEY, source TEXT, version INTEGER, "
                    "report_id TEXT, status TEXT, pages INTEGER, languages TEXT, created_at TEXT, superseded_by TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS sla_audits (audit_id TEXT PRIMARY KEY, asset_id TEXT, source TEXT, "

@@ -130,3 +130,9 @@ It is a simulation: Blue's
 live service was not run against GRC, and its builder does not send `xai_explanation` yet, so the explanation was tested with synthetic data.
 No Red or Blue file and no shared contract was changed. Red's gateway tests (7) and
 Blue's contract tests (12) pass unchanged.
+
+## AI retrieval, reliability and FinOps review (2026-12-26)
+
+303 tests, all passing, none skipped, with Tesseract installed (`main` had 245). The two new files are `test_references` (28 tests: exact references, refusals, claim checks, knowledge base) and
+`test_ai_reliability` (26: deadlines, retries, output limit, mapping time, accounting, pages, verification procedure). Causes, before and after, and
+the run with a real local model: [`GRC_AI_Retrieval_and_FinOps_Review.md`](GRC_AI_Retrieval_and_FinOps_Review.md).

@@ -35,7 +35,12 @@
 - An uploaded document gets 90 seconds of AI time (`GRC_LLM_DOCUMENT_SEC`). Later clauses use rules and the report says how many.
 - The model makes mistakes. Checks remove claims without valid citations, claims that name a framework they do not cite, unknown figures and a
   wrong downtime. They cannot catch every wrong sentence, so AI results stay pending human review and never change risk, budget or approvals.
-- An answer may include a rule from an uploaded document next to the framework that was asked about; the citation shows which is which.
+- A question that names a framework is answered from that framework only. To include an uploaded document, name it in the question or choose it.
+- Exact matching covers the catalogue, which holds selected provisions: 10 records have checked key points, the others one summary. For a control that is
+  not stored, or a detail that a summary does not state, GRC says so and gives no answer. ISO text is licensed and is not reproduced.
+- For a broad topic question ("compare GDPR and ISO 27001 on protecting data") the ranking can still pick a neighbouring article, for example GDPR Art. 5
+  instead of Art. 32. Naming the article avoids this.
+- One request at a time goes to a local model. Others wait up to `GRC_LLM_TIMEOUT_SEC` and then use rules.
 - Retrieval uses TF-IDF and a concept vocabulary, not embeddings. Prompt-injection detection is pattern-based; the real
   protection is that model output cannot trigger an action.
 

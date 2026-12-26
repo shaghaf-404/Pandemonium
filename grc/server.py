@@ -188,19 +188,22 @@ def narrate(review):
              "supplier_sla": review["supplier_sla_comparison"]["comparisons"],
              "corrective_actions": [c["action"] for c in review["corrective_actions"][:5]],
              "policies_to_review": [p["policy"] for p in review["policy_update_proposals"]]}
+    refs = {"exercise_run_id": review.get("exercise_run_id"),
+            "incident": ",".join(i["incident_id"] for i in review.get("incidents", [])) or None}
     try:
         reply = llm.complete_json(
             "Summarize this after-action review for executives in at most 120 words. Use only facts in the JSON. "
             "MTD means maximum tolerable downtime, MTTD mean time to detect, MTTC to contain, MTTR to recover. "
-            'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary",
-            refs={"exercise_run_id": review.get("exercise_run_id"),
-                  "incident": ",".join(i["incident_id"] for i in review.get("incidents", []))})
+            'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary", refs=refs, max_tokens=320)
     except llm.LLMError as exc:
         return {"status": f"unavailable: {exc}"}
     summary = reply.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
+    empty = not isinstance(summary, str) or not summary.strip()
+    problem = None if empty else summary_problem(summary, facts, review["observed_downtime"])
+    llm.record_outcome("after_action_summary", "abstained" if empty else "rejected" if problem else "supported", problem,
+                       refs=refs, reused=bool(reply.run and reply.run["cached"]))
+    if empty:
         return {"status": "the model returned no summary"}
-    problem = summary_problem(summary, facts, review["observed_downtime"])
     if problem:
         return {"status": f"rejected: {problem}"}
     return {"status": "ok", "text": summary.strip()[:1500], "provenance": "ai_inferred", "inference": reply.run}
@@ -686,10 +689,25 @@ class Handler(BaseHTTPRequestHandler):
         return gap_analysis(self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks"))
 
     def ask(self, data):
-        answer = rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"))
+        answer = rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"), refs=self.usage_refs(data))
         if answer.get("inference"):
-            self.record_quality_gate("rag", answer, data.get("question"))
+            self.record_quality_gate("refusal" if quality.is_refusal(answer) else "rag", answer, data.get("question"))
         return answer
+
+    def usage_refs(self, data):
+        """The exercise run and incident a question belongs to, for metering. Only recorded IDs are accepted."""
+        run_id, incident_id = data.get("exercise_run_id"), data.get("incident_id")
+        if run_id is not None:
+            RUN.validate(run_id)
+            if not self.rows("SELECT 1 FROM evidence WHERE run_id = ? LIMIT 1", (run_id,)):
+                raise ValueError(f"No evidence is recorded for exercise run {run_id}")
+        if incident_id is not None:
+            runs = [row[0] for row in self.rows("SELECT run_id FROM evidence WHERE kind = 'incidents' AND record_id = ?",
+                                                (text_field(incident_id, "incident_id"),))]
+            if not runs or run_id is not None and run_id not in runs:
+                raise ValueError(f"Incident {incident_id} is not recorded" + (f" in {run_id}" if run_id else ""))
+            run_id = run_id or (runs[0] if len(runs) == 1 else None)
+        return {"exercise_run_id": run_id, "incident": incident_id}
 
     def record_quality_gate(self, kind, payload, subject=None):
         """Gate AI output before release; a storage or schema problem must never fail the request."""

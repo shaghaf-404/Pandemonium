@@ -8,7 +8,8 @@ Configure with environment variables, or the same names in ``grc/.env``:
     GRC_LLM_FALLBACK_MODEL  optional second model tried once if the primary fails or times out
     GRC_LLM_API_KEY         optional bearer key (never stored or logged)
     GRC_LLM_ALLOW_REMOTE=1  required before any non-local endpoint is used
-    GRC_LLM_TIMEOUT_SEC     request timeout (default 120)
+    GRC_LLM_TIMEOUT_SEC     time for one request, including the wait for a busy local model (default 120)
+    GRC_LLM_MAX_OUTPUT_TOKENS  longest answer the model may write (default 1024); some features ask for less
     GRC_LLM_CACHE=0         turn the answer cache off
     GRC_LLM_DOCUMENT_SEC    total AI time for one uploaded document (default 90); later clauses use rules
     GRC_LLM_MONTHLY_TOKEN_BUDGET  tokens per calendar month (0 or unset = no cap)
@@ -31,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -71,14 +73,16 @@ def provider(base):
 
 def cost_limit():
     try:
-        return max(0.0, float(os.environ.get("GRC_LLM_MONTHLY_COST_LIMIT", "0") or 0))
+        value = float(os.environ.get("GRC_LLM_MONTHLY_COST_LIMIT", "0") or 0)
+        return value if 0 <= value < float("inf") else 0.0
     except ValueError:
         return 0.0
 
 
 def infra_cost_per_hour():
     try:
-        return max(0.0, float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR", "0") or 0))
+        value = float(os.environ.get("GRC_LLM_INFRA_COST_PER_HOUR", "0") or 0)
+        return value if 0 <= value < float("inf") else 0.0
     except ValueError:
         return 0.0
 
@@ -89,6 +93,21 @@ def retries():
         return min(3, max(0, int(os.environ.get("GRC_LLM_RETRIES", "1") or 1)))
     except ValueError:
         return 1
+
+
+def ignored_limits():
+    """Budget settings that cannot be read. They would otherwise switch a limit off without anyone noticing."""
+    problems = []
+    for name, kind in (("GRC_LLM_MONTHLY_TOKEN_BUDGET", int), ("GRC_LLM_MONTHLY_COST_LIMIT", float),
+                       ("GRC_LLM_INFRA_COST_PER_HOUR", float)):
+        value = os.environ.get(name, "").strip()
+        try:
+            valid = not value or 0 <= kind(value) < float("inf")
+        except ValueError:
+            valid = False
+        if not valid:
+            problems.append(f"{name} is not a valid number and is ignored")
+    return problems
 
 
 def budget_snapshot(meter=None):
@@ -123,6 +142,15 @@ def budget_snapshot(meter=None):
         warning = "cost limit exhausted: LLM calls are blocked"
     elif limit and estimated >= 0.8 * limit:
         warning = "over 80% of the monthly cost limit"
+    # A cost limit only stops what has a price. Say so instead of showing a limit that can never be reached.
+    unknown = [text for text, present in (
+        ("local inference has no hourly rate (GRC_LLM_INFRA_COST_PER_HOUR)", local_hours and rate is None),
+        ("external calls have no configured price", unpriced)) if present] if limit else []
+    if unknown and warning is None:
+        warning = "the cost limit does not cover everything: " + "; ".join(unknown)
+    problems = ignored_limits()
+    if problems:
+        warning = "; ".join([*([warning] if warning else []), *problems])
     messages = {"monthly_token_budget": f"Monthly token budget of {cap} reached; using deterministic fallback",
                 "monthly_cost_limit": f"Monthly spending limit of {limit} reached; using deterministic fallback",
                 None: None}
@@ -134,6 +162,7 @@ def budget_snapshot(meter=None):
         "infra_cost_per_hour": rate, "infrastructure_estimate": infra,
         "estimated_spend_this_month": estimated,
         "remaining_cost": round(max(0.0, limit - estimated), 6) if limit else None,
+        "cost_limit_not_covering": unknown, "configuration_problems": problems,
         "allowed": blocking is None, "blocking_reason": blocking, "warning": warning, "message": messages[blocking],
     }
 
@@ -181,7 +210,7 @@ def configured():
 
 
 def budget():
-    value = os.environ.get("GRC_LLM_MONTHLY_TOKEN_BUDGET", "0")
+    value = os.environ.get("GRC_LLM_MONTHLY_TOKEN_BUDGET", "0") or 0
     try:
         return max(0, int(value))
     except ValueError:
@@ -221,7 +250,8 @@ def describe():
 
 def _seconds(name, default):
     try:
-        return max(1.0, float(os.environ.get(name) or default))
+        value = float(os.environ.get(name) or default)
+        return max(1.0, value) if value < float("inf") else default
     except ValueError:
         return default
 
@@ -232,6 +262,10 @@ def timeout_seconds():
 
 def document_seconds():
     return _seconds("GRC_LLM_DOCUMENT_SEC", 90.0)
+
+
+def max_output_tokens():
+    return int(_seconds("GRC_LLM_MAX_OUTPUT_TOKENS", 1024))
 
 
 def safe_record(meter, **fields):
@@ -255,11 +289,29 @@ def safe_record_degradation(meter, operation, primary_model, fallback_model, rea
         HEALTH["metering_error"] = f"{type(exc).__name__}: {exc}"
 
 
-def call(base, model, system, user, timeout):
+def record_outcome(operation, outcome, reason=None, refs=None, meter=None, reused=False):
+    """What became of a model reply: supported, abstained, rejected or invalid_output (see GRC_FinOps.md).
+
+    A call that ran is not yet an answer that may be used, so the two are counted apart.
+    """
+    meter = meter or DEFAULT_METER
+    if meter is None or not hasattr(meter, "record_outcome"):
+        return
+    try:
+        meter.record_outcome(operation=operation, outcome=outcome, reason=reason, refs=refs, reused=reused)
+    except Exception as exc:  # noqa: BLE001 - see safe_record
+        HEALTH["metering_error"] = f"{type(exc).__name__}: {exc}"
+
+
+def call(base, model, system, user, timeout, schema=None, max_tokens=None):
+    """One request. Returns the text, the usage block and whether the output limit cut the reply."""
     body = {
         "model": model,
         "temperature": 0,
-        "response_format": {"type": "json_object"},
+        "max_tokens": min(max_tokens or max_output_tokens(), max_output_tokens()),
+        # Ollama writes only what the schema allows. Other servers may not know schemas, so they get plain JSON mode.
+        "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+        if schema and provider(base) == "ollama" else {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
     headers = {"Content-Type": "application/json"}
@@ -268,8 +320,24 @@ def call(base, model, system, user, timeout):
     request = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(), headers=headers)
     with opener(base).open(request, timeout=timeout) as response:
         reply = json.loads(response.read())
-    content = reply["choices"][0]["message"]["content"]
-    return content, reply.get("usage") or {}
+    choice = reply["choices"][0]
+    return choice["message"]["content"], reply.get("usage") or {}, choice.get("finish_reason") == "length"
+
+
+def worth_retrying(exc):
+    """A dropped connection or a server error may pass. A timeout or a refused request would only repeat itself."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500 or exc.code == 429
+    return not is_timeout(exc) and isinstance(exc, (urllib.error.URLError, OSError))
+
+
+def is_timeout(exc):
+    return isinstance(exc, TimeoutError) or "timed out" in str(exc).casefold()
+
+
+# A small local model answers one request at a time. Requests wait here instead of competing for memory and
+# processor time; whoever waits for an answer that has just been written finds it in the cache.
+LOCAL_TURN = threading.Lock()
 
 
 ENGLISH_RULE = (" Write every explanation, summary and recommendation in clear professional English, even when the "
@@ -303,7 +371,12 @@ def cache_key(base, models, system, user):
     return hashlib.sha256(json.dumps([base, models, system, user]).encode()).hexdigest()
 
 
-def complete_json(system, user, timeout=None, meter=None, operation="unspecified", refs=None):
+def complete_json(system, user, timeout=None, meter=None, operation="unspecified", refs=None, schema=None, max_tokens=None):
+    """Ask the model for a JSON object, within the budget and one overall deadline.
+
+    ``timeout`` is a hard limit for the whole call: retries and the fallback model share it. Without it, each model
+    gets GRC_LLM_TIMEOUT_SEC. ``schema`` narrows what the model can write where the server supports that.
+    """
     system += ENGLISH_RULE
     base, model = settings()
     if not (base and model):
@@ -311,73 +384,120 @@ def complete_json(system, user, timeout=None, meter=None, operation="unspecified
     if not is_local(base) and os.environ.get("GRC_LLM_ALLOW_REMOTE") != "1":
         raise LLMError("Remote LLM endpoints need GRC_LLM_ALLOW_REMOTE=1 (synthetic data only)")
     meter = meter or DEFAULT_METER
-    snapshot = budget_snapshot(meter)
-    if not snapshot["allowed"]:
-        safe_record(meter, operation=operation, model=model, refs=refs, input_tokens=0, output_tokens=0,
-                    token_source="none", latency_ms=0, status="blocked_budget", cost=None, cost_kind=None)
-        raise LLMError(snapshot["message"])
-    timeout = timeout or timeout_seconds()
     models = [model] + [m for m in [os.environ.get("GRC_LLM_FALLBACK_MODEL")] if m and m != model]
-    key = cache_key(base, models, system, user) if os.environ.get("GRC_LLM_CACHE") != "0" else None
-    if key in CACHE:
-        content, run = CACHE[key]
-        safe_record(meter, operation=operation, model=run["model"], refs=refs, input_tokens=0, output_tokens=0,
-                    token_source="none", latency_ms=0, status="cached", cost=None, cost_kind=None, local=is_local(base))
+    per_request = min(timeout or timeout_seconds(), timeout_seconds())
+    deadline = time.monotonic() + (timeout or per_request * len(models))
+    ask = Request(base, models, system, user, per_request, deadline, meter, operation, refs, schema, max_tokens)
+    if not is_local(base):
+        return ask.run()
+    reused = ask.cached()
+    if reused is not None:
+        return reused
+    if not LOCAL_TURN.acquire(timeout=per_request):
+        ask.failed(model, "busy", "the local model was still answering another request", 0, last=True)
+        raise LLMError("LLM call failed: the local model is busy")
+    try:
+        return ask.run()
+    finally:
+        LOCAL_TURN.release()
+
+
+class Request:
+    """One question to the model: cache, budget, attempts, and one usage row for each model that was tried."""
+
+    def __init__(self, base, models, system, user, per_request, deadline, meter, operation, refs, schema, max_tokens):
+        self.base, self.models, self.system, self.user = base, models, system, user
+        self.per_request, self.deadline, self.meter = per_request, deadline, meter
+        self.operation, self.refs, self.schema, self.max_tokens = operation, refs, schema, max_tokens
+        self.key = cache_key(base, models, system, user) if os.environ.get("GRC_LLM_CACHE") != "0" else None
+
+    def record(self, model, status, latency=0, input_tokens=0, output_tokens=0, source="none", cost=None, cost_kind=None):
+        safe_record(self.meter, operation=self.operation, model=model, refs=self.refs, input_tokens=input_tokens,
+                    output_tokens=output_tokens, token_source=source, latency_ms=latency, status=status, cost=cost,
+                    cost_kind=cost_kind, local=is_local(self.base))
+
+    def failed(self, model, kind, detail, latency, last):
+        """Tokens of an unfinished call are unknown and stay 0; its time is real and counts as inference time."""
+        error = f"{model}: {kind}: {detail}"
+        HEALTH.update(last_error=error, last_error_at=now(), consecutive_failures=HEALTH["consecutive_failures"] + 1)
+        self.record(model, kind, latency)
+        safe_record_degradation(self.meter, self.operation, self.models[0], next(iter(self.models[1:]), None), error[:300],
+                                "deterministic_rules" if last else "fallback_model", self.refs)
+        return error
+
+    def cached(self):
+        if self.key not in CACHE:
+            return None
+        content, run = CACHE[self.key]
+        self.record(run["model"], "cached")
         value = Reply(json.loads(content))
         value.run = {**run, "cached": True}
         return value
-    last_error = None
-    fallback_model = next(iter(models[1:]), None)
-    for current in models:
-        started = time.monotonic()
-        attempts_used, failure, kind, content, usage = 0, None, None, None, {}
-        for _ in range(1 + retries() if current == model else 1):
-            attempts_used += 1
-            try:
-                content, usage = call(base, current, system, user, timeout)
-                failure = None
+
+    def run(self):
+        reused = self.cached()
+        if reused is not None:
+            return reused
+        snapshot = budget_snapshot(self.meter)
+        if not snapshot["allowed"]:
+            self.record(self.models[0], "blocked_budget")
+            raise LLMError(snapshot["message"])
+        last_error = None
+        for current in self.models:
+            last = current == self.models[-1]
+            if last_error and self.deadline - time.monotonic() < 1:
                 break
-            except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
-                failure = exc
-                kind = "timeout" if "timed out" in str(exc).casefold() or isinstance(exc, TimeoutError) else "error"
-        latency = round(1000 * (time.monotonic() - started))
-        if failure is not None:
-            last_error = f"{current}: {kind}: {failure}"
-            HEALTH.update(last_error=last_error, last_error_at=now(),
-                          consecutive_failures=HEALTH["consecutive_failures"] + 1)
-            safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=0, output_tokens=0,
-                        token_source="none", latency_ms=latency, status=kind, cost=None, cost_kind=None)
-            safe_record_degradation(meter, operation, model, fallback_model, last_error[:300],
-                                    "fallback_model" if current != models[-1] else "deterministic_rules", refs)
-            continue
-        if attempts_used > 1 and current == model:
-            safe_record_degradation(meter, operation, model, fallback_model,
-                                    f"{current}: retry succeeded after {attempts_used} attempts", "recovered_after_retry", refs)
+            started = time.monotonic()
+            attempts, failure, content, usage, cut = 0, None, None, {}, False
+            for _ in range(1 + retries() if current == self.models[0] else 1):
+                attempts += 1
+                left = max(1.0, min(self.per_request, self.deadline - time.monotonic()))
+                try:
+                    content, usage, cut = call(self.base, current, self.system, self.user, left, self.schema, self.max_tokens)
+                    failure = None
+                    break
+                except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
+                    failure = exc
+                    if not worth_retrying(exc) or self.deadline - time.monotonic() < 1:
+                        break
+            latency = round(1000 * (time.monotonic() - started))
+            if failure is not None:
+                last_error = self.failed(current, "timeout" if is_timeout(failure) else "error", failure, latency, last)
+                continue
+            if attempts > 1:
+                safe_record_degradation(self.meter, self.operation, self.models[0], next(iter(self.models[1:]), None),
+                                        f"{current}: retry succeeded after {attempts} attempts", "recovered_after_retry", self.refs)
+            return self.accept(current, content, usage, cut, latency)
+        raise LLMError(f"LLM call failed: {last_error}")
+
+    def accept(self, model, content, usage, cut, latency):
+        """Meter the finished call once, then check that the reply can be used."""
         if "prompt_tokens" in usage and "completion_tokens" in usage:
             input_tokens, output_tokens, source = usage["prompt_tokens"], usage["completion_tokens"], "measured"
         else:
-            input_tokens, output_tokens, source = (len(system) + len(user)) // 4, len(content) // 4, "estimated"
-        cost, cost_kind = estimate_cost(current, input_tokens, output_tokens)
-        HEALTH.update(last_ok_at=now(), consecutive_failures=0, last_latency_ms=latency, last_model=current)
-        safe_record(meter, operation=operation, model=current, refs=refs, input_tokens=input_tokens,
-                    output_tokens=output_tokens, token_source=source, latency_ms=latency,
-                    status="ok" if current == model else "ok_fallback_model", cost=cost, cost_kind=cost_kind,
-                    local=is_local(base))
+            input_tokens, output_tokens, source = (len(self.system) + len(self.user)) // 4, len(content) // 4, "estimated"
+        cost, cost_kind = estimate_cost(model, input_tokens, output_tokens)
+        HEALTH.update(last_ok_at=now(), consecutive_failures=0, last_latency_ms=latency, last_model=model)
+        self.record(model, "ok" if model == self.models[0] else "ok_fallback_model", latency, input_tokens, output_tokens,
+                    source, cost, cost_kind)
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
+        problem = "LLM reply was cut off at the output limit" if cut else None
         try:
-            value = json.loads(content)
-        except ValueError as exc:
-            raise LLMError("LLM did not return JSON") from exc
-        if not isinstance(value, dict):
-            raise LLMError("LLM did not return a JSON object")
-        if non_english(value):
-            raise LLMError("LLM reply was not in English")
+            value = None if cut else json.loads(content)
+        except ValueError:
+            value, problem = None, "LLM did not return JSON"
+        if not problem and not isinstance(value, dict):
+            problem = "LLM did not return a JSON object"
+        if not problem and non_english(value):
+            problem = "LLM reply was not in English"
+        if problem:
+            record_outcome(self.operation, "invalid_output", problem, self.refs, self.meter)
+            raise LLMError(problem)
         value = Reply(value)
-        value.run = {"model": current, "generated_at": now(), "latency_ms": latency, "input_tokens": input_tokens,
+        value.run = {"model": model, "generated_at": now(), "latency_ms": latency, "input_tokens": input_tokens,
                      "output_tokens": output_tokens, "cached": False}
-        if key:
-            while len(CACHE) >= CACHE_SIZE:
+        if self.key:
+            while CACHE and len(CACHE) >= CACHE_SIZE:
                 CACHE.pop(next(iter(CACHE)), None)
-            CACHE[key] = (content, value.run)
+            CACHE[self.key] = (content, value.run)
         return value
-    raise LLMError(f"LLM call failed: {last_error}")
