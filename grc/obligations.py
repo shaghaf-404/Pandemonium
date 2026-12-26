@@ -55,7 +55,7 @@ PLACES.update({
 })
 PLACE = r"(?:the\s+)?(?:(?:territory|borders|boundaries|jurisdiction)\s+of\s+(?:the\s+)?)?(?P<place>" + "|".join(
     sorted(map(re.escape, PLACES), key=len, reverse=True)) + r")\b(?!\s+(?:office|manager|code|club))"
-MORE_PLACES = re.compile(r"\s*(?:,|,?\s*(?:or|and))\s+(?:in\s+|within\s+)?" + PLACE)
+MORE_PLACES = re.compile(r"\s*(?:,(?:\s*(?:or|and))?|or|and)\s+(?:in\s+|within\s+)?" + PLACE)
 OUTSIDE = re.compile(r"\b(?:outside(?:\s+of)?|beyond|other\s+than(?:\s+in)?|except\s+(?:in|within))\s+" + PLACE)
 INSIDE = re.compile(r"\b(?:inside|within|in)\s+" + PLACE)
 LEAVE = re.compile(r"\bleav(?:e|es|ing)\s+" + PLACE)

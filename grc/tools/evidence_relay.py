@@ -7,8 +7,9 @@ client's own computer and point the client at it:
     PANDEMONIUM_GRC_URL=http://127.0.0.1:8770        (Blue)      PANDEMO_GRC_URL=http://127.0.0.1:8770   (Red)
 
 It listens on loopback only, forwards GET requests under /api/v1/ and POST requests to the two evidence endpoints, and
-refuses everything else. It never logs the token or a request body. Whoever can reach the loopback port can submit
-evidence as this service, so run it only on a computer the team trusts. It does not encrypt the link to GRC.
+refuses everything else. A web page that is open on this computer cannot use it: requests from a browser, for another
+host name or with another content type than JSON are refused. It never logs the token or a request body. Any program that
+can reach the loopback port can submit evidence as this service, so run it only on a computer the team trusts. It does not encrypt the link to GRC.
 """
 
 import argparse
@@ -23,6 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 EVIDENCE = {"/api/v1/findings", "/api/v1/incidents"}
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY = 1_048_576
 TIMEOUT_SEC = 30
 
@@ -65,8 +67,18 @@ class Relay(BaseHTTPRequestHandler):
             return
         self.reply(status, body)
 
+    def from_client(self):
+        """A program on this computer. A browser names the page in Origin, and a rebound DNS name shows in Host."""
+        try:
+            host = urlsplit("//" + self.headers.get("Host", "")).hostname
+        except ValueError:
+            return False
+        return host in LOOPBACK and self.headers.get("Origin") is None
+
     def do_GET(self):
-        if urlsplit(self.path).path.startswith("/api/v1/"):
+        if not self.from_client():
+            self.refuse(403, "only direct requests from this computer are relayed")
+        elif urlsplit(self.path).path.startswith("/api/v1/"):
             self.forward()
         else:
             self.refuse(404, "only /api/v1/ is relayed")
@@ -75,6 +87,9 @@ class Relay(BaseHTTPRequestHandler):
         size = self.headers.get("Content-Length", "")
         if not size.isdigit() or not 0 < int(size) <= MAX_BODY:
             self.refuse(413, "expected a body of at most 1 MiB")
+        elif not self.from_client() or self.headers.get_content_type() != "application/json":
+            self.rfile.read(int(size))
+            self.refuse(403, "only direct JSON requests from this computer are relayed")
         elif self.path not in EVIDENCE:
             self.rfile.read(int(size))
             self.refuse(403, "only findings and incidents are relayed")

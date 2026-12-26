@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0* and the *Integrated Cybersecurity Capstone Projects* handout.
-Last full run: **385 tests on 2026-12-26, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
+Last full run: **391 tests on 2026-12-26, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
 
 | Label | Meaning |
 |---|---|

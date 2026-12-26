@@ -98,7 +98,8 @@ Paths, bodies and all earlier answers stay the same. The new answers are 401 and
 | 3 | Integration owner | The orchestrator and any script that posts evidence need the same header | Its rounds fail with 401 |
 | 4 | All | One joint rehearsal in `required` mode, then use `compose.rbac.yml` with the root stack | The root stack stays in development mode |
 
-The relay listens on 127.0.0.1 only, passes reads and the two evidence calls, and nothing else:
+The relay listens on 127.0.0.1 only, passes reads and the two evidence calls, and nothing else. A web page open on the same computer cannot use it: a request
+with an `Origin` header, another `Host` than loopback, or a body that is not `application/json` gets 403:
 
 ```bash
 GRC_SERVICE_TOKEN_FILE=~/.grc/svc-blue.token python grc/tools/evidence_relay.py --grc http://192.168.100.40:8765 --port 8770
@@ -109,4 +110,4 @@ namespace (`docker run --network container:<client>`) or use step 2a.
 
 Details for each team: [Blue](handoff/Blue_Evidence_and_XAI_Handoff.md), [Red](handoff/Red_Interoperability_Handoff.md).
 
-Tests: `test_service_auth.py` (18), `test_demo.py`, and a Docker run in [GRC_Test_Report.md](GRC_Test_Report.md).
+Tests: `test_service_auth.py` (20), `test_demo.py`, and a Docker run in [GRC_Test_Report.md](GRC_Test_Report.md).

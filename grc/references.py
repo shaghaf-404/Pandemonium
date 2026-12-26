@@ -9,11 +9,13 @@ whether the framework has no such reference at all. Only references are matched 
 import re
 
 # How a text names a framework. The version is part of the name, so "v4.0.1" or "2016/679" is never read as a reference.
+# Questions come from anyone, so separators are one character class: several optional spaces in a row would let a long run
+# of spaces be split in countless ways and block the server.
 NAMES = {
     "GDPR": r"(?:\b(?:EU|UK)\s+)?\bGDPR\b|\b(?:EU\s+)?general data protection regulation\b(?:\s*\((?:GDPR|EU)\))?(?:\s*2016/679)?|"
             r"\bregulation\s+\(EU\)\s*(?:no\.?\s*)?2016/679\b",
-    "ISO27001": r"(?:\bISO\s*/?\s*(?:IEC)?\s*[-:]?\s*|\b)27001\b(?:\s*[:-]\s*20\d\d)?",
-    "ISO42001": r"(?:\bISO\s*/?\s*(?:IEC)?\s*[-:]?\s*|\b)42001\b(?:\s*[:-]\s*20\d\d)?",
+    "ISO27001": r"(?:\bISO[\s/:-]*(?:IEC[\s/:-]*)?|\b)27001\b(?:\s*[:-]\s*20\d\d)?",
+    "ISO42001": r"(?:\bISO[\s/:-]*(?:IEC[\s/:-]*)?|\b)42001\b(?:\s*[:-]\s*20\d\d)?",
     "NIST80053": r"(?:\bNIST\s*)?(?:\bSP\s*)?\b800-53\b(?:\s*,?\s*rev(?:ision)?\.?\s*\d)?",
     "NIST80030": r"(?:\bNIST\s*)?(?:\bSP\s*)?\b800-30\b(?:\s*,?\s*rev(?:ision)?\.?\s*\d)?",
     "PCIDSS": r"\bPCI(?:[\s-]*DSS)?\b(?:\s*,?\s*(?:v|version\s*)\.?\s*\d(?:\.\d)*)?",

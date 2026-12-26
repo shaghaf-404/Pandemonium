@@ -19,7 +19,7 @@ picture only if the screen changes. Never edit numbers into an image.
 | `breach.png` | Breach notification | Draft notice, not sent |
 | `aar.png` | After-action reviews | Response times, supplier SLA, why Blue detected it, corrective actions |
 
-To take on the demo laptop: `docker compose ps` showing `(healthy)`, the test run (`Ran 385 tests ... OK`) and, if Ollama is
+To take on the demo laptop: `docker compose ps` showing `(healthy)`, the test run (`Ran 391 tests ... OK`) and, if Ollama is
 installed, the AI governance page with the model online.
 
 Captured in EVE-NG on 2026-12-26, in `../eve-ng/screenshots/` (explained in `../eve-ng/README.md`):
