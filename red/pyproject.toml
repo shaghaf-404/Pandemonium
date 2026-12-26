@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pandemonium-red"
 version = "0.3.3"
-description = "AI-driven offensive security agent for the Pandemonium cyber-range (CNC 418)"
+description = "Console-driven red-team agent for the Pandemonium cyber-range: web, API, access-control (with Scenario-Driven Counterfactual Testing) and LLM/RAG attack engines, run from one interactive console against an allowlisted Docker lab."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Sheghaf Faraj" }]
-keywords = ["security", "red-team", "offensive", "ai", "cyber-range", "pentest"]
+keywords = ["security", "red-team", "offensive", "ai", "cyber-range", "pentest", "console", "access-control", "sdct", "llm", "api-security"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Education",
