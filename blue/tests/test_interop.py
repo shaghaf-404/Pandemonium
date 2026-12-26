@@ -4,11 +4,13 @@ The GRC tests start GRC's own server (grc/server.py) on a free port with a
 throw-away database, so a field-name mismatch between the two sides fails
 here, not in the demo.
 """
+import io
 import json
 import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -134,6 +136,46 @@ def test_outage_queues_then_flush_delivers_in_order(grc_url, tmp_path):
     assert risk["asset_id"] == "WEB-01"
 
 
+class _Answer:
+    def __init__(self, status):
+        self.status = status
+
+    def read(self):
+        return b"{}"
+
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *a: None
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_missing_token_keeps_the_incident_until_the_token_is_set(tmp_path, status):
+    seen = []
+
+    def signed_in_grc(req, timeout):
+        seen.append(req.get_header("Authorization"))
+        if seen[-1] != "Bearer blue-test-token":
+            raise urllib.error.HTTPError(req.full_url, status, "no", {}, io.BytesIO(b'{"error": "needs a service token"}'))
+        return _Answer(201)
+
+    kw = {"state_dir": tmp_path, "opener": signed_in_grc}
+    first = GrcClient("http://grc.test", **kw)
+    d = first.post_incident(_incident("inc-t1"))
+    assert (d.status, d.http) == ("queued", status) and grc_mod.TOKEN_ENV in d.detail
+    assert first.status()["rejected"] == 0
+    signed = GrcClient("http://grc.test", token="blue-test-token", **kw)
+    assert [x.status for x in signed.flush()] == ["delivered"] and signed.status()["queued"] == 0
+    assert seen == [None, "Bearer blue-test-token"]
+    assert "blue-test-token" not in repr(signed) + "".join(p.read_text() for p in tmp_path.iterdir())
+
+
+def test_token_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv(grc_mod.URL_ENV, "http://grc.test")
+    monkeypatch.setenv(grc_mod.TOKEN_ENV, " abc ")
+    assert GrcClient.from_env().token == "abc"
+    monkeypatch.setenv(grc_mod.TOKEN_ENV, "")
+    assert GrcClient.from_env().token is None
+
+
 def test_case_report_sends_incident_with_xai_to_grc(grc_url, tmp_path, soar):
     cid = abuse._case(soar, EXT, "lab")
     case = soar.store.case(cid)
@@ -162,10 +204,13 @@ ML = {"detection_id": "det-2", "layer": "ml", "detector": "ml:xgb",
                       "top_features": [{"feature": "src_dports_300", "value": 40.0, "shap": 1.4}]}}
 HONEY = {"detection_id": "det-3", "layer": "deception", "detector": "sigma:h", "rule_title": "Honey account used",
          "explanation": {"kind": "rule", "matched": {"user": "svc-backup"}}}
+SENSOR = {"detection_id": "det-4", "layer": "sensor", "detector": "sensor:suricata:2010937", "rule_title": "ET SCAN",
+          "explanation": {"kind": "sensor", "sensor": "suricata", "rule": "ET SCAN"}}
 
 
 @pytest.mark.parametrize("dets,kind,score", [([RULE], "correlation", None), ([ML], "ml", 0.95),
-                                             ([ML, RULE], "correlation", 0.95), ([HONEY], "deception", None)])
+                                             ([ML, RULE], "correlation", 0.95), ([HONEY], "deception", None),
+                                             ([SENSOR], "rule", None)])
 def test_xai_explanation_fits_grc_schema(dets, kind, score):
     xai = report.xai_explanation(dets, {"playbook": "block_ip_edge", "reason": "External attacker."})
     assert (xai["kind"], xai.get("score")) == (kind, score)

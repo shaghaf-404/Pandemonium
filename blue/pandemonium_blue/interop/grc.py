@@ -14,6 +14,8 @@ Failure handling (E08-01):
 * GRC down, a timeout or a 5xx: the incident goes to ``var/grc/outbox.jsonl``
   and is sent again, in order, by :meth:`GrcClient.flush` (``pandemonium-blue
   grc flush``, and before every new send).
+* 401 or 403 (GRC wants Blue's service token, or a different one): queued as
+  well, because the setting is wrong and not the record.
 * 422 or 400 (GRC's schema check refused it) or 409 (GRC already holds a
   different record under that id): the incident is parked in
   ``var/grc/rejected.jsonl`` with GRC's reason and never retried blindly.
@@ -40,6 +42,8 @@ from ..replay.compose import BLUE_DIR
 VAR = BLUE_DIR / "var" / "grc"
 ASSETS_FILE = BLUE_DIR / "configs" / "assets" / "lab-assets.json"
 URL_ENV = "PANDEMONIUM_GRC_URL"
+#: Blue's service token (``svc-blue``) for a GRC with sign-in. Optional; never logged or written to a file.
+TOKEN_ENV = "PANDEMONIUM_GRC_TOKEN"
 #: SRS criticality tiers 1 to 4 and the names in contracts/schemas/common.schema.json.
 TIER_BY_LEVEL = {1: "critical", 2: "high", 3: "medium", 4: "low"}
 LEVEL_BY_TIER = {v: k for k, v in TIER_BY_LEVEL.items()}
@@ -47,6 +51,7 @@ KPI_COLS = ["exercise_run_id", "incident_id", "asset_id", "criticality_tier", "s
             "explanation", "containment_action", "residual_status", "approved_by", "mttd_sec", "mttc_sec", "mttr_sec",
             "retested_findings", "retest", "risk_before", "risk_after"]
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
+AUTH_STATUSES = {401, 403}
 
 
 class GrcError(RuntimeError):
@@ -60,6 +65,14 @@ def grc_url() -> str | None:
         load_secrets()
     url = (os.environ.get(URL_ENV) or "").strip().rstrip("/")
     return url or None
+
+
+def grc_token() -> str | None:
+    """Blue's GRC service token, or None when GRC runs without sign-in."""
+    if TOKEN_ENV not in os.environ:
+        from ..soar.config import load_secrets
+        load_secrets()
+    return (os.environ.get(TOKEN_ENV) or "").strip() or None
 
 
 def tier_level(tier: str | None) -> int | None:
@@ -112,6 +125,7 @@ class GrcClient:
     base_url: str | None = None
     timeout: float = 5.0
     state_dir: Path = VAR
+    token: str | None = field(default=None, repr=False)
     #: Test seam: ``opener(request, timeout)`` like ``urllib.request.urlopen``.
     opener: Callable[..., Any] = field(default=urllib.request.urlopen, repr=False)
 
@@ -122,7 +136,7 @@ class GrcClient:
 
     @classmethod
     def from_env(cls, **kw) -> "GrcClient":
-        return cls(base_url=grc_url(), **kw)
+        return cls(base_url=grc_url(), token=grc_token(), **kw)
 
     @property
     def standalone(self) -> bool:
@@ -166,6 +180,8 @@ class GrcClient:
         data = None if body is None else json.dumps(body, allow_nan=False).encode()
         req = urllib.request.Request(self.base_url + path, data=data, method=method,
                                      headers={"Content-Type": "application/json", "Accept": "application/json"})
+        if self.token:                                 # unredirected: never passed on to another host
+            req.add_unredirected_header("Authorization", f"Bearer {self.token}")
         try:
             with self.opener(req, timeout=self.timeout) as resp:
                 raw = resp.read()
@@ -295,6 +311,8 @@ class GrcClient:
                             "stored by GRC" if status == 201 else "GRC already had this exact record")
         if status in RETRY_STATUSES:
             return Delivery(iid, "queued", status, f"GRC answered {status}; will retry")
+        if status in AUTH_STATUSES:
+            return Delivery(iid, "queued", status, f"GRC refused Blue's sign-in ({status}); check {TOKEN_ENV}")
         kind = "conflict" if status == 409 else "rejected"
         self._append(self.rejected_file, {"at": _now(), "http": status, "reason": reason, "incident": record})
         return Delivery(iid, kind, status, reason or f"GRC answered {status}")

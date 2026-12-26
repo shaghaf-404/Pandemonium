@@ -334,7 +334,9 @@ pandemonium-blue srs-export events.jsonl out.jsonl   # events in the SRS canonic
 ```
 
 Set `PANDEMONIUM_GRC_URL` (or put it in `var/soar/range.env`). Without it Blue
-runs standalone and writes incidents to `var/grc/standalone.jsonl`. Field
+runs standalone and writes incidents to `var/grc/standalone.jsonl`. If GRC runs with
+sign-in, also set `PANDEMONIUM_GRC_TOKEN` to the `svc-blue` token from GRC. With a missing
+or wrong token the incidents wait in the outbox. Field
 mapping: [docs/srs-event-schema.md](docs/srs-event-schema.md).
 
 ## Live test on this PC, outside Docker

@@ -1,0 +1,5 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.ps1 text eol=crlf
+# step3-logging.ps1 checks this file's SHA-256, so git must not change its line endings
+lab-tests/sysmonconfig-export.xml -text -whitespace

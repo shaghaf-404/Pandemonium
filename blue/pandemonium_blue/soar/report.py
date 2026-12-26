@@ -203,13 +203,17 @@ def xai_explanation(detections: list[dict[str, Any]], action: dict[str, Any] | N
     first = next((d for d in detections if (d.get("explanation") or {}).get("kind") != "ml"), ml)
     ex, mlx = first.get("explanation") or {}, (ml or {}).get("explanation") or {}
     kind = "deception" if first.get("layer") == "deception" else ex.get("kind") or first.get("layer")
+    matched = ex.get("matched")
+    if kind == "sensor":                               # a Suricata or Zeek alert is a rule that fired in the sensor
+        kind = "rule"
+        matched = {k: str(ex[k]) for k in ("sensor", "rule") if ex.get(k)}
     said = [_why(first)] + ([_why(ml)] if ml and ml is not first else [])
     out: dict[str, Any] = {
         "summary": _brief(" ".join(said), 2000),
         "kind": kind if kind in ("rule", "correlation", "ml", "deception") else None,
         "detector": _brief(str(first.get("detector") or ""), 200),
         "rule_title": _brief(str(first.get("rule_title") or ""), 300),
-        "matched": dict(list(ex["matched"].items())[:8]) if isinstance(ex.get("matched"), dict) else None,
+        "matched": dict(list(matched.items())[:8]) if isinstance(matched, dict) else None,
         "model": mlx.get("model"),
         "score": mlx.get("score") if _number(mlx.get("score")) else None,
         "threshold": next((t for t in (mlx.get("threshold"), ex.get("threshold")) if _number(t)), None),

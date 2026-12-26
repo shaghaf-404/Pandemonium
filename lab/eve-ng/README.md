@@ -10,7 +10,7 @@ The isolated cyber range that Red attacks, Blue defends and GRC governs.
 - `pandemonium_vpn_setup.md` — ZeroTier VPN that joins the 3 EVE hosts into one lab.
 - `topology/` for the EVE-NG export (`.unl`) of the full lab.
 - `configs/` for node configs (FortiGate, OPNsense, vIOS switch, Windows and Linux hosts).
-- `ip-plan.md` for the address plan below, kept in sync with Red's allowlist.
+- `ip-plan.md` — Blue's static addresses, and what teammates can reach.
 
 ## Zones (matches `red/config/allowlist.example.yaml`)
 

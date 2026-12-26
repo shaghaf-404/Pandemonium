@@ -1,0 +1,60 @@
+# APP-01 on Blue's EVE host. The two services and the network come from lab/targets/compose.yaml and lab/eve-ng/compose.eve-servers.yaml.
+name: pandemonium-app
+services:
+  app-01:
+    image: pandemonium-targets:0.1.0
+    restart: 'no'
+    read_only: true
+    cap_drop: &id001
+    - ALL
+    security_opt: &id002
+    - no-new-privileges:true
+    pids_limit: 128
+    init: true
+    hostname: app-01
+    command:
+    - access_control_app.py
+    - vulnerable
+    - --host
+    - 0.0.0.0
+    - --port
+    - '80'
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import socket; socket.create_connection(('127.0.0.1', 80), 2).close()
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      lab-servers:
+        ipv4_address: 10.10.30.20
+    pull_policy: never
+  app-01-api:
+    image: pandemonium-targets:0.1.0
+    restart: 'no'
+    read_only: true
+    cap_drop: *id001
+    security_opt: *id002
+    pids_limit: 128
+    init: true
+    command:
+    - vuln_api.py
+    - vulnerable
+    - --host
+    - 0.0.0.0
+    - --port
+    - '8090'
+    network_mode: service:app-01
+    pull_policy: never
+networks:
+  lab-servers:
+    driver: macvlan
+    driver_opts:
+      parent: pnet7
+    ipam:
+      config:
+      - subnet: 10.10.30.0/24
+        gateway: 10.10.30.1
