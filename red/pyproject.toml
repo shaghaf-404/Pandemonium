@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pandemonium-red"
-version = "0.3.2"
+version = "0.3.3"
 description = "AI-driven offensive security agent for the Pandemonium cyber-range (CNC 418)"
 readme = "README.md"
 requires-python = ">=3.10"

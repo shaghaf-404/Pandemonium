@@ -18,6 +18,7 @@ Every command also works one-shot for scripting, e.g. `pandemo demo`.
 from __future__ import annotations
 
 import argparse
+import shlex
 import json
 import os
 import sys
@@ -149,6 +150,9 @@ HELP = """commands:
   status             show what's connected (Ollama, HexStrike) and current settings
   demo               run a full multi-step attack chain on built-in mock data
   run                run one real round (independent attempts)
+  lab <up|down|status|configs>        bring the Docker victim lab up/down (needs Docker)
+  webcheck <url>                      run the Web & Session engine
+  apicheck <url> --config <json>      run the Mobile Backend & API engine
   accesscheck <url> --config <json>   run the access-control engine
   llmcheck [url] --fixture <profile>  run the LLM & RAG engine on a synthetic app
   llmcheck [url] --config <json>      run the LLM & RAG engine on configured endpoints
@@ -162,6 +166,7 @@ HELP = """commands:
   check <target>     check one target against the allowlist
   allow              show the active allowlist
   clear              redraw the banner
+  version            print the version
   help               this help
   exit               leave the console"""
 
@@ -708,14 +713,6 @@ def _run_llmcheck(settings: dict, allowlist, args) -> int:
             server.server_close()
 
 
-def _console_llmcheck(settings: dict, allowlist, arg: str) -> int:
-    """Console entry point: `llmcheck [profile]` runs the fixture corpus."""
-    profile = (arg or "vulnerable-chatbot").strip()
-    args = argparse.Namespace(fixture=profile, config="", target="",
-                              asset_id="AI-LOCAL", timeout=5.0)
-    return _run_llmcheck(settings, allowlist, args)
-
-
 def _status(settings: dict, allowlist) -> None:
     nets = len(allowlist.networks)
     print(_dim("  allowlist ") + f"loaded ({nets} network{'s' if nets != 1 else ''})")
@@ -800,8 +797,22 @@ def _console(allowlist_path: Path) -> int:
             _run_chess(settings, allowlist, demo=False)
         elif cmd == "targets":
             _targets(settings, allowlist)
-        elif cmd == "llmcheck":
-            _console_llmcheck(settings, allowlist, arg)
+        elif cmd in ("lab", "webcheck", "apicheck", "accesscheck", "llmcheck"):
+            # Console commands share the one-shot CLI code path, so the console is a complete interface.
+            tokens = shlex.split(arg)
+            if cmd == "llmcheck":
+                if not tokens:
+                    tokens = ["--fixture", "vulnerable-chatbot"]
+                elif not tokens[0].startswith("-") and "://" not in tokens[0]:
+                    tokens = ["--fixture", *tokens]
+            try:
+                main([cmd, *tokens])
+            except SystemExit:
+                pass
+            except Exception as exc:  # keep the console alive if an engine errors
+                print(_bad(f"  {cmd} failed: {exc}"))
+        elif cmd == "version":
+            print(f"pandemo {__version__}")
         elif cmd == "brain":
             if arg in ("rule", "llm"):
                 settings["brain"] = arg

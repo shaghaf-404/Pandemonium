@@ -81,11 +81,8 @@ def render(version: str = "0.1.0", allowlist: str | None = None, color: bool | N
         lines.append(_LEFT + _c(row, code, on))
     lines.append("")
     panel = [
-        (f"the red agent  ·  CNC 418  ·  v{version}", _INK),
-        ("lab-only · allowlist-enforced · verify-before-report", _INK2),
+        ("the red agent     Sheghaf", _INK),
     ]
-    if allowlist:
-        panel.append((f"allowlist: {allowlist}", _INK2))
     lines += _box(panel, on)
     lines.append("")
 

@@ -17,6 +17,27 @@ pandemo llmcheck    --fixture vulnerable-chatbot
 pandemo lab down                     # stop the victims
 ```
 
+### Everything from one console
+
+Or drive the **whole** workflow from the interactive console — run `pandemo`
+with no arguments and work from the `pandemo>` prompt:
+
+```text
+pandemo
+pandemo> lab up
+pandemo> lab configs
+pandemo> webcheck    http://127.0.0.1:3000/
+pandemo> apicheck    http://127.0.0.1:8090/ --config lab-api.json
+pandemo> accesscheck http://127.0.0.1:8080/ --config lab-identities.json
+pandemo> llmcheck    --fixture vulnerable-chatbot
+pandemo> lab down
+pandemo> exit
+```
+
+Every command works both one-shot (`pandemo <command>`) and inside the console,
+so the console alone is a complete interface. Type `help` inside it for the full
+list.
+
 `pandemo` **drives** Docker, it does not contain it: the host needs Docker Engine
 (with the Compose plugin). `pandemo lab up` pulls one prebuilt image from the
 registry and publishes the deliberately-vulnerable apps on `127.0.0.1`, so the
