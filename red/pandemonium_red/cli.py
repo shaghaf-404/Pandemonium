@@ -147,28 +147,40 @@ def _prompt() -> str:
 
 
 HELP = """commands:
-  status             show what's connected (Ollama, HexStrike) and current settings
-  demo               run a full multi-step attack chain on built-in mock data
-  run                run one real round (independent attempts)
-  lab <up|down|status|configs>        bring the Docker victim lab up/down (needs Docker)
-  webcheck <url>                      run the Web & Session engine
-  apicheck <url> --config <json>      run the Mobile Backend & API engine
-  accesscheck <url> --config <json>   run the access-control engine
-  llmcheck [url] --fixture <profile>  run the LLM & RAG engine on a synthetic app
-  llmcheck [url] --config <json>      run the LLM & RAG engine on configured endpoints
-  campaign           run a real multi-step attack chain (recon -> web scan)
-  chess              run the multi-round closed loop + write an audit ledger
-  targets            list the targets in scope, most critical first
-  brain [rule|llm]   show or switch the planner (llm needs Ollama)
-  model <name>       set the LLM model name (e.g. llama3)
-  mode [standalone|integrated]   show or switch where findings go
-  evade [on|off]     toggle WAF evasion retries (E01)
-  check <target>     check one target against the allowlist
-  allow              show the active allowlist
-  clear              redraw the banner
-  version            print the version
-  help               this help
-  exit               leave the console"""
+
+  the lab (Docker victims):
+    lab up                              start the victim containers (needs Docker)
+    lab configs                         write ready-to-run configs into this folder
+    lab status                          show which victims are running
+    lab down                            stop and remove the victims
+
+  attack engines (run against the lab):
+    webcheck <url>                      Web & Session                   [M02-02]
+    apicheck <url> --config <json>      Mobile Backend & API            [M02-05]
+    accesscheck <url> --config <json>   Business Logic & Access Control [M02-03]
+    llmcheck [url] --fixture <profile>  LLM & RAG on a synthetic app    [M02-04]
+    llmcheck [url] --config <json>      LLM & RAG on configured endpoints
+
+  planner rounds:
+    demo                                full attack chain on mock data (sends nothing)
+    run                                 one real round (independent attempts)
+    campaign                            real multi-step chain (recon -> web scan)
+    chess                               multi-round closed loop + audit ledger
+
+  settings & info:
+    status                              what's connected (Ollama, HexStrike) + settings
+    targets                             in-scope targets, most critical first
+    brain [rule|llm]                    show / switch the planner (llm needs Ollama)
+    model <name>                        set the LLM model name (e.g. llama3)
+    mode [standalone|integrated]        show / switch where findings go
+    evade [on|off]                      toggle WAF evasion retries (E01)
+    check <target>                      check one target against the allowlist
+    allow                               show the active allowlist
+    version                             print the version
+
+    clear                               redraw the banner
+    help                                this help
+    exit                                leave the console"""
 
 
 def _default_settings() -> dict:
@@ -769,7 +781,15 @@ def _console(allowlist_path: Path) -> int:
     allowlist = _resolve_allowlist(allowlist_path)
     settings = _default_settings()
     print(banner.render(version=__version__, allowlist=str(allowlist_path)))
-    print(f"  type {chr(39)}help{chr(39)} for commands, {chr(39)}demo{chr(39)} to see it run, {chr(39)}exit{chr(39)} to quit\n")
+    print("  Welcome — a lab-only agent that attacks the bundled Docker victims.")
+    print()
+    print("  Quick start:")
+    print("    1) lab up        " + _dim("start the Docker victim lab (needs Docker)"))
+    print("    2) lab configs   " + _dim("write ready-to-run configs into this folder"))
+    print("    3) attack        " + _dim("webcheck | apicheck | accesscheck | llmcheck"))
+    print("    4) lab down      " + _dim("stop the victims when you are done"))
+    print()
+    print(_dim(f"  type {chr(39)}help{chr(39)} for all commands | {chr(39)}demo{chr(39)} for a safe dry-run | {chr(39)}exit{chr(39)} to quit") + "\n")
     while True:
         try:
             line = input(_prompt()).strip()
