@@ -17,7 +17,7 @@ capstone handout.
 
 | Result | Value | Kind of evidence |
 |---|---|---|
-| Automated GRC tests | 393 passed, 0 failed, 0 skipped | Measured, 2026-12-26 |
+| Automated GRC tests | 401 passed, 0 failed, 0 skipped | Measured, 2026-12-26 |
 | Risk on WEB-01 after a finding and a containment | 8, then 20, then 8 (60 % lower) | Synthetic exercise |
 | Asset profile API | p95 2.1 ms; the SRS allows 500 ms | Measured, 1,000 requests |
 | Local AI, current model (qwen2.5:1.5b) | 27 of 29 scored questions as expected | Measured, small synthetic set |
@@ -215,7 +215,7 @@ hash saved outside GRC.
 
 | | Before the GRC work | Before the final review | Now |
 |---|---|---|---|
-| Tests discovered / passed / failed / skipped | 53 / 53 / 0 / 0 | 251 / 251 / 0 / 0 | **393 / 393 / 0 / 0** |
+| Tests discovered / passed / failed / skipped | 53 / 53 / 0 / 0 | 251 / 251 / 0 / 0 | **401 / 401 / 0 / 0** |
 
 The 142 new tests cover polarity, service identities, inventories, exact references, model time limits, audit anchors, cost and the timeline. No test was removed. One old
 expectation changed, because it described the old reading of a prohibition. All 23 dashboard pages opened in Chrome at desktop and phone

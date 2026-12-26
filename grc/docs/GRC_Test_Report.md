@@ -8,11 +8,11 @@ the EVE-NG section.
 
 | Item | Result |
 |---|---|
-| Tests discovered | 393 |
-| Passed | 393 |
+| Tests discovered | 401 |
+| Passed | 401 |
 | Failed | 0 |
 | Skipped | 0 |
-| New tests | 142 since the 251 before: 80 in the final SRS review, 54 in the AI retrieval and FinOps review, 6 after the security review and 2 for the audit order |
+| New tests | 150 since the 251 before: 80 in the final SRS review, 54 in the AI retrieval and FinOps review, 6 after the security review, 2 for the audit order and 8 for AI governance, mapping review, MFA scope and compliance drift |
 | Existing tests removed | 0 |
 | Existing tests changed | 1, listed below |
 | Command | `python3 -m unittest discover -s grc/tests` |
@@ -37,7 +37,8 @@ the EVE-NG section.
 | Final SRS review | 331 | 331 | 0 | 0 |
 | With the AI retrieval and FinOps review | 385 | 385 | 0 | 0 |
 | With the fixes from the security review of pull request 60 | 391 | 391 | 0 | 0 |
-| **Current**, with refusals audited before the answer | **393** | **393** | **0** | **0** |
+| With refusals audited before the answer | 393 | 393 | 0 | 0 |
+| **Current**, with AI governance, mapping review, MFA scope and compliance drift fixes | **401** | **401** | **0** | **0** |
 
 Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
 24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
@@ -56,7 +57,7 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | `test_english_regulation.py` | 16 | Refusal of other languages, English obligations, localisation and erasure conflicts, citations, scanned English |
 | `test_evaluation.py` | 8 | 38-question set, scoring, stand-in models (ideal, invented, timeout), stored result files |
 | `test_finops.py` | 16 | Per-run and per-module metering, monthly budgets, unpriced calls, local cost not shown as free, FinOps page |
-| `test_governance_srs.py` | 15 | Policy approval, AI register, conflict review, optimizer, recovery ranking, after-action review, safe 503 |
+| `test_governance_srs.py` | 18 | Policy approval, AI register, conflict review, optimizer, recovery ranking, after-action review, safe 503 |
 | `test_ingest_rag.py` | 18 | PDF, OCR, 200 pages, broken files, duplicates, grounding, exact references, injection, budget, fallback, timeout |
 | `test_install.py` | 3 | Fresh database, repeat initialisation, start from an empty directory |
 | `test_integration_blue.py` | 9 | Full lifecycle with Blue's incident builder and its explanation, repeats, order, late evidence, stalled client, restart |
@@ -68,7 +69,11 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | `test_quality.py` | 16 | Gate pass, fail, no data and not applicable; citations, explanations, confidence; recorded checks; fallback |
 | `test_rbac.py` | 14 | Approvals, separation of duties, rationale, rejection, forged fields, tampering |
 | `test_server.py` | 24 | Contracts, repeats, order, malformed input, treatment lifecycle, regulation mapping, removed endpoints |
+| `test_references.py` | 32 | Exact references, refusals, claim checks, knowledge base |
+| `test_ai_reliability.py` | 26 | AI reliability checks from the AI retrieval and FinOps review |
 | `test_service_auth.py` | 22 | Missing, wrong, expired and retired tokens; service and human permissions; repeats; invalid data; no secrets in logs; relay |
+| `test_drift_scope.py` | 2 | Compliance drift: a web finding does not imply facility entry; facility entry stays mappable |
+| `test_access_scope.py` | 3 | MFA and access scope: equal scope, narrower scope, AI equivalence kept as a proposal |
 | `test_sla.py` | 10 | Valid, invalid, incomplete and ambiguous SLAs; PDF pages; asset comparison; review; permissions |
 | `test_srs.py` | 12 | SARIF, unverified rejection, breach clocks, audit chain, traceability, workspaces |
 | `test_team_registry.py` | 5 | Proposed team asset list: strict validation, zones, agreement with Blue's list |
