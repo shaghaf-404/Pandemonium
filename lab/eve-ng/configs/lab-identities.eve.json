@@ -1,0 +1,40 @@
+{
+  "login_url": "http://10.10.30.20/login",
+  "accounts": [
+    {
+      "username": "alice",
+      "password": "alice-lab-pass",
+      "role": "user",
+      "owns": [
+        "1001"
+      ]
+    },
+    {
+      "username": "bob",
+      "password": "bob-lab-pass",
+      "role": "user",
+      "owns": [
+        "1002",
+        "2000"
+      ]
+    },
+    {
+      "username": "admin",
+      "password": "admin-lab-pass",
+      "role": "admin",
+      "owns": [
+        "9001"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "name": "alice-resource",
+      "template": "http://10.10.30.20/resource/{object_id}",
+      "object_id": "1001",
+      "own_object_id": "1002",
+      "owner": "alice",
+      "attacker": "bob"
+    }
+  ]
+}

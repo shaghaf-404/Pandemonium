@@ -49,6 +49,7 @@ Net (internet) ── RED-EXT-01, SIM-EXT   (external attackers)
 | `WEB-01` | Vulnerable web app (XSS, SQLi, SSRF, session, CORS) | M02-02 |
 | `APP-01` | Business logic / access control (IDOR, BOLA, priv-esc) | M02-03 |
 | `AI-01` | LLM / RAG target | M02-04 |
+| `BOOK-01` | Booking workflow victim (SDCT business-logic counterfactuals) | M02-03 |
 | `APP-01` / `WEB-01` | API surface (OpenAPI, GraphQL, JWT) | M02-05 |
 
 Zone ↔ Pandemonium component:

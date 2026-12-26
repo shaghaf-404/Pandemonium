@@ -1,0 +1,21 @@
+{
+  "login_url": "http://10.10.30.21/login",
+  "sdct": true,
+  "accounts": [
+    {
+      "username": "alice",
+      "password": "alice-lab-pass",
+      "role": "user"
+    },
+    {
+      "username": "bob",
+      "password": "bob-lab-pass",
+      "role": "user"
+    },
+    {
+      "username": "admin",
+      "password": "admin-lab-pass",
+      "role": "operator"
+    }
+  ]
+}
