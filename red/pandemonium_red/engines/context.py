@@ -58,6 +58,12 @@ class ApplicationContext:
     exercise_run_id: str = ""
     #: Operator-defined sensitive field names, propagated to diagnostics.
     sensitive_names: tuple = ()
+    #: The planner's engine-execution strategy preference, carried generically
+    #: from the planner/CLI to an engine through the shared ``run(ctx, ...)``
+    #: interface. Empty means "unset"; the access-control engine reads it to
+    #: decide between Traditional Mode and the additive SDCT strategy (default
+    #: behaviour is unchanged when it is empty). Other engines ignore it.
+    strategy: str = ""
 
     # -- queries engines use ----------------------------------------------
 

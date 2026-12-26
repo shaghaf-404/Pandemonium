@@ -20,6 +20,8 @@ from pandemonium_red.engines import (
 _FIXTURE = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "apps" / "webapps.py"
 _ACCESS_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
                    / "fixtures" / "apps" / "access_control_app.py")
+_BOOKING_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
+                    / "fixtures" / "apps" / "booking_app.py")
 _LLM_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
                 / "fixtures" / "apps" / "llm_rag_app.py")
 _API_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
@@ -80,6 +82,37 @@ def serve_access_app(access_apps):
     def _start(kind: str = "vulnerable"):
         cls = (access_apps.VulnerableAccessApp if kind == "vulnerable"
                else access_apps.SecureAccessApp)
+        app = cls()
+        threading.Thread(target=app.serve_forever, kwargs={"poll_interval": 0.02},
+                         daemon=True).start()
+        running.append(app)
+        return app, f"http://127.0.0.1:{app.server_address[1]}"
+
+    yield _start
+    for app in running:
+        app.shutdown()
+        app.server_close()
+
+
+@pytest.fixture(scope="session")
+def booking_apps():
+    """The deterministic synthetic booking-workflow fixture (M02-03 SDCT)."""
+    spec = importlib.util.spec_from_file_location("pandemonium_booking_fixtures",
+                                                  _BOOKING_FIXTURE)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def serve_booking_app(booking_apps):
+    """Start a vulnerable/secure booking-workflow fixture; returns (app, base_url)."""
+    running = []
+
+    def _start(kind: str = "vulnerable"):
+        cls = (booking_apps.VulnerableBookingApp if kind == "vulnerable"
+               else booking_apps.SecureBookingApp)
         app = cls()
         threading.Thread(target=app.serve_forever, kwargs={"poll_interval": 0.02},
                          daemon=True).start()

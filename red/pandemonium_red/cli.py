@@ -18,6 +18,7 @@ Every command also works one-shot for scripting, e.g. `pandemo demo`.
 from __future__ import annotations
 
 import argparse
+import shlex
 import json
 import os
 import sys
@@ -146,24 +147,40 @@ def _prompt() -> str:
 
 
 HELP = """commands:
-  status             show what's connected (Ollama, HexStrike) and current settings
-  demo               run a full multi-step attack chain on built-in mock data
-  run                run one real round (independent attempts)
-  accesscheck <url> --config <json>   run the access-control engine
-  llmcheck [url] --fixture <profile>  run the LLM & RAG engine on a synthetic app
-  llmcheck [url] --config <json>      run the LLM & RAG engine on configured endpoints
-  campaign           run a real multi-step attack chain (recon -> web scan)
-  chess              run the multi-round closed loop + write an audit ledger
-  targets            list the targets in scope, most critical first
-  brain [rule|llm]   show or switch the planner (llm needs Ollama)
-  model <name>       set the LLM model name (e.g. llama3)
-  mode [standalone|integrated]   show or switch where findings go
-  evade [on|off]     toggle WAF evasion retries (E01)
-  check <target>     check one target against the allowlist
-  allow              show the active allowlist
-  clear              redraw the banner
-  help               this help
-  exit               leave the console"""
+
+  the lab (Docker victims):
+    lab up                              start the victim containers (needs Docker)
+    lab configs                         write ready-to-run configs into this folder
+    lab status                          show which victims are running
+    lab down                            stop and remove the victims
+
+  attack engines (run against the lab):
+    webcheck <url>                      Web & Session                   [M02-02]
+    apicheck <url> --config <json>      Mobile Backend & API            [M02-05]
+    accesscheck <url> --config <json>   Business Logic & Access Control [M02-03]
+    llmcheck [url] --fixture <profile>  LLM & RAG on a synthetic app    [M02-04]
+    llmcheck [url] --config <json>      LLM & RAG on configured endpoints
+
+  planner rounds:
+    demo                                full attack chain on mock data (sends nothing)
+    run                                 one real round (independent attempts)
+    campaign                            real multi-step chain (recon -> web scan)
+    chess                               multi-round closed loop + audit ledger
+
+  settings & info:
+    status                              what's connected (Ollama, HexStrike) + settings
+    targets                             in-scope targets, most critical first
+    brain [rule|llm]                    show / switch the planner (llm needs Ollama)
+    model <name>                        set the LLM model name (e.g. llama3)
+    mode [standalone|integrated]        show / switch where findings go
+    evade [on|off]                      toggle WAF evasion retries (E01)
+    check <target>                      check one target against the allowlist
+    allow                               show the active allowlist
+    version                             print the version
+
+    clear                               redraw the banner
+    help                                this help
+    exit                                leave the console"""
 
 
 def _default_settings() -> dict:
@@ -417,6 +434,35 @@ def _load_access_config(path: str) -> AccessControlConfig:
     return AccessControlConfig.from_dict(data)
 
 
+def _print_strategy(engine) -> None:
+    """Show the planner's strategy decision and the SDCT plan, when present."""
+    decision = getattr(engine, "last_strategy_decision", None)
+    if decision is not None:
+        r = decision.rationale or {}
+        print(_dim(f"  strategy: {decision.mode}  "
+                   f"(traditional={decision.runs_traditional}, sdct={decision.runs_sdct}; "
+                   f"confidence={r.get('confidence', '?')})"))
+        if r.get("reason"):
+            print(_dim(f"    rationale: {r['reason']}"))
+        if r.get("indicators"):
+            print(_dim(f"    indicators: {', '.join(r['indicators'])}"))
+    plan = getattr(engine, "last_sdct_plan", None)
+    if plan is None:
+        return
+    if plan.workflow is not None:
+        wf = plan.workflow
+        print(_dim(f"  SDCT: discovered '{wf.resource}' workflow via {wf.source} "
+                   f"({wf.provenance}); baseline "
+                   f"{'established' if plan.baseline and plan.baseline.ok else 'NOT established'}"))
+        if plan.baseline and plan.baseline.observed_transitions:
+            print(_dim(f"    baseline path: {' | '.join(plan.baseline.observed_transitions)}"))
+        if plan.counterfactuals:
+            print(_dim(f"    counterfactuals: "
+                       f"{', '.join(c.cf_id for c in plan.counterfactuals)}"))
+    if plan.reason and not plan.counterfactuals:
+        print(_dim(f"  SDCT: {plan.reason}"))
+
+
 def _run_accesscheck(settings: dict, allowlist, args) -> int:
     """Run only the Business Logic & Access Control engine against one target."""
     target = args.target.strip()
@@ -433,7 +479,12 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(_bad(f"  access-control config could not be loaded: {exc}"))
         return 2
-    if not config.configured:
+    strategy = getattr(args, "strategy", "auto") or "auto"
+    # Traditional Mode needs a configured probe; SDCT can run from a workflow it
+    # discovers, so an SDCT-enabled config (scenarios / "sdct": true / --strategy
+    # sdct|both) is allowed even without a traditional probe.
+    sdct_requested = strategy in ("sdct", "both") or config.sdct_enabled
+    if not config.configured and not sdct_requested:
         print(_bad("  access-control config has no object, vertical, parameter or workflow probes"))
         return 2
 
@@ -448,6 +499,7 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
         asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
         sensitive_names=tuple(getattr(getattr(engine, "config", None),
                                       "sensitive_fields", ()) or ()),
+        strategy=strategy,
     ).crawl(http)
     if ctx.discovery_state != "ok":
         print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
@@ -459,6 +511,7 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     _print_header("access-control engine", f"HttpClient @ {target}", settings,
                   f"{len(ctx.endpoints)} endpoint(s) discovered")
     results = engine.run(ctx, SessionManager(), http, budget)
+    _print_strategy(engine)
 
     findings = []
     verified = published = rejected = 0
@@ -708,14 +761,6 @@ def _run_llmcheck(settings: dict, allowlist, args) -> int:
             server.server_close()
 
 
-def _console_llmcheck(settings: dict, allowlist, arg: str) -> int:
-    """Console entry point: `llmcheck [profile]` runs the fixture corpus."""
-    profile = (arg or "vulnerable-chatbot").strip()
-    args = argparse.Namespace(fixture=profile, config="", target="",
-                              asset_id="AI-LOCAL", timeout=5.0)
-    return _run_llmcheck(settings, allowlist, args)
-
-
 def _status(settings: dict, allowlist) -> None:
     nets = len(allowlist.networks)
     print(_dim("  allowlist ") + f"loaded ({nets} network{'s' if nets != 1 else ''})")
@@ -772,7 +817,15 @@ def _console(allowlist_path: Path) -> int:
     allowlist = _resolve_allowlist(allowlist_path)
     settings = _default_settings()
     print(banner.render(version=__version__, allowlist=str(allowlist_path)))
-    print(f"  type {chr(39)}help{chr(39)} for commands, {chr(39)}demo{chr(39)} to see it run, {chr(39)}exit{chr(39)} to quit\n")
+    print("  Welcome — a lab-only agent that attacks the bundled Docker victims.")
+    print()
+    print("  Quick start:")
+    print("    1) lab up        " + _dim("start the Docker victim lab (needs Docker)"))
+    print("    2) lab configs   " + _dim("write ready-to-run configs into this folder"))
+    print("    3) attack        " + _dim("webcheck | apicheck | accesscheck | llmcheck"))
+    print("    4) lab down      " + _dim("stop the victims when you are done"))
+    print()
+    print(_dim(f"  type {chr(39)}help{chr(39)} for all commands | {chr(39)}demo{chr(39)} for a safe dry-run | {chr(39)}exit{chr(39)} to quit") + "\n")
     while True:
         try:
             line = input(_prompt()).strip()
@@ -800,8 +853,22 @@ def _console(allowlist_path: Path) -> int:
             _run_chess(settings, allowlist, demo=False)
         elif cmd == "targets":
             _targets(settings, allowlist)
-        elif cmd == "llmcheck":
-            _console_llmcheck(settings, allowlist, arg)
+        elif cmd in ("lab", "webcheck", "apicheck", "accesscheck", "llmcheck"):
+            # Console commands share the one-shot CLI code path, so the console is a complete interface.
+            tokens = shlex.split(arg)
+            if cmd == "llmcheck":
+                if not tokens:
+                    tokens = ["--fixture", "vulnerable-chatbot"]
+                elif not tokens[0].startswith("-") and "://" not in tokens[0]:
+                    tokens = ["--fixture", *tokens]
+            try:
+                main([cmd, *tokens])
+            except SystemExit:
+                pass
+            except Exception as exc:  # keep the console alive if an engine errors
+                print(_bad(f"  {cmd} failed: {exc}"))
+        elif cmd == "version":
+            print(f"pandemo {__version__}")
         elif cmd == "brain":
             if arg in ("rule", "llm"):
                 settings["brain"] = arg
@@ -887,6 +954,11 @@ def main(argv: list[str] | None = None) -> int:
                               help="run the Business Logic & Access Control engine against one target")
     p_access.add_argument("target", help="absolute http(s) URL inside the allowlist")
     p_access.add_argument("--config", required=True, help="M02-03 JSON config with synthetic identities")
+    p_access.add_argument("--strategy", choices=["auto", "traditional", "sdct", "both"],
+                          default="auto",
+                          help="execution strategy: auto (planner decides), traditional "
+                               "(configured probes only), sdct (Scenario-Driven Counterfactual "
+                               "Testing only), or both")
     p_access.add_argument("--asset-id", default="WEB-LOCAL", help="GRC asset id for findings")
     p_access.add_argument("--run-id", default="run-0001")
     p_access.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")

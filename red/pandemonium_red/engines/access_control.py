@@ -196,10 +196,27 @@ class AccessControlConfig:
     workflows: list[WorkflowProbe] = field(default_factory=list)
     #: Operator-defined field names whose values must be redacted everywhere.
     sensitive_fields: tuple = ()
+    #: Optional SDCT inputs (additive, never required). ``scenarios`` holds
+    #: operator-supplied business-workflow descriptions the discoverer may use as
+    #: a ``human_approved`` source; ``sdct`` opts the engine in to SDCT even when
+    #: no traditional probe is configured. Both default off, so an existing config
+    #: behaves exactly as before.
+    scenarios: list = field(default_factory=list)
+    sdct: bool = False
 
     @property
     def configured(self) -> bool:
         return bool(self.objects or self.vertical or self.parameters or self.workflows)
+
+    @property
+    def sdct_enabled(self) -> bool:
+        """True when SDCT may run even without traditional probes."""
+        return bool(self.sdct or self.scenarios)
+
+    @property
+    def strategy_eligible(self) -> bool:
+        """True when the planner may select the engine (traditional or SDCT)."""
+        return self.configured or self.sdct_enabled
 
     def validated(self, *, strict: bool = False) -> "AccessControlConfig":
         """Reject contradictory identities and incomplete probes before network use.
@@ -491,6 +508,18 @@ class AccessControlConfig:
         login_method = str(data.get("login_method", "POST")).upper()
         if login_method != "POST":
             raise ValueError("only POST logins are supported")
+
+        # SDCT inputs (additive). Scenario descriptions are kept as plain dicts;
+        # the discoverer validates each one when it tries to build a workflow, so
+        # a malformed scenario is skipped with a note, never crashing the load.
+        scenarios_raw = data.get("scenarios", []) or []
+        if not isinstance(scenarios_raw, list):
+            raise ValueError("scenarios must be a list")
+        scenarios = [s for s in scenarios_raw if isinstance(s, dict)]
+        sdct_flag = data.get("sdct", False)
+        if not isinstance(sdct_flag, bool):
+            raise ValueError("sdct must be true or false")
+
         return cls(
             login_url=login_url,
             login_method=login_method,
@@ -501,6 +530,7 @@ class AccessControlConfig:
             accounts=accounts, objects=objects, vertical=vertical,
             parameters=parameters, workflows=workflows,
             sensitive_fields=normalize_sensitive_names(sensitive_fields),
+            scenarios=scenarios, sdct=sdct_flag,
         ).validated(strict=True)
 
 
@@ -820,10 +850,23 @@ class AccessControlEngine(TestEngine):
         #: workflow probes are refused because that state cannot be proven safe.
         self._workflow_control_dirty: bool = False
         self._seen_findings: dict[tuple, str] = {}
+        #: The GRC asset id for the current run (used by SDCT-built hypotheses).
+        self._asset: str = ""
+        #: SDCT run record and the planner-owned strategy decision, for the CLI.
+        self.last_sdct_plan = None
+        self.last_strategy_decision = None
 
     @property
     def configured(self) -> bool:
         return self.config.configured
+
+    @property
+    def sdct_enabled(self) -> bool:
+        return self.config.sdct_enabled
+
+    @property
+    def strategy_eligible(self) -> bool:
+        return self.config.strategy_eligible
 
     # -- discovery ---------------------------------------------------------
 
@@ -867,7 +910,31 @@ class AccessControlEngine(TestEngine):
         self._state_changed_by = None
         self._workflow_control_dirty = False
         self._seen_findings = {}
+        self._asset = str(getattr(ctx, "asset_id", "") or "")
+        self.last_sdct_plan = None
         self._prepare_identities(session, http)
+
+        # The planner owns strategy selection: delegate to its policy with the
+        # evidence this engine can see. Traditional Mode is unchanged and runs
+        # exactly as before; SDCT is additive and only runs when selected.
+        from ..planner import StrategyEvidence, select_access_strategy  # lazy: avoid cycle
+        preference = str(getattr(ctx, "strategy", "") or "").strip().lower() or "auto"
+        decision = select_access_strategy(
+            StrategyEvidence.from_context(ctx, self.config), preference)
+        self.last_strategy_decision = decision
+
+        results: list[TestResult] = []
+        if decision.runs_traditional and self.configured:
+            results.extend(self._run_traditional(ctx, session, http, budget))
+        if decision.runs_sdct:
+            from .sdct import SdctRunner  # lazy: avoid import cycle at module load
+            results.extend(SdctRunner(
+                self, ctx, allow_heuristic=decision.allow_heuristic
+            ).run(session, http, budget))
+        return results
+
+    def _run_traditional(self, ctx, session, http: HttpClient, budget) -> list[TestResult]:
+        """Traditional Mode: the existing configured-probe pipeline (unchanged)."""
         results: list[TestResult] = []
         for hypothesis in self.discover(ctx):
             result = self.test(hypothesis, session, http, budget)

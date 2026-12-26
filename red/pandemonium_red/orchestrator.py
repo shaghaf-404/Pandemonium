@@ -234,6 +234,10 @@ class Campaign:
             exercise_run_id=self.gateway.exercise_run_id,
             sensitive_names=tuple(getattr(getattr(engine, "config", None),
                                           "sensitive_fields", ()) or ()),
+            # Carry the planner's engine-execution strategy to the engine through
+            # the shared run(ctx, ...) interface (the access-control engine reads
+            # it to choose Traditional / SDCT; other engines ignore it).
+            strategy=getattr(action, "strategy", ""),
         )
         ctx.crawl(http)  # one bounded hop; engines reason over what it found
         if ctx.discovery_state != "ok":

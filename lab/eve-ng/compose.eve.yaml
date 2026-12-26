@@ -23,6 +23,7 @@ services:
   # APP-01 sits behind FW-CORE, on Blue's host (compose.eve-servers.yaml).
   app-01: { profiles: [servers] }
   app-01-api: { profiles: [servers] }
+  book-01: { profiles: [servers] }       # M02-03 SDCT booking victim
 
 networks:
   default:
