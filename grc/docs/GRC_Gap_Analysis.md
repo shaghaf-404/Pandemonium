@@ -80,11 +80,18 @@ Found by checking every CNC 419 requirement again, with a regulation the engine 
 | DEP | Setup worked only with AI and only for the demo list; GRC's model service could clash with Blue's | Options for no AI, team list, port and project name; one script for the standalone, team and platform setups |
 | EVE-NG | `join-lab.sh` changed the network at once and had no way back | It checks by default, keeps a backup and has a rollback |
 
+## Closed after pull request 60 was opened
+
+| Feature | Problem | Fix |
+|---|---|---|
+| E04-01 | A refused request was answered before its audit entry was written, so the log could miss it for a moment | The entry is written first; a refusal stays a refusal if the log cannot be written |
+| 6A | Names, test total and AI results in the report and canvas were missing or old | Updated; student IDs are only in the submitted copy |
+| 6C | No automatic check ran the GRC tests on GitHub | `.github/workflows/grc.yml` |
+
 ## Open
 
 | Item | Kind | Status | Who |
 |---|---|---|---|
-| Full names of the other members and all student IDs | Mandatory (report, 6A) | Missing | The team |
 | Recorded video, 3 to 5 minutes | Mandatory (6B) | Text ready, not recorded | Alsafy Hamed Nagy |
 | Live run with Red and Blue, 5 to 7 minutes | Mandatory (section 7) | Blue reports live cases in a GRC on Kareem's computer; no record has crossed the team network | All three |
 | Confirm the seven-asset team list | Mandatory for the joint run | All records are proposals | Shaghaf, Kareem |

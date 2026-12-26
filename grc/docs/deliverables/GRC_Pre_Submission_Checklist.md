@@ -4,10 +4,11 @@ Tick a line only when the evidence exists. Status per requirement: [traceability
 
 ## Report (handout 6A)
 
-- [ ] Full official names of Shaghaf and Kareem, and three student IDs, in `CNC419_GRC_Technical_Report.md`
+- [x] Full names of the three members in the report and the canvas
+- [ ] The submitted PDFs are the copies with the three student IDs. The repository is public, so its copies leave the IDs out
 - [ ] PDF built again from the Markdown file, 8 to 10 pages, every page read once
 - [ ] No text in square brackets is left in the PDF
-- [ ] Business model canvas: names, and prices that the team agreed
+- [ ] Business model canvas: prices that the team agreed
 
 ## Video (handout 6B)
 
@@ -19,7 +20,7 @@ Tick a line only when the evidence exists. Status per requirement: [traceability
 
 - [ ] The reviewed changes are committed by the owner and merged through the team's normal review
 - [ ] `git status` shows no token file, `.env`, database or `var/` content
-- [ ] `python -m unittest discover -s grc/tests` on the submitted commit: 391 tests, OK
+- [ ] `python -m unittest discover -s grc/tests` on the submitted commit: 393 tests, OK
 - [ ] A new clone starts with `bash grc/setup-demo.sh`, and the dashboard opens in the browser used for the demo
 
 ## Live presentation (handout section 7, 5 to 7 minutes)

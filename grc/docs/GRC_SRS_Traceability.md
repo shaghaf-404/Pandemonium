@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0* and the *Integrated Cybersecurity Capstone Projects* handout.
-Last full run: **391 tests on 2026-12-26, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
+Last full run: **393 tests on 2026-12-26, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
 
 | Label | Meaning |
 |---|---|
@@ -79,7 +79,7 @@ The bonus modules describe the whole platform. GRC implements only its own part,
 | Pillar IV | RTO + WRT ≤ MTD, separate RPO, recovery sites, SLA audit, CSIRT and breach clocks, reviews | M12-01 to M12-04 | Done |
 | Section 4 | Three API calls; the handout's names `target_asset` and `mitre_technique_id` are accepted too | M01-02, M01-04, M01-05 | Done; `title`, `detected` and `t_detect` are also required by the team's contract |
 | Section 5 | Synthetic data; AI output traceable and reviewed | `GRC_AI_Governance.md` | Done |
-| 6A | Report, 8 to 10 pages, with names and IDs | `deliverables/CNC419_GRC_Technical_Report.pdf` | **Open: full names and student IDs** |
+| 6A | Report, 8 to 10 pages, with names and IDs | `deliverables/CNC419_GRC_Technical_Report.pdf` | Done: full names are in the report. Student IDs are only in the submitted copy, because the repository is public |
 | 6B | Narrated video, 3 to 5 minutes | Written narration, guide and checklist are ready | **Open: to be recorded by Alsafy Hamed Nagy** |
 | 6C | Repository, Docker, samples, README with diagram and API | `grc/README.md` | Done in this version; it reaches `main` only when the team commits it |
 | Section 7 | Live run with Red and Blue, 5 to 7 minutes | `GRC_Demo_Script.md` | **Open: rehearsal on the team's hosts** |
