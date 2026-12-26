@@ -73,8 +73,8 @@ The ISO 42001 and privacy notes are prompts for a human reviewer, not a conformi
 
 ## 4. What is not claimed
 
-- The current model (qwen2.5:1.5b) did as expected on 25 of 29 scored questions of a synthetic set of 38; nine more need a person
-  (`GRC_Test_Report.md`). An earlier model (qwen2.5:3b) was run on twelve other questions (`ai_evaluation.json`). The two runs cannot be
+- The current model (qwen2.5:1.5b) did as expected on 27 of 29 scored questions of a synthetic set of 38; nine more need a person
+  (`GRC_AI_Retrieval_and_FinOps_Review.md`; the questions were also used while fixing). An earlier model (qwen2.5:3b) was run on twelve other questions (`ai_evaluation.json`). The two runs cannot be
   compared, and neither measures general accuracy.
 - Retrieval is lexical with a hand-made concept vocabulary, not embedding-based.
 - Injection detection is pattern-based and will miss novel phrasings. The main defence is architectural: model output

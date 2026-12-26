@@ -8,11 +8,11 @@ the EVE-NG section.
 
 | Item | Result |
 |---|---|
-| Tests discovered | 391 |
-| Passed | 391 |
+| Tests discovered | 393 |
+| Passed | 393 |
 | Failed | 0 |
 | Skipped | 0 |
-| New tests | 80 in this review (251 before) 54 in the AI retrieval and FinOps review, and 6 after the security review |
+| New tests | 142 since the 251 before: 80 in the final SRS review, 54 in the AI retrieval and FinOps review, 6 after the security review and 2 for the audit order |
 | Existing tests removed | 0 |
 | Existing tests changed | 1, listed below |
 | Command | `python3 -m unittest discover -s grc/tests` |
@@ -36,7 +36,8 @@ the EVE-NG section.
 | Before the final review of 2026-12-26 | 251 | 251 | 0 | 0 |
 | Final SRS review | 331 | 331 | 0 | 0 |
 | With the AI retrieval and FinOps review | 385 | 385 | 0 | 0 |
-| **Current**, with the fixes from the security review of pull request 60 | **391** | **391** | **0** | **0** |
+| With the fixes from the security review of pull request 60 | 391 | 391 | 0 | 0 |
+| **Current**, with refusals audited before the answer | **393** | **393** | **0** | **0** |
 
 Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
 24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
@@ -67,7 +68,7 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | `test_quality.py` | 16 | Gate pass, fail, no data and not applicable; citations, explanations, confidence; recorded checks; fallback |
 | `test_rbac.py` | 14 | Approvals, separation of duties, rationale, rejection, forged fields, tampering |
 | `test_server.py` | 24 | Contracts, repeats, order, malformed input, treatment lifecycle, regulation mapping, removed endpoints |
-| `test_service_auth.py` | 20 | Missing, wrong, expired and retired tokens; service and human permissions; repeats; invalid data; no secrets in logs; relay |
+| `test_service_auth.py` | 22 | Missing, wrong, expired and retired tokens; service and human permissions; repeats; invalid data; no secrets in logs; relay |
 | `test_sla.py` | 10 | Valid, invalid, incomplete and ambiguous SLAs; PDF pages; asset comparison; review; permissions |
 | `test_srs.py` | 12 | SARIF, unverified rejection, breach clocks, audit chain, traceability, workspaces |
 | `test_team_registry.py` | 5 | Proposed team asset list: strict validation, zones, agreement with Blue's list |
@@ -99,7 +100,8 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | The quality gate failed every rule explanation from Blue | `test_quality.test_rule_explanations_are_not_asked_for_model_fields` |
 | AI timeout differed between code, Compose and `.env.example` | `test_operations.test_code_compose_and_example_file_share_defaults` |
 | **"Must not be stored in Egypt" was read as a duty to store in Egypt**, and a policy could say the opposite of the law | `test_obligations` (26 tests) |
-| Findings and incidents were accepted without a token when sign-in was on | `test_service_auth` (18 tests) |
+| Findings and incidents were accepted without a token when sign-in was on | `test_service_auth` |
+| A refusal was answered before its audit entry was written, so `test_audit_names_the_service_and_never_the_token` failed now and then | `test_service_auth.test_a_refusal_is_in_the_audit_log_before_the_caller_sees_it` |
 | A caller without a token could put a person's name in the audit log | `test_service_auth` |
 | The monthly FinOps budget line counted tokens of all months | `test_finops` |
 | A local model's calls looked free | `test_finops` |
@@ -162,7 +164,9 @@ HTTP 422 rejection. The 240-test and 245-test versions had passed every API test
 
 ## Real AI model
 
-### Current model: qwen2.5:1.5b, 38 questions, 2026-12-26
+### qwen2.5:1.5b, 38 questions, 2026-12-26, before the AI retrieval review
+
+The same questions on the current version: 27 of 29 as expected, see [`GRC_AI_Retrieval_and_FinOps_Review.md`](GRC_AI_Retrieval_and_FinOps_Review.md). This earlier run is kept as history.
 
 Measured, not simulated. Ollama in Docker, CPU only (4 virtual cores), F16 weights. Records: `ai_evaluation_v1_model_qwen2.5-1.5b.json` and, for rules only,
 `ai_evaluation_v1_rules.json`. The set (`examples/evaluation_questions.json`) uses synthetic questions and eight fictional rules beside the framework records.

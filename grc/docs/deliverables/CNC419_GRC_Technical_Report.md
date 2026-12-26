@@ -6,9 +6,9 @@ date: "Integrated Cybersecurity Capstone · December 2026"
 
 | Team member | Student ID | Course | Responsibility |
 |---|---|---|---|
-| Alsafy Hamed Nagy | *[required]* | CNC 419 | GRC (this report) |
-| Shaghaf *[full official name required]* | *[required]* | CNC 418 | Red Team |
-| Kareem *[full official name required]* | *[required]* | CNC 411 | Blue Team |
+| Alsafy Hamed | *in the submitted copy* | CNC 419 | GRC (this report) |
+| Sheghaf Faraj | *in the submitted copy* | CNC 418 | Red Team |
+| Kareem Mohamed | *in the submitted copy* | CNC 411 | Blue Team |
 
 **Summary.** Pandemonium joins three courses in one exercise. Red runs authorized attacks on a synthetic lab, Blue detects and contains them, and
 GRC turns the evidence into decisions: which assets are at risk, which obligations apply, which safeguards are worth the budget, whether the
@@ -17,10 +17,10 @@ capstone handout.
 
 | Result | Value | Kind of evidence |
 |---|---|---|
-| Automated GRC tests | 331 passed, 0 failed, 0 skipped | Measured, 2026-12-26 |
+| Automated GRC tests | 393 passed, 0 failed, 0 skipped | Measured, 2026-12-26 |
 | Risk on WEB-01 after a finding and a containment | 8, then 20, then 8 (60 % lower) | Synthetic exercise |
 | Asset profile API | p95 2.1 ms; the SRS allows 500 ms | Measured, 1,000 requests |
-| Local AI, current model (qwen2.5:1.5b) | 25 of 29 scored questions as expected | Measured, small synthetic set |
+| Local AI, current model (qwen2.5:1.5b) | 27 of 29 scored questions as expected | Measured, small synthetic set |
 | Clean start with Docker Compose | Sign-in, stored data and model checked | Measured on a test computer |
 | Live round with Red and Blue on the team network | Not done yet | – |
 
@@ -169,16 +169,17 @@ model fails or times out, fixed rules do the work and the result says so. Model 
 |---|---|---|---|
 | Answerable from the records | 11 | 11 | 0 |
 | Several frameworks | 6 | 5 | 1 |
-| Conflicting obligations | 4 | 2 | 2 |
-| Not covered by the evidence: must refuse | 8 | 7 | 1 |
-| **Scored** | **29** | **25** | **4** |
+| Conflicting obligations | 4 | 3 | 1 |
+| Not covered by the evidence: must refuse | 8 | 8 | 0 |
+| **Scored** | **29** | **27** | **2** |
 | Ambiguous, or needs legal judgement: a person must read the answer | 9 | not scored | not scored |
 
-Retrieval found the expected evidence in 21 of 21 cases. The checks dropped 9 claims and showed 80. An answer took 16 s (median), at most 28 s. Without a
-model, the fixed rules did as expected on 24 of the 29.
+The checks kept 42 claims and removed none. An answer took 10 s (median), at most 25 s. The version before this review did as expected on 22 of the 29 on the same
+computer. The same questions were used while fixing it, so this is not an independent test.
 
-**What the checks did not catch.** Asked for a retention period and an erasure duty, the model gave the 30-day erasure limit as the retention period. Asked for a Japanese law, it called a fictional rule "Japanese". Both answers passed the quality gate, because their citations were real. This is why each AI result stays pending human review. The set is small and synthetic and does not measure
-general accuracy.
+**What went wrong.** Asked about transfers, the model cited GDPR Article 20 (portability) and not Article 44 (transfers). Asked about two retention rules that disagree, it
+missed one document. Real citations do not prove that an answer is complete, so each AI result stays pending human review. The set is small and synthetic and does not
+measure general accuracy.
 
 **Earlier, separate benchmark.** qwen2.5:3b answered 12 other questions on 2026-12-24 with an earlier version of the code: 8 of 8 answerable ones with the
 expected reference, 4 of 4 others refused, median 15 s. The two runs used different questions, code and models, so they must not be compared.
@@ -208,15 +209,15 @@ hash saved outside GRC.
 | Sample Red and Blue records sent to a running GRC | Done; synthetic |
 | Red's own gateway read the profiles; Blue's own SOAR code delivered an incident over HTTP | Done on one computer, with a simulated containment device |
 | Blue's SOC delivered a live lab case (run-1902) to a GRC on Kareem's computer | Reported in `blue/docs/response-evidence.md`, earlier GRC version; not repeated by us |
-| Red and Blue on their own hosts, over the team network | **Not done.** The VPN did not answer, and their clients do not send the service token yet |
+| Red and Blue on their own hosts, over the team network | **Not done.** The VPN did not answer, and Red does not send the service token yet. Blue's change that sends it is in pull request 61 |
 
 # 11. Testing
 
 | | Before the GRC work | Before the final review | Now |
 |---|---|---|---|
-| Tests discovered / passed / failed / skipped | 53 / 53 / 0 / 0 | 251 / 251 / 0 / 0 | **331 / 331 / 0 / 0** |
+| Tests discovered / passed / failed / skipped | 53 / 53 / 0 / 0 | 251 / 251 / 0 / 0 | **393 / 393 / 0 / 0** |
 
-The 80 new tests cover polarity, service identities, inventories, the evaluation script, audit anchors, cost and the timeline. No test was removed. One old
+The 142 new tests cover polarity, service identities, inventories, exact references, model time limits, audit anchors, cost and the timeline. No test was removed. One old
 expectation changed, because it described the old reading of a prohibition. All 23 dashboard pages opened in Chrome at desktop and phone
 width without a script error.
 
@@ -244,14 +245,14 @@ IDS receiving mirrored traffic, and a restart of the whole EVE host. WS-02 has n
 - Framework records are summaries. PDPL records come from unofficial translations and need a lawyer.
 - Obligations are recognised by wording; double negatives and cross-references can be misread.
 - Risk methods are simplified, signatures are not certificates, and there is no single sign-on, TLS or rate limit in GRC.
-- The seven-asset team list is a proposal. Its addresses wait for Shaghaf and Kareem.
+- The seven-asset team list is a proposal. Its addresses wait for Sheghaf and Kareem.
 - Not tested: Windows, the demo server with this version, Blue's SOC against this version, and the team VPN.
 
 <div style="break-after:page"></div>
 
 # 15. Responsibilities and business model
 
-Alsafy Hamed Nagy: GRC (`grc/`). Shaghaf: Red (`red/`). Kareem: Blue (`blue/`). The history of each folder is the evidence. An AI coding assistant was used
+Alsafy Hamed: GRC (`grc/`). Sheghaf Faraj: Red (`red/`). Kareem Mohamed: Blue (`blue/`). The history of each folder is the evidence. An AI coding assistant was used
 for the GRC work; the owner reviews it before submission.
 
 | Canvas box | GRC contribution (full canvas: `Pandemonium_Business_Model_Canvas.pdf`) |
