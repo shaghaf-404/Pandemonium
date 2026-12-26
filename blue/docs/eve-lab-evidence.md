@@ -1,4 +1,4 @@
-# EVE lab evidence, 25 December 2026
+# EVE lab evidence, 25 and 26 December 2026
 
 Times are UTC unless a table says Cairo. Summary and limits: `response-evidence.md` and `known-limits.md`.
 The raw files are on the lab PC and not in this repository.
@@ -268,3 +268,47 @@ isolating 10.10.20.21 as a dry run. The SSH sign-in raised no false `/etc/shadow
 ## FortiGate logs
 
 Not proven. A stand-in for the FortiGate never reached FW-CORE, so no log came through the new UDP 514 rule.
+
+---
+
+# Third session, 26 Dec 2026, 02:20 to 02:37 UTC
+
+Blue code 3a7c7d1, the team's drawing. The firewall block of this session, run-1902, is in
+[response-evidence.md](response-evidence.md). SOAR could reach the firewall only from 02:28:28 to 02:32:34.
+
+## A chain on DC-01, run-1903, 02:27:25 to 02:28:20
+
+Harmless steps with made-up accounts, started by Kareem. SOAR was in dry run. Nothing was left behind.
+
+| Step | Time | Technique | Wazuh rule (level) | Blue |
+|---|---|---|---|---|
+| Accounts created for the test | 02:27:27 | T1098 | 60109, 60110 (8) | no detection, Wazuh only |
+| Twelve failed sign-ins | 02:27:31 | T1110.003 | 60204 (10) | detected |
+| One normal sign-in | 02:27:46 | | 60106 (3) | quiet, as intended |
+| PowerShell with an encoded command | 02:27:52 | T1059.001 | 92057 (12), 92213 (15) | detected |
+| Kerberos ticket with RC4 | 02:27:59 | T1558.003 | 100312 (4) | detected |
+| User added to Domain Admins and removed | 02:28:05 | T1098, T1484 | 60159 (12) | detected |
+| Run key written | 02:28:11 | T1547.001 | 92302 (6), 92041 (10) | detected |
+
+5 of 5 suspicious steps detected, all in one case, `inc-b26a3864c8ef`. SOAR proposed nothing, because DC-01 is critical.
+
+**DC-01 had two cases, and noise opened both before the chain began.** The server's start-up (Wazuh rule 92201) and the
+operator's own ping checks opened `inc-30952780a41e`, with an address. The next poll brought another start-up alert
+without an address, which opened the second case. The chain was then added to that one, so it shares a case with noise.
+
+## DC-01 left idle, 25 Dec, 21:07:10 to 21:42:00
+
+Blue raised no detection and no case. Wazuh raised 251 alerts: 248 at level 3, 1 at level 4 and 2 at level 6. The server
+was idle, so this is not a false alarm rate for normal office use.
+
+## APP-01 as a container on pnet7, 02:35:42
+
+The team's `pandemonium-targets:0.1.0` image at 10.10.30.20 answered WS-01 on port 80. One harmless request with SQL text
+gave 3 Suricata detections and the case `inc-0084e656e889`. SOAR proposed nothing, because APP-01 is critical. The
+application itself was not tested further.
+
+## A sign-in path through the switch, 02:34:56: did not work
+
+An administrator's SSH path from CTRL-BLUE through CORE-SW to WS-01 was refused at the second jump. No setting was changed.
+So the device links in the lateral movement graph are still tested on sample lines only. No teammate's VPN address
+answered in this session.

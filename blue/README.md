@@ -19,7 +19,7 @@ Every number comes from the file in the last column, which also says how it was 
 | A model on another dataset | Fails: F1 from 0.000 to 0.444 | CIC to UNSW and back | [e4-cross-dataset](experiments/e4-cross-dataset/README.md) |
 | Windows attacks | 42 of 49 target files | public recordings | [windows-attack-samples](experiments/windows-attack-samples/README.md) |
 | Red's tool classes | 11 of 11 attacks, no rule alert on the benign visitor | live in Docker | [red-tools](experiments/red-tools/README.md) |
-| Real machines in EVE-NG | DC-01 7 of 7 single actions; WS-01 9 of 10, the tenth caught in a retest | live, single actions | [eve-lab-evidence.md](docs/eve-lab-evidence.md) |
+| Real machines in EVE-NG | DC-01 7 of 7 single actions, and 5 of 5 suspicious steps of a harmless chain; WS-01 9 of 10, the tenth caught in a retest | live, harmless actions | [eve-lab-evidence.md](docs/eve-lab-evidence.md) |
 | Lateral movement graph, false alarms | none in 4,557 normal admin sessions. **Weak test**: no host there could form a chain | public dataset, two days | [lateral-graph](experiments/lateral-graph/README.md) |
 | Why an alert fired | rules name the matched fields, ML gives its top 5 features. How often a person agrees is **not measured** | public datasets | [e5-explanations](experiments/e5-explanations/README.md) |
 | Local LLM triage | 39 incidents, every final answer cites valid evidence, 67% agree on alert or benign | public datasets | [e6-llm-triage](experiments/e6-llm-triage/README.md) |
@@ -34,7 +34,8 @@ Times for each scenario, from the first attack step to containment and recovery:
 | Network, WEB-01, Docker lab | 1.4 s | 0.12 s | 10.5 s | yes | [grc-kpis.csv](experiments/p5-soar/grc-kpis.csv) |
 | Linux, WS-01, Docker lab | 3.3 s | 0.24 s | 4.7 s | yes | same |
 | Windows and AD, DC-01, recorded logs | **missing**: a recording has no attack start | 0.34 s | 0.20 s | yes, on a Linux stand-in | same |
-| Network, real FW-CORE in EVE-NG, approved by a person | **missing**: no attack start was recorded | 156.7 s, of which 123.4 s waiting for the person | 173.8 s | yes | [response-evidence.md](docs/response-evidence.md) |
+| Network, real FW-CORE in EVE-NG, run-1901, approved by a person | **missing**: no attack start was recorded | 156.7 s, of which 123.4 s waiting for the person | 173.8 s | yes | [response-evidence.md](docs/response-evidence.md) |
+| The same, run-1902 | **missing in GRC**; about 0.2 s by the corrected test clocks | 34.8 s, of which 14.3 s waiting for the person | 37.9 s | yes | same |
 
 Approvals in the Docker lab are scripted, so those MTTC values are the system's own time.
 What is still open: [known-limits.md](docs/known-limits.md).

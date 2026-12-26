@@ -13,12 +13,12 @@ For SRS M07 and the CNC 411 demo. Each row names the file or test behind it.
 
 | Item | Docker lab (measured) | EVE-NG or vendor device |
 |---|---|---|
-| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured twice** on a real FW-CORE (below). FortiGate: dry run |
+| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured three times** on a real FW-CORE (below). FortiGate: dry run |
 | Account containment | `disable_ad_account` 8 of 8, on a Linux account that stands in for AD | `Disable-ADAccount`: dry run |
 | Host isolation | `kill_process_isolate_endpoint` 7 of 7, `quarantine_switchport` 8 of 8 | Wazuh active response and Cisco IOS: dry run |
-| Human approval | Enforced in every run. In drills a script gives it | A person approved both EVE runs, after 262 s and 123 s. The approval times in `experiments/e7-approval` are assumed |
+| Human approval | Enforced in every run. In drills a script gives it | A person approved all three EVE runs, after 262 s, 123 s and 14 s. The approval times in `experiments/e7-approval` are assumed |
 | False positives | Reject closes the case, records the rule in `var/soar/feedback/false_positives.jsonl` and reports it to GRC (`test_priority_delivery`) | same code |
-| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured twice. FortiGate, IOS and AD undo calls: dry run |
+| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured three times. FortiGate, IOS and AD undo calls: dry run |
 | Protected assets | 38 of 38 attacks on SOAR held (`experiments/p5-soar/abuse.csv`) | same guards |
 
 Drill counts are in `experiments/p5-soar/drills.csv`, chains in `chains.csv`.
@@ -53,8 +53,7 @@ FW-CORE logged 426 blocked packets from WS-01.
 ### Second run, run-1901: SOAR's own check passes
 
 The same evening, with code 7429b33. WS-01 sent harmless web requests to a temporary web server at 10.10.30.50. The
-code that applies, checks and undoes a block is the same in 467a2c1, the version of the other tests that evening, but only
-7429b33 has blocked a host on the real FW-CORE.
+code that applies, checks and undoes a block is the same in 467a2c1, the version of the other tests that evening.
 
 | Step | Cairo time |
 |---|---|
@@ -73,7 +72,7 @@ logged 171 blocked packets.
 
 * The live proposal was raised by hand by the operator, not by SOAR, whose default mode is dry run.
 * GRC did not get the case by itself. It was sent by hand and stored with its explanation, approval and times. The cause is
-  fixed since ([known-limits.md](known-limits.md)), but the fix has not run in EVE.
+  fixed since ([known-limits.md](known-limits.md)), and the fix worked in the third run below.
 * The rollback has no check of its own. The empty block list and the web request confirmed it.
 * The older code also opened two false cases for programs that read `/etc/shadow`. Replayed through 467a2c1, the same events
   raise none.
@@ -82,6 +81,31 @@ Also seen that day in Wazuh: OPNsense and VyOS logs, an audit event from WS-01, 
 Application events and three Security events (4625 and 4624, a failed and a successful sign-in; 4616, time changed). In
 the evening that server became a real domain controller with Sysmon, and Blue detected 7 of 7 single test actions on it
 ([eve-lab-evidence.md](eve-lab-evidence.md)). No SOAR action ran against it.
+
+### Third run, run-1902: the case reaches GRC by itself
+
+On 26 December 2026, with commit 3a7c7d1 and again harmless web requests from WS-01.
+
+| Step | Cairo time |
+|---|---|
+| Attack starts (WS-01's clock, 0.94 s behind) | 04:31:10.4 |
+| First Suricata detection | 04:31:11.5 |
+| Case `inc-e26ca3914fc1` with 6 detections (T1190), and SOAR's own live proposal | 04:31:29.6 |
+| Approved by Kareem | 04:31:43.9 |
+| Block applied | 04:31:46.3 |
+| SOAR's check passed | 04:31:46.5 |
+| Rolled back by Kareem | 04:32:23.9 to 04:32:24.2 |
+
+MTTC was 34.8 s, of which 14.3 s was the wait for a person. MTTR was 37.9 s. GRC has no MTTD
+for this case, because Blue got no attack start time. With the clocks corrected, the first detection came about 0.2 s after
+the attack started, and the case opened about 18 s later. The steps mix the clocks of EVE and the laptop, so the true MTTC
+is about 0.5 s longer.
+
+* SOAR raised the live proposal by itself. Its autonomy rule did not allow it to act alone, so it waited for an analyst.
+* GRC got the case by itself 0.3 s after the rollback, which run-1901 did not do.
+* SOAR's one check only reads FW-CORE's block list. The proof from outside: the web server's log has no request from WS-01
+  between 04:31:43 and 04:32:25, and FW-CORE logged 41 blocked packets.
+* FW-CORE's own block messages opened a second case, `inc-89bfcf4f2826`. Nothing was blocked twice.
 
 ## Before and after in the Docker lab
 
@@ -116,6 +140,15 @@ server could not be reached there. Blue sent each incident by itself after the r
 * The network MTTR includes about 6 s for the re-test below.
 * Speed on the team PC, three runs of each chain, is in `chains.csv`.
 
+The same chains ran again on the team PC on 26 December 2026 while the demo was filmed, with commit 7429b33. All three were
+contained, checked, rolled back and stored in GRC. A test script gave the approvals, not a person.
+
+| Run | Scenario | MTTD | MTTC | MTTR |
+|---|---|---:|---:|---:|
+| run-1724 | Network | 3.3 s | 207.2 s, of which 170 s waiting for the AI's advice | 13.0 s |
+| run-1725 | Linux | 4.9 s | 30.7 s | 11.8 s |
+| run-1726 | Windows and AD, recorded logs, replayed | none | 37.8 s | 0.7 s |
+
 ## Virtual patch re-test and KPI export (M07-04)
 
 While the attacker was blocked, Blue sent the finding's proof of concept again from the attacker's machine. It timed out,
@@ -137,7 +170,6 @@ pandemonium-blue grc kpis --out grc-kpis.csv             # MTTD, MTTC, MTTR and 
 ## Still open
 
 * A SOAR containment that changes a real FortiGate, switch or domain controller.
-* A live block on the real FW-CORE with the newest code, and a case that reaches GRC by itself after it.
 * AS-REP roasting, DCSync and lsass access on the live domain controller. They were only checked on recordings and made-up
   events.
 * A re-test with a verified Red finding.
