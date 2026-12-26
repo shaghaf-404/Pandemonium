@@ -253,7 +253,7 @@
    "title": "Facility entry controls",
    "summary": "Control physical entry to facilities that hold systems of the cardholder data environment.",
    "concepts": [
-    "access_control"
+    "physical_access"
    ],
    "framework_id": "PCIDSS",
    "version": "4.0.1",

@@ -31,6 +31,7 @@ CONCEPTS = {
     "risk_treatment": ["risk treatment", "treat risk", "risk acceptance", "residual risk", "risk tolerance"],
     "asset_management": ["inventory", "asset register", "asset owner", "records of processing"],
     "access_control": ["access control", "authoriz", "need to know", "least privilege", "access right"],
+    "physical_access": ["physical access", "physical entry", "facility entry", "entry to facilities"],
     "privileged_access": ["privileged", "administrator", "admin account", "least privilege"],
     "authentication": ["authenticat", "multi-factor", "mfa", "password", "credential"],
     "cryptography": ["encrypt", "cryptograph", "key management", "tls", "unreadable"],

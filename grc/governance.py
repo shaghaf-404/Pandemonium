@@ -198,7 +198,7 @@ def compliance_drift(corpus, profile, finding):
     concepts.add("vulnerability_management")
     controls = [
         {"control_id": key, "framework_id": control["framework_id"], "title": control["title"],
-         "reason": "Verified finding shows this control is not effective for the asset: "
+         "reason": "Review this control against the verified finding. Shared topics: "
                    + ", ".join(sorted(concepts & set(control["concepts"]))).replace("_", " ") + "."}
         for key, control in sorted(corpus.controls.items())
         if control["framework_id"] in frameworks and concepts & set(control["concepts"])
