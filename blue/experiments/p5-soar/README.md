@@ -24,6 +24,19 @@ real clicks in the approval UI instead. The detection step in a drill is a small
 take its place. Every call, response and check is in the case's evidence vault and its NIST report
 (`var/soar/reports/`).
 
+## Seven later chain runs
+
+`chains.csv` also has runs 1710 to 1713 and 1724 to 1726, in the Docker lab on the laptop. All seven were contained,
+passed their checks and were rolled back. `soar results` does not write this section, so add it again after running it.
+
+| Runs | Date (UTC) | Code | Who approved |
+|---|---|---|---|
+| 1710 | 25 December | before 7429b33 (the checkout was at ff33c36) | one analyst account, in the approval page, after 693 s |
+| 1711 to 1713 | 25 December | 7429b33 | the drill's scripted accounts |
+| 1724 to 1726 | 26 December | 7429b33 | scripted test approvals in the approval page, not a person |
+
+The approval wait of 1724 to 1726 is the script's timing, so it says nothing about how fast a person decides.
+
 ## Red-style attacks on SOAR itself
 
 38/38 held.
