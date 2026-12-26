@@ -509,14 +509,20 @@ class Handler(BaseHTTPRequestHandler):
         so that nobody without a token can grow the chain. Neither ever contains the credential."""
         self.audit_target = None
         missing = path in self.INGEST and isinstance(exc, Unauthenticated)
-        self.respond(401 if missing else 403, {"error": str(exc)})
+        status, body = 401 if missing else 403, {"error": str(exc)}
         try:
             known = self.directory().identify(self.headers.get("Authorization"))
         except PermissionError:
             known = None
         if known:
-            self.audit(path, {})
-        else:
+            # Append before the client sees the refusal, as respond() does for a success.
+            self.last_status, self.last_value = status, body
+            try:
+                self.audit(path, {})
+            except sqlite3.Error as error:  # a refusal stays a refusal
+                print(f"error: audit log write failed for {path}: {error}", file=sys.stderr, flush=True)
+        self.respond(status, body)
+        if not known:
             print(f"denied: POST {path} from {self.client_address[0]}: {exc}", file=sys.stderr, flush=True)
 
     def send_dashboard(self):

@@ -2,15 +2,18 @@
 
 import http.client
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -122,6 +125,20 @@ class EvidenceNeedsAServiceTest(ServiceFixture):
         raw = self.database.read_bytes()
         for secret in (RED, BLUE, digest(RED), "admin-token"):
             self.assertNotIn(secret.encode(), raw)
+
+    def test_a_refusal_is_in_the_audit_log_before_the_caller_sees_it(self):
+        write = server.Handler.audit
+
+        def slow(handler, *args):
+            time.sleep(0.3)
+            write(handler, *args)
+        with mock.patch.object(server.Handler, "audit", slow):
+            self.assertEqual(self.call("/api/v1/incidents", example("incident.json"), token=RED)[0], 403)
+            self.assertEqual([entry["status"] for entry in self.log()["entries"]], [403])
+
+    def test_a_refusal_stays_a_refusal_when_the_audit_log_cannot_be_written(self):
+        with mock.patch.object(server.Handler, "audit", side_effect=sqlite3.OperationalError("locked")):
+            self.assertEqual(self.call("/api/v1/incidents", example("incident.json"), token=RED)[0], 403)
 
     def test_health_shows_how_evidence_is_protected(self):
         self.assertEqual(self.call("/api/v1/health")[1]["ingest_auth"], "required")
