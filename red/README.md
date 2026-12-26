@@ -9,9 +9,10 @@ Install the tool, bring up the self-contained victim lab in Docker, and attack i
 ```bash
 pip install pandemonium-red          # installs the `pandemo` command, anywhere
 pandemo lab up                       # pull & start the victims (needs Docker on the host)
+pandemo lab configs                  # write ready-to-run lab configs into ./
 pandemo webcheck    http://127.0.0.1:3000/
-pandemo apicheck    http://127.0.0.1:8090/
-pandemo accesscheck http://127.0.0.1:8080/ --config <identities.json>
+pandemo apicheck    http://127.0.0.1:8090/ --config lab-api.json
+pandemo accesscheck http://127.0.0.1:8080/ --config lab-identities.json
 pandemo llmcheck    --fixture vulnerable-chatbot
 pandemo lab down                     # stop the victims
 ```
@@ -19,8 +20,10 @@ pandemo lab down                     # stop the victims
 `pandemo` **drives** Docker, it does not contain it: the host needs Docker Engine
 (with the Compose plugin). `pandemo lab up` pulls one prebuilt image from the
 registry and publishes the deliberately-vulnerable apps on `127.0.0.1`, so the
-native tool can attack them. Run `pandemo` with no arguments for the interactive
-console.
+native tool can attack them. `pandemo lab configs` drops ready-to-run config
+files (`lab-identities.json`, `lab-api.json`) into the current directory so the
+API and access-control engines work straight after a `pip install`. Run
+`pandemo` with no arguments for the interactive console.
 
 > **Implemented now:** `pandemonium_red/engines/web_session.py`,
 > `pandemonium_red/engines/access_control.py`,

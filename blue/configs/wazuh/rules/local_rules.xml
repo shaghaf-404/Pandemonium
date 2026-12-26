@@ -40,6 +40,15 @@
     <options>no_full_log</options>
   </rule>
 
+  <!-- Requests whose address looks like an attack. Blue's web rules in detect/rules/sigma/web
+       judge them; without this rule plain HTTP records stop here and Blue never sees them live. -->
+  <rule id="100103" level="3">
+    <if_sid>86602</if_sid>
+    <field name="http.url" type="pcre2">(?i)('|%27|%22|%3c|&lt;|\.\./|%2e%2e|\.%2e|%2e\.|\.\.%2f|\.\.%5c|%5c|/etc/|/proc/|\bunion\b|information_schema|(sleep|benchmark|load_file)(\+|%20|\s)*(\(|%28)|waitfor|xp_cmdshell|@@version|\b(or|and)(\+|%20)+\d|/\.(git|env|ht|svn)|javascript(:|%3a)|\$\{|%24%7b|;|%3b|\||%7c|`|%60|\$\(|%24%28|[?&amp;](cmd|exec|execute|command|shell)=|=(https?|ftps?)(:|%3a)|%25|php:|allow_url_)</field>
+    <description>Suricata HTTP request to check: $(http.http_method) $(http.url)</description>
+    <options>no_full_log</options>
+  </rule>
+
 </group>
 
 <group name="zeek,ids,pandemonium,">

@@ -74,6 +74,18 @@ def test_watcher_does_not_repeat_and_adds_new_evidence(soar):
     assert fetch.asked[-1] == "2026-12-08T10:05:04.000+0000"
 
 
+def test_a_loopback_address_does_not_open_a_second_case(soar):
+    """Windows logs ::1 for its own local actions; the next alert may have no address at all."""
+    fetch = FakeIndexer()
+    fetch.alerts = [_alert(1, src=None)]
+    w = _watcher(soar, fetch)
+    assert w.poll()["opened"] == 1
+    fetch.alerts.append(_alert(2, src="::1", minute=1))
+    r = w.poll()
+    assert r["opened"] == 0 and r["added"] == 1
+    assert soar.store.cases()[0]["facts"]["source_ip"] is None
+
+
 def test_low_severity_alone_opens_nothing(soar):
     fetch = FakeIndexer()
     fetch.alerts = [_alert(i, level=3) for i in range(3)]

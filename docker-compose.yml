@@ -30,6 +30,28 @@ networks:
     name: ${PANDEMONIUM_NETWORK_NAME:-pandemonium}
 
 services:
+  sso:
+    profiles: ["sso"]
+    build:
+      context: integration/sso
+      dockerfile: Dockerfile
+    image: pandemonium-sso:local
+    environment:
+      PANDEMONIUM_SSO_ISSUER: ${PANDEMONIUM_SSO_ISSUER:-http://sso:8080}
+      PANDEMONIUM_SSO_TTL_SECONDS: ${PANDEMONIUM_SSO_TTL_SECONDS:-900}
+      PANDEMONIUM_SSO_HOST: 0.0.0.0
+      PANDEMONIUM_SSO_PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
   orchestrator:
     profiles: ["integration"]
     build:

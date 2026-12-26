@@ -14,6 +14,7 @@ Wazuh host alert of the same step together.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -123,6 +124,20 @@ def _parse_ts(value: str) -> datetime:
     return parse_time(value)
 
 
+def _attacker_ip(d: dict[str, Any]) -> str | None:
+    """The address the activity came from. A loopback address on a known asset is that asset itself, not an attacker:
+    Windows writes ``::1`` for local actions, and taking it would split one incident in two."""
+    ip = (d.get("source") or {}).get("ip")
+    if ip and d.get("asset_id"):
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if (getattr(addr, "ipv4_mapped", None) or addr).is_loopback:
+            return None
+    return ip
+
+
 def incidents_from_detections(detections: Iterable[dict[str, Any]], gap: float = 900.0,
                               max_evidence: int = 100) -> list[dict[str, Any]]:
     """Turn detections into incidents: one per (run, asset), else per (dataset, source host).
@@ -152,7 +167,7 @@ def incidents_from_detections(detections: Iterable[dict[str, Any]], gap: float =
             inc = {"incident_id": "inc-" + hashlib.sha256(seed.encode()).hexdigest()[:12],
                    "exercise_run_id": key[1] if key[0] == "run" else None,
                    "asset_id": key[2] if key[0] == "run" else None,
-                   "dataset": d.get("dataset"), "source_ip": (d.get("source") or {}).get("ip"),
+                   "dataset": d.get("dataset"), "source_ip": _attacker_ip(d),
                    "t_first": d["timestamp"], "t_detect": d["t_detect"], "t_last": d["t_detect"],
                    "severity": None, "detection_layers": [], "mitre_techniques": [], "detectors": Counter(),
                    "detection_ids": [], "evidence_event_ids": [], "provenance": "verified"}
@@ -160,7 +175,7 @@ def incidents_from_detections(detections: Iterable[dict[str, Any]], gap: float =
         last[key] = when
         if inc["source_ip"] is None:
             # A host alert (auditd, FIM) has no address; take the first one a later detection brings.
-            inc["source_ip"] = (d.get("source") or {}).get("ip")
+            inc["source_ip"] = _attacker_ip(d)
         inc["t_last"] = d["t_detect"]
         inc["t_first"] = min(inc["t_first"], d["timestamp"])
         if _RANK.get(d.get("severity"), 0) > _RANK.get(inc["severity"], 0):

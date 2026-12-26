@@ -248,3 +248,11 @@ def test_incident_takes_the_first_address_any_detection_brings():
     inc, = incidents_from_detections([later, net, host])
     assert inc["source_ip"] == "10.10.20.21"
     assert inc["incident_id"] == incidents_from_detections([host])[0]["incident_id"]
+
+    for own in ("::1", "127.0.0.1", "::ffff:127.0.0.1"):       # Windows writes these for its own local actions
+        local = det(4, 0, own)
+        assert incidents_from_detections([local])[0]["source_ip"] is None
+        inc, = incidents_from_detections([local, net])
+        assert inc["source_ip"] == "10.10.20.21"
+    shop = {**det(5, 0, "127.0.0.1"), "asset_id": None, "exercise_run_id": None}
+    assert incidents_from_detections([shop])[0]["source_ip"] == "127.0.0.1"    # no asset: the only key there is

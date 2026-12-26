@@ -80,6 +80,42 @@ def test_rollback_sends_the_finished_incident_once(grc_url, tmp_path, soar):  # 
     assert deliver.send(soar, cid, client) is None               # never a second, different record
 
 
+def test_leftover_dry_run_does_not_hold_back_the_report(tmp_path, soar):
+    """Seen on the real FW-CORE: SOAR's own dry-run proposal was still open after the live block was rolled back."""
+    client = GrcClient("http://127.0.0.1:9", state_dir=tmp_path / "grc", timeout=0.5)
+    deliver.attach(soar, client, background=False)
+    cid = _live_case(soar)
+    dry = soar.propose(cid, "block_ip_edge", mode="dry-run")
+    live = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(live["action_id"], "alice", live["params_hash"])
+    assert soar.store.action(dry["action_id"])["state"] == "proposed"
+    soar.rollback(live["action_id"], "alice", "over")
+    assert soar.store.action(dry["action_id"])["state"] == "expired"
+    assert any(r["event"] == "withdrawn" for r in soar.store.audit_rows(case_id=cid))
+    assert client.status()["queued"] == 1
+    assert json.loads(client.outbox.read_text())["incident"]["residual_status"] == "contained"
+
+
+@pytest.mark.parametrize("how", ["expire", "reject"])
+def test_other_leftover_proposal_settles_the_case_when_it_ends(tmp_path, soar, how):
+    client = GrcClient("http://127.0.0.1:9", state_dir=tmp_path / "grc", timeout=0.5)
+    deliver.attach(soar, client, background=False)
+    cid = _live_case(soar)
+    live = soar.propose(cid, "block_ip_edge", mode="live")
+    soar.approve(live["action_id"], "alice", live["params_hash"])
+    other = soar.propose(cid, "block_ip_edge", mode="dry-run")
+    soar.store.update("actions", "action_id", other["action_id"], params={**other["params"], "note": "another action"})
+    soar.rollback(live["action_id"], "alice", "over")
+    assert client.status()["queued"] == 0                        # a person may still want this one
+    if how == "expire":
+        soar.store.update("actions", "action_id", other["action_id"], expires_at="2020-01-01T00:00:00.000Z")
+        assert soar.sweep()["expired"] == 1
+    else:
+        soar.reject(other["action_id"], "alice", "not needed")
+    assert soar.store.case(cid)["status"] == "recovered"         # not a false positive
+    assert client.status()["queued"] == 1
+
+
 def test_false_positive_is_sent_and_an_outage_only_queues(tmp_path, soar):
     client = GrcClient("http://127.0.0.1:9", state_dir=tmp_path / "grc", timeout=0.5)
     deliver.attach(soar, client, background=False)

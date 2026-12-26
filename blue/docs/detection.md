@@ -131,6 +131,11 @@ logon, and Zeek connections that carried data both ways on ports 22, 135, 445, 3
 lists every hop with its time, technique and whether it was a logon or only a connection. JUMP-01 is expected to reach
 every host, so it is never the pivot or the fan-out source.
 
+FW-CORE, CORE-SW and CTRL-BLUE each count as one node. A device writes its name in its sign-in log and uses one of
+several addresses for its next session, so `hosts` in `configs/assets/lab-assets.json` joins the two. GRC does not list
+these devices, so the case names the nearest asset before them, for example WS-01 in WS-01 to CORE-SW to CTRL-BLUE.
+SOAR refuses to isolate a management address.
+
 The case watcher runs it on the events it holds, which are Wazuh alerts, so live it sees logons, not every connection.
 It keeps events for its own window (15 minutes by default), so a slower chain is missed.
 
@@ -140,8 +145,10 @@ What it is not:
   changed either. `pandemonium-blue detect` does not run it.
 * It was checked on scripted sessions, on Zeek's records of one generated capture, and once in the running Docker stack,
   where two test sign-in lines sent to Wazuh opened one case. In EVE it found one SSH chain from WS-01 through two
-  stand-in hosts. Its false-alarm rate on real
-  traffic is **not measured**. Every detection is therefore marked uncertain, and SOAR never acts on it without a person.
+  stand-in hosts. On two days of
+  CIC-IDS2017 it raised no false alarm in 4,557 normal sessions, but that network has no host in the middle of a
+  possible chain, so the false-alarm rate of the pivot shape is **still unknown**
+  ([lateral-graph](../experiments/lateral-graph/README.md)). Every detection is therefore marked uncertain, and SOAR never acts on it without a person.
 * A pivot through a web exploit instead of a logon does not give the first hop. Port forwarding inside one session
   is not seen.
 

@@ -311,9 +311,12 @@ class Soar:
         self.store.insert("approvals", {"action_id": action_id, "analyst": analyst, "decision": "reject",
                                         "kind": "apply", "params_hash": a["params_hash"], "comment": reason, "ts": self.clock()})
         self.store.update("actions", "action_id", action_id, state="rejected")
-        self._audit(analyst, "rejected", a["case_id"], action_id, reason=reason, false_positive=false_positive)
         case = self.store.case(a["case_id"])
-        if false_positive:
+        # a leftover proposal says nothing about a case whose attack was really contained
+        contained_before = case["status"] in ("contained", "recovered")
+        self._audit(analyst, "rejected", a["case_id"], action_id, reason=reason,
+                    false_positive=false_positive and not contained_before)
+        if false_positive and not contained_before:
             self.store.update("cases", "case_id", a["case_id"], status="false_positive")
             fb = self.cfg.var_dir / "feedback"
             fb.mkdir(parents=True, exist_ok=True)
@@ -447,9 +450,22 @@ class Soar:
                         note=out.note, checks=out.checks)
             if ok and not any(x["state"] == "contained" for x in self.store.actions(case_id=a["case_id"])):
                 self.store.update("cases", "case_id", a["case_id"], status="recovered")
+                self._withdraw_twins(a)
             self._record(a, [out.to_dict()], suffix="rollback")
             self._settled(a["case_id"])
             return self.store.action(action_id)
+
+    def _withdraw_twins(self, done: dict[str, Any]) -> None:
+        """Close waiting dry-run proposals for the action that was just done live and rolled back.
+
+        They have nothing left to show, and an open proposal keeps the case from reaching GRC.
+        """
+        if done["mode"] != "live":
+            return
+        for a in self.store.actions(case_id=done["case_id"], states=("proposed",)):
+            if a["mode"] != "live" and (a["playbook"], a["params"]) == (done["playbook"], done["params"]):
+                self.store.update("actions", "action_id", a["action_id"], state="expired")
+                self._audit(SYSTEM, "withdrawn", a["case_id"], a["action_id"], done_live_as=done["action_id"])
 
     # ------------------------------------------------------------------ housekeeping
 
@@ -461,6 +477,7 @@ class Soar:
             if now_ > _ts(a["expires_at"]):
                 self.store.update("actions", "action_id", a["action_id"], state="expired")
                 self._audit(SYSTEM, "expired", a["case_id"], a["action_id"])
+                self._settled(a["case_id"])     # it may have been the last thing the case waited for
                 n_exp += 1
         for a in self.store.actions(states=("contained", "applied_unverified")):
             if a.get("ttl_until") and now_ > _ts(a["ttl_until"]):
