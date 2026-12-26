@@ -6,6 +6,7 @@ The questions are examples of a kind, not special cases: every check runs over s
 import json
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -67,6 +68,37 @@ class ReferenceTest(unittest.TestCase):
             with self.subTest(key):
                 name = CORPUS.frameworks[fid]["name"]
                 self.assertIn((fid, ref, "found"), found(f"What does {name} {ref} require?"))
+
+
+class LongInputTest(unittest.TestCase):
+    """Anyone may ask a question, so no question may keep the server busy (reported on pull request 60)."""
+
+    def quick(self, work, text):
+        started = time.process_time()
+        work(text)
+        self.assertLess(time.process_time() - started, 0.5, repr(text[:40]))
+
+    def test_repeated_separators_do_not_block_the_parser(self):
+        # 300 characters are enough: "ISO" with 300 spaces took over two seconds, and 1,000 took minutes.
+        for start in ("ISO", "ISO/IEC", "ISO IEC", "EU", "NIST", "NIST SP", "PCI", "law", "Article 5", "Annex A", "A.5", "27001", "GDPR"):
+            for filler in (" ", "\n", "\t", "/ ", "- ", ": ", ", ", "1 ", "1, ", ". "):
+                with self.subTest(start=start, filler=filler):
+                    self.quick(lambda text: references.parse(text, CORPUS), start + filler * (300 // len(filler)) + "x")
+
+    def test_spaces_count_towards_the_length_limit(self):
+        for text in ("ISO" + " " * 5000, " " * 5000 + "What is ISO 27001?", "a" * 2001):
+            with self.assertRaises(ValueError):
+                self.quick(lambda text: rag.answer(CORPUS, text), text)
+
+    def test_the_longest_question_is_answered_quickly(self):
+        with mock.patch.object(llm, "configured", lambda: False):
+            self.quick(lambda text: rag.answer(CORPUS, text), "ISO" + " " * 1990 + "27001")
+
+    def test_iso_spellings_are_still_recognised(self):
+        for text in ("ISO 27001", "ISO27001", "ISO/IEC 27001:2022", "ISO / IEC 27001", "ISO-27001", "ISO/IEC-27001", "ISO: 27001", "ISO IEC27001", "27001"):
+            with self.subTest(text):
+                self.assertEqual(references.frameworks_in(f"What does {text} say?"), ["ISO27001"])
+                self.assertEqual(references.frameworks_in(f"What does {text.replace('27001', '42001')} say?"), ["ISO42001"])
 
 
 def reply(*claims):

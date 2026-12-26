@@ -259,7 +259,7 @@ def unanswered(base, reason, method="retrieval", note=None, **extra):
 
 
 def answer(corpus, question, frameworks=None, sources=None, meter=None, refs=None):
-    if not isinstance(question, str) or not 3 <= len(question.strip()) <= 2000:
+    if not isinstance(question, str) or len(question) > 2000 or len(question.strip()) < 3:      # spaces count too
         raise ValueError("question must be a string of 3 to 2000 characters")
     if not is_english(question):
         raise ValueError("question must be in English")

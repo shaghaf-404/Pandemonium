@@ -8,11 +8,11 @@ the EVE-NG section.
 
 | Item | Result |
 |---|---|
-| Tests discovered | 385 |
-| Passed | 385 |
+| Tests discovered | 391 |
+| Passed | 391 |
 | Failed | 0 |
 | Skipped | 0 |
-| New tests | 80 in this review (251 before) and 54 in the AI retrieval and FinOps review |
+| New tests | 80 in this review (251 before) 54 in the AI retrieval and FinOps review, and 6 after the security review |
 | Existing tests removed | 0 |
 | Existing tests changed | 1, listed below |
 | Command | `python3 -m unittest discover -s grc/tests` |
@@ -35,7 +35,8 @@ the EVE-NG section.
 | After the bonus work (E04 to E07) | 240 | 240 | 0 | 0 |
 | Before the final review of 2026-12-26 | 251 | 251 | 0 | 0 |
 | Final SRS review | 331 | 331 | 0 | 0 |
-| **Current**, with the AI retrieval and FinOps review | **385** | **385** | **0** | **0** |
+| With the AI retrieval and FinOps review | 385 | 385 | 0 | 0 |
+| **Current**, with the fixes from the security review of pull request 60 | **391** | **391** | **0** | **0** |
 
 Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
 24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
@@ -66,7 +67,7 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | `test_quality.py` | 16 | Gate pass, fail, no data and not applicable; citations, explanations, confidence; recorded checks; fallback |
 | `test_rbac.py` | 14 | Approvals, separation of duties, rationale, rejection, forged fields, tampering |
 | `test_server.py` | 24 | Contracts, repeats, order, malformed input, treatment lifecycle, regulation mapping, removed endpoints |
-| `test_service_auth.py` | 18 | Missing, wrong, expired and retired tokens; service and human permissions; repeats; invalid data; no secrets in logs; relay |
+| `test_service_auth.py` | 20 | Missing, wrong, expired and retired tokens; service and human permissions; repeats; invalid data; no secrets in logs; relay |
 | `test_sla.py` | 10 | Valid, invalid, incomplete and ambiguous SLAs; PDF pages; asset comparison; review; permissions |
 | `test_srs.py` | 12 | SARIF, unverified rejection, breach clocks, audit chain, traceability, workspaces |
 | `test_team_registry.py` | 5 | Proposed team asset list: strict validation, zones, agreement with Blue's list |
@@ -277,3 +278,15 @@ restarted. VyOS stood in for OPNsense, and the VPN to the teammates was not test
 385 tests with the final SRS review included, all passing, none skipped, with Tesseract installed. Without that review: 303 (`main` had 245). The two new files are `test_references` (28 tests: exact references, refusals, claim checks, knowledge base) and
 `test_ai_reliability` (26: deadlines, retries, output limit, mapping time, accounting, pages, verification procedure). Causes, before and after, and
 the run with a real local model: [`GRC_AI_Retrieval_and_FinOps_Review.md`](GRC_AI_Retrieval_and_FinOps_Review.md).
+
+## Security review of pull request 60 (2026-12-26)
+
+An automated review by Strix reported two problems. Both were reproduced and fixed; the two groups of tests fail on the earlier code.
+
+| Problem | Before | After | Test |
+|---|---|---|---|
+| A question with "ISO" and many spaces kept the pattern search busy (M08-02) | 500 spaces: the question and `/api/v1/health` gave no answer within 60 s | 0.01 s, health answers at once; spaces count towards the limit of 2,000 characters | `test_references.LongInputTest` (4) |
+| A web page open next to the evidence relay could send evidence with the service token (M01-04) | Accepted | 403 for a browser origin, another host name, or a body that is not JSON | `test_service_auth.RelayTest` (2 new) |
+
+All 242 text patterns of GRC were then tried with 2,000 repeated characters. One more, for lists of places in regulations, could be slow and was simplified; the
+others took at most 0.12 s.

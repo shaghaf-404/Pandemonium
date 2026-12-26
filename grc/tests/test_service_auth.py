@@ -1,5 +1,6 @@
 """Service identities for evidence from Red and Blue (SRS M01-04, M01-05, M01-06, E04-01)."""
 
+import http.client
 import json
 import subprocess
 import sys
@@ -239,6 +240,36 @@ class RelayTest(ServiceFixture):
         for path in ("/api/v1/treatments", "/api/v1/incidents/../policies/approve"):
             self.assertEqual(self.call(path, {"x": 1})[0], 403)
         self.assertEqual(self.call("/dashboard")[0], 404)
+
+    def send(self, method="POST", path="/api/v1/incidents", **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.relay.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        body = json.dumps(example("incident.json")) if method == "POST" else None
+        connection.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        return connection.getresponse().status
+
+    def test_a_web_page_cannot_submit_evidence_through_the_relay(self):
+        """A page may send a simple cross-origin POST to a loopback port; it must never get the service token attached."""
+        json_type = "application/json"
+        for name, headers in {
+            "simple cross-origin POST": {"Content_Type": "text/plain", "Origin": "https://example.org"},
+            "JSON with an origin": {"Content_Type": json_type, "Origin": "https://example.org"},
+            "sandboxed page": {"Content_Type": json_type, "Origin": "null"},
+            "no origin, not JSON": {"Content_Type": "text/plain"},
+            "form": {"Content_Type": "application/x-www-form-urlencoded"},
+            "no content type": {},
+            "rebound DNS name": {"Content_Type": json_type, "Host": "attacker.example:8770"},
+            "loopback as a prefix": {"Content_Type": json_type, "Host": "127.0.0.1.attacker.example"},
+            "broken host": {"Content_Type": json_type, "Host": "["},
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.send(**headers), 403)
+        self.assertEqual(self.send("OPTIONS", Origin="https://example.org"), 501, "a preflight request gets no permission")
+        self.assertEqual(self.send("GET", "/api/v1/assets/profile", Host="attacker.example"), 403)
+        self.assertNotIn("inc-0042", json.dumps(self.call("/api/v1/incidents")[1]))
+
+    def test_a_program_on_this_computer_still_can(self):
+        self.assertEqual(self.send(Content_Type="application/json; charset=utf-8", Host="localhost:8770"), 201)
 
 
 if __name__ == "__main__":
