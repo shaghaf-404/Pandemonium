@@ -166,6 +166,13 @@ def address_key(profile):
     return str(ipaddress.ip_address(value)) if valid_ip(value) else value.rstrip("/").casefold()
 
 
+def host_address(value):
+    """The computer behind an address: ``http://172.16.10.10:3000`` and ``172.16.10.10`` are the same one."""
+    value = str(value or "").strip()
+    host = value if valid_ip(value) else (urlsplit(value).hostname or value)
+    return str(ipaddress.ip_address(host)) if valid_ip(host) else host.rstrip("/").casefold()
+
+
 UNIQUE_KEYS = {"hostname": host_key, "ip_or_url": address_key}
 
 
@@ -180,13 +187,20 @@ def duplicate_violations(profile, others, fields=("hostname", "ip_or_url")):
     return found
 
 
+def all_services(profiles):
+    """Different URLs on one computer are separate services, not one asset with two names."""
+    urls = [address_key(p) for p in profiles]
+    return all("://" in url for url in urls) and len(set(urls)) == len(urls)
+
+
 def shared_addresses(profiles):
     """Assets of the registry that have one address: possibly one computer with two names. A person decides; nothing is merged."""
     groups = {}
     for asset_id, profile in profiles.items():
-        groups.setdefault(address_key(profile), []).append(asset_id)
-    return [{"ip_or_url": profiles[ids[0]].get("ip_or_url"), "assets": sorted(ids)}
-            for key, ids in sorted(groups.items()) if key and len(ids) > 1]
+        groups.setdefault(host_address(profile.get("ip_or_url")), []).append(asset_id)
+    return [{"ip_or_url": key, "assets": sorted(ids)}
+            for key, ids in sorted(groups.items()) if key and len(ids) > 1
+            and not all_services([profiles[i] for i in ids])]
 
 
 def address_warnings(profiles, changed):

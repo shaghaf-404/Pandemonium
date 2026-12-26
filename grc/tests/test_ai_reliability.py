@@ -294,7 +294,7 @@ class PageTest(unittest.TestCase):
     def test_the_dashboard_script_is_valid(self):
         """One missing bracket leaves the whole page empty while every API test still passes."""
         for script in re.findall(r"<script>(.*?)</script>", self.page, re.S):
-            result = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, text=True, timeout=60)
+            result = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, text=True, encoding='utf-8', timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_finops_tables_fit_their_card(self):

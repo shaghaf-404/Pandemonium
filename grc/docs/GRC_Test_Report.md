@@ -6,6 +6,8 @@ the EVE-NG section.
 
 ## Final result, 2026-12-26
 
+One test was added on 2026-12-27; the current run is 409 of 409.
+
 | Item | Result |
 |---|---|
 | Tests discovered | 408 |
@@ -40,7 +42,8 @@ the EVE-NG section.
 | With refusals audited before the answer | 393 | 393 | 0 | 0 |
 | With AI governance, mapping review, MFA scope and compliance drift fixes | 401 | 401 | 0 | 0 |
 | With the fixes from the second security review | 406 | 406 | 0 | 0 |
-| **Current**, with the fixes from the third security review | **408** | **408** | **0** | **0** |
+| With the fixes from the third security review | 408 | 408 | 0 | 0 |
+| **Current**, with the web addresses of the team inventory (2026-12-27) | **409** | **409** | **0** | **0** |
 
 Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
 24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
@@ -278,6 +281,23 @@ in a demo database. GRC now keeps both assets and warns.
 
 The run of 2026-12-25 showed that the XAI quality gate (E06) failed Blue's rule explanation for lacking model fields. That was fixed on 2026-12-26 and
 `test_integration_blue` now checks that the same explanation passes.
+
+## Red, GRC and Blue in one signed-in round, 2026-12-27
+
+GRC ran with the team inventory, sign-in and required service tokens. Everything was on one Linux computer without Docker, and the lab
+addresses of WEB-01, APP-01 and AI-01 were local aliases that served Red's own vulnerable applications.
+
+| Step | Result |
+|---|---|
+| Red's `pandemo webcheck` without a token | 5 verified findings, all refused with 401 |
+| Red's automatic round (`pandemo run`) through the relay, old addresses | 0 findings: Red starts no web engine for an address without `http://` |
+| The same round after the addresses were corrected | 7 verified findings, 7 stored; WEB-01 from 8 to 16 |
+| Blue's client without its token | 401; the incident stayed in Blue's queue |
+| Blue's client with its token | 201; residual risk of WEB-01 from 16 to 8 |
+| After-action review, timeline, audit log | Draft review with 5 findings and 1 incident; timeline 200; chain valid |
+
+The findings are real results of Red's code. **The incident is not a live detection**: it is Blue's sample record with this run's finding IDs and new times, sent by
+Blue's own client. No SOC or firewall took part.
 
 ## EVE-NG lab
 

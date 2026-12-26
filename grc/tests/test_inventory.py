@@ -123,6 +123,10 @@ class ValidationTest(unittest.TestCase):
         first = {**rows("demo")[0], "ip_or_url": "http://10.0.0.5:80/"}
         second = {**rows("demo")[1], "ip_or_url": "http://10.0.0.5:8080/"}
         self.assertEqual(assets.duplicate_violations(second, {first["asset_id"]: first}), [])
+        both = {r["asset_id"]: r for r in (first, second)}
+        self.assertEqual(assets.shared_addresses(both), [])
+        second["ip_or_url"] = "10.0.0.5"             # a bare address may be the same computer: a person decides
+        self.assertEqual(assets.shared_addresses(both)[0]["assets"], sorted(both))
         second["ip_or_url"] = "HTTP://10.0.0.5:80"
         self.assertEqual(len(assets.duplicate_violations(second, {first["asset_id"]: first})), 1)
 

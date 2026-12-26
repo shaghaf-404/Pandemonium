@@ -77,13 +77,16 @@ def compare(mine, other, label):
         twin = other.get(asset_id)
         if twin:
             for field in ("hostname", "ip_or_url"):
-                if str(record[field]).casefold() != str(twin.get(field)).casefold():
+                same = str(record[field]).casefold() == str(twin.get(field)).casefold()
+                if field == "ip_or_url" and not same:
+                    same = assets.host_address(record[field]) == assets.host_address(twin.get(field))
+                if not same:
                     notes.append(f"{asset_id}: {field} is {record[field]} here and {twin.get(field)} in {label}")
         for other_id, candidate in other.items():
             if other_id == asset_id:
                 continue
-            if assets.address_key(candidate) == assets.address_key(record):
-                notes.append(f"{asset_id} and {other_id} ({label}) have the same address {record['ip_or_url']}: "
+            if assets.host_address(candidate["ip_or_url"]) == assets.host_address(record["ip_or_url"]):
+                notes.append(f"{asset_id} and {other_id} ({label}) have the same address {assets.host_address(record['ip_or_url'])}: "
                              "one computer renamed, or two computers? Keep both identities until the owner confirms")
             elif other_id not in mine and asset_id not in other and is_ai(record) and is_ai(candidate):
                 notes.append(f"{asset_id} and {other_id} ({label}) are both AI applications: same application or two? "
@@ -96,13 +99,14 @@ def check(records, others=(), zones=None, containers=None):
     notes = []
     for asset_id, record in valid.items():
         address = record["ip_or_url"]
+        host = assets.host_address(address)
         network = (zones or {}).get(record["zone"])
-        if network and assets.valid_ip(address) and ipaddress.ip_address(address) not in network:
+        if network and assets.valid_ip(host) and ipaddress.ip_address(host) not in network:
             problems.append((asset_id, f"{address} is outside the {record['zone']} zone {network}"))
         if not record.get("data_classes"):
             notes.append(f"{asset_id}: no data classification yet")
         planned = (containers or {}).get(asset_id)
-        if planned and address not in planned:
+        if planned and host not in planned:
             notes.append(f"{asset_id}: the lab container uses {', '.join(sorted(planned))}, this list says {address}")
         if record.get("confirmation") == "proposed":
             notes.append(f"{asset_id}: identity and address {address} are proposed, not confirmed by the owner")

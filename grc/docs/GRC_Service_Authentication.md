@@ -30,8 +30,8 @@ Reading asset profiles (`GET /assets/profile`) needs no token, as before.
 `open` never happens quietly: the server prints a warning at start, `GET /health` reports `ingest_auth`, and the overview page shows it.
 A services file that is named but missing does not open the endpoints. `compose.rbac.yml`, which `setup-demo.sh` uses, sets `required`.
 
-**The root `docker-compose.yml` starts GRC in development mode**, because Red, Blue and the orchestrator do not send a token yet. Add
-`-f grc/compose.rbac.yml` when they do. Until then, do not publish that stack on a shared network.
+**The root `docker-compose.yml` starts GRC in development mode**, because Red and the orchestrator do not send a token yet. Blue does, from `PANDEMONIUM_GRC_TOKEN`. Add
+`-f grc/compose.rbac.yml` when all of them do. Until then, do not publish that stack on a shared network.
 
 ## Create the identities
 

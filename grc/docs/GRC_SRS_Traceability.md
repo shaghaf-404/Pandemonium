@@ -1,7 +1,7 @@
 # GRC SRS traceability matrix (CNC 419)
 
 Baseline: *CNC 418/411/419 Enterprise SRS v2.0* and the *Integrated Cybersecurity Capstone Projects* handout.
-Last full run: **408 tests on 2026-12-26, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
+Last full run: **409 tests on 2026-12-27, all passing, none skipped** (`GRC_Test_Report.md`). Test names refer to `grc/tests`.
 
 | Label | Meaning |
 |---|---|
@@ -48,7 +48,7 @@ answered in the last section.
 | M01-04 | Verified findings, JSON and SARIF 2.1.0 | `POST /findings`; service identity `svc-red` (ADR-006) | 201; unverified gets 422; no token gets 401 when sign-in is on | `test_srs`, `test_server`, `test_service_auth` passed | Red sends the token (`handoff/`) | IMPLEMENTED AND TESTED |
 | M01-05 | Blue incidents with XAI explanation, times and containment status | `POST /incidents`, `xai.py`, Incident details page; service identity `svc-blue` | `screenshots/incident.png`; an incomplete explanation is named as incomplete | `test_xai` (14 tests), `test_integration_blue`, `test_service_auth` passed | Blue sends the token, and a confidence for model alerts (`handoff/`) | IMPLEMENTED AND TESTED |
 | M01-06 | Role workspaces and audited actions | Workspace selector, hash-chained log | Audit logs page | `test_srs`, `test_rbac` passed | Red and Blue workspaces are theirs | IMPLEMENTED AND TESTED |
-| M01 | Standalone and integrated modes | Red's unchanged gateway against GRC | Read 6 profiles in criticality order | Manual run | The root Compose file starts GRC in development mode until both clients send tokens | IMPLEMENTED AND TESTED |
+| M01 | Standalone and integrated modes | Red's unchanged gateway against GRC | Read 6 profiles in criticality order | Manual run | The root Compose file starts GRC in development mode until Red and the orchestrator send tokens | IMPLEMENTED AND TESTED |
 | M01 | Blue's running service posts incidents | Outside GRC; GRC accepts the contract | Blue's SOAR code delivered a synthetic case over HTTP: 201, WEB-01 from 20 to 8 | `test_integration_blue` and Blue's `test_interop` passed; Blue reports that its SOC delivered run-1902 to a GRC on Kareem's computer | Repeat it with service tokens and between two computers | IMPLEMENTED BUT NOT VERIFIED |
 | DEP-01 | OpenAPI 3.0 | `openapi.py`, `docs/openapi.yaml` | Every route documented | `test_openapi` passed | None | IMPLEMENTED AND TESTED |
 | M01 | GRC reachable from the EVE-NG lab | Docker Compose service behind FW-CTRL and CTRL-GRC | `eve-ng/README.md` with pictures: HTTP 200 on 8765, port 8080 blocked | Manual runs, 2026-12-25 and 2026-12-26 | VPN to the other hosts; OPNsense image | IMPLEMENTED BUT NOT VERIFIED |
