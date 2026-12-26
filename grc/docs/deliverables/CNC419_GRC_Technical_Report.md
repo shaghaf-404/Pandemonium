@@ -217,7 +217,7 @@ hash saved outside GRC.
 |---|---|---|---|
 | Tests discovered / passed / failed / skipped | 53 / 53 / 0 / 0 | 251 / 251 / 0 / 0 | **401 / 401 / 0 / 0** |
 
-The 142 new tests cover polarity, service identities, inventories, exact references, model time limits, audit anchors, cost and the timeline. No test was removed. One old
+The 150 new tests cover polarity, service identities, inventories, exact references, model time limits, audit anchors, cost and the timeline. No test was removed. One old
 expectation changed, because it described the old reading of a prohibition. All 23 dashboard pages opened in Chrome at desktop and phone
 width without a script error.
 
