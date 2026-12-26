@@ -417,6 +417,35 @@ def _load_access_config(path: str) -> AccessControlConfig:
     return AccessControlConfig.from_dict(data)
 
 
+def _print_strategy(engine) -> None:
+    """Show the planner's strategy decision and the SDCT plan, when present."""
+    decision = getattr(engine, "last_strategy_decision", None)
+    if decision is not None:
+        r = decision.rationale or {}
+        print(_dim(f"  strategy: {decision.mode}  "
+                   f"(traditional={decision.runs_traditional}, sdct={decision.runs_sdct}; "
+                   f"confidence={r.get('confidence', '?')})"))
+        if r.get("reason"):
+            print(_dim(f"    rationale: {r['reason']}"))
+        if r.get("indicators"):
+            print(_dim(f"    indicators: {', '.join(r['indicators'])}"))
+    plan = getattr(engine, "last_sdct_plan", None)
+    if plan is None:
+        return
+    if plan.workflow is not None:
+        wf = plan.workflow
+        print(_dim(f"  SDCT: discovered '{wf.resource}' workflow via {wf.source} "
+                   f"({wf.provenance}); baseline "
+                   f"{'established' if plan.baseline and plan.baseline.ok else 'NOT established'}"))
+        if plan.baseline and plan.baseline.observed_transitions:
+            print(_dim(f"    baseline path: {' | '.join(plan.baseline.observed_transitions)}"))
+        if plan.counterfactuals:
+            print(_dim(f"    counterfactuals: "
+                       f"{', '.join(c.cf_id for c in plan.counterfactuals)}"))
+    if plan.reason and not plan.counterfactuals:
+        print(_dim(f"  SDCT: {plan.reason}"))
+
+
 def _run_accesscheck(settings: dict, allowlist, args) -> int:
     """Run only the Business Logic & Access Control engine against one target."""
     target = args.target.strip()
@@ -433,7 +462,12 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(_bad(f"  access-control config could not be loaded: {exc}"))
         return 2
-    if not config.configured:
+    strategy = getattr(args, "strategy", "auto") or "auto"
+    # Traditional Mode needs a configured probe; SDCT can run from a workflow it
+    # discovers, so an SDCT-enabled config (scenarios / "sdct": true / --strategy
+    # sdct|both) is allowed even without a traditional probe.
+    sdct_requested = strategy in ("sdct", "both") or config.sdct_enabled
+    if not config.configured and not sdct_requested:
         print(_bad("  access-control config has no object, vertical, parameter or workflow probes"))
         return 2
 
@@ -448,6 +482,7 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
         asset_id=args.asset_id, base_url=target, exercise_run_id=settings["run_id"],
         sensitive_names=tuple(getattr(getattr(engine, "config", None),
                                       "sensitive_fields", ()) or ()),
+        strategy=strategy,
     ).crawl(http)
     if ctx.discovery_state != "ok":
         print(_bad(f"  discovery failed ({ctx.discovery_state}): {ctx.discovery_error}"))
@@ -459,6 +494,7 @@ def _run_accesscheck(settings: dict, allowlist, args) -> int:
     _print_header("access-control engine", f"HttpClient @ {target}", settings,
                   f"{len(ctx.endpoints)} endpoint(s) discovered")
     results = engine.run(ctx, SessionManager(), http, budget)
+    _print_strategy(engine)
 
     findings = []
     verified = published = rejected = 0
@@ -887,6 +923,11 @@ def main(argv: list[str] | None = None) -> int:
                               help="run the Business Logic & Access Control engine against one target")
     p_access.add_argument("target", help="absolute http(s) URL inside the allowlist")
     p_access.add_argument("--config", required=True, help="M02-03 JSON config with synthetic identities")
+    p_access.add_argument("--strategy", choices=["auto", "traditional", "sdct", "both"],
+                          default="auto",
+                          help="execution strategy: auto (planner decides), traditional "
+                               "(configured probes only), sdct (Scenario-Driven Counterfactual "
+                               "Testing only), or both")
     p_access.add_argument("--asset-id", default="WEB-LOCAL", help="GRC asset id for findings")
     p_access.add_argument("--run-id", default="run-0001")
     p_access.add_argument("--mode", choices=["standalone", "integrated"], default="standalone")

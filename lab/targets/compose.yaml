@@ -73,6 +73,18 @@ services:
     command: ["vuln_api.py", "vulnerable", "--host", "0.0.0.0", "--port", "8090"]
     network_mode: service:app-01
 
+  # Booking-workflow target (M02-03 SDCT): a stateful business workflow for
+  # Scenario-Driven Counterfactual Testing.
+  book-01:
+    <<: *target
+    hostname: book-01
+    command: ["booking_app.py", "vulnerable", "--host", "0.0.0.0", "--port", "80"]
+    healthcheck:
+      <<: *tcp-check
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 80), 2).close()"]
+    networks:
+      lab-servers: { ipv4_address: 10.10.30.21 }
+
   # Ordinary visitors, so Blue has benign traffic to tell apart from attacks.
   sim-ext:
     <<: *target

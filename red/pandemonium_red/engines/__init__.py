@@ -73,6 +73,15 @@ from .llm_rag import (
     fixture_target,
 )
 from .oob import Interaction, OOBServer
+from .sdct import (
+    BaselineResult,
+    Counterfactual,
+    SdctPlan,
+    SdctRunner,
+    Scenario,
+    Workflow,
+    WorkflowDiscovery,
+)
 from .session import AuthContext, SessionManager, SyntheticAccount
 from .web_session import (
     CORSProbe,
@@ -151,6 +160,13 @@ __all__ = [
     "RequestStep",
     "VerticalProbe",
     "WorkflowProbe",
+    "SdctRunner",
+    "SdctPlan",
+    "WorkflowDiscovery",
+    "Workflow",
+    "Scenario",
+    "BaselineResult",
+    "Counterfactual",
     "MobileApiConfig",
     "MobileApiEngine",
     "ApiEndpoint",

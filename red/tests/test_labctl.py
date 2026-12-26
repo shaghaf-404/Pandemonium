@@ -19,7 +19,7 @@ def test_bundled_compose_exists_and_parses():
     assert labctl.COMPOSE.is_file(), "the lab compose must ship inside the package"
     doc = yaml.safe_load(labctl.COMPOSE.read_text())
     assert doc["name"] == "pandemo-lab"
-    assert set(doc["services"]) == {"web-01", "ai-01", "app-01", "app-01-api"}
+    assert set(doc["services"]) == {"web-01", "ai-01", "app-01", "app-01-api", "book-01"}
 
 
 def test_compose_pulls_one_registry_image():
@@ -37,13 +37,13 @@ def test_compose_publishes_the_engine_ports_on_loopback():
         for mapping in svc.get("ports", []):
             published.append(mapping)
     joined = " ".join(published)
-    for port in ("3000", "8080", "8081", "8090"):
+    for port in ("3000", "8080", "8081", "8090", "8097"):
         assert f"127.0.0.1:{port}:" in joined, f"port {port} must be published on loopback"
 
 
 def test_targets_table_matches_the_published_ports():
     ports = {port for _, _, port in labctl._TARGETS}
-    assert ports == {3000, 8080, 8081, 8090}
+    assert ports == {3000, 8080, 8081, 8090, 8097}
     for _, url, _ in labctl._TARGETS:
         assert url.startswith("http://127.0.0.1:"), "URLs must use the loopback IP, not 'localhost'"
 
@@ -108,6 +108,13 @@ def test_lab_configs_writes_runnable_files(tmp_path):
     data = json.loads(ident.read_text())
     assert data["login_url"].startswith("http://127.0.0.1:8080")
     assert {a["username"] for a in data["accounts"]} >= {"alice", "bob", "admin"}
+
+    sdct = tmp_path / "lab-sdct.json"
+    assert sdct.is_file(), "the SDCT booking config must be written"
+    sdct_data = json.loads(sdct.read_text())
+    assert sdct_data["login_url"].startswith("http://127.0.0.1:8097")
+    assert sdct_data.get("sdct") is True
+    assert {a["username"] for a in sdct_data["accounts"]} >= {"alice", "bob", "admin"}
 
     # The API config is written when the bundled example is available (it is in a
     # source tree / wheel); its openapi/traffic are copied alongside by absolute

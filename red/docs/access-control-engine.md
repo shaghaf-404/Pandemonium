@@ -24,6 +24,12 @@ differential (principals, exact field, baselines, candidate, control and
 request target) before a finding can verify. Denial/error pages are rejected
 even when they contain the expected marker.
 
+The table above is *Traditional Mode*. The engine also offers an additive,
+planner-selected **Scenario-Driven Counterfactual Testing (SDCT)** strategy that
+discovers a workflow, runs a baseline first, and derives and verifies
+single-condition counterfactuals through these same oracles — see
+[Scenario-Driven Counterfactual Testing (SDCT)](#scenario-driven-counterfactual-testing-sdct).
+
 ## Integration path
 
 ```
@@ -203,6 +209,121 @@ controls and probes that cannot be undone before any request is made.
 - Probe methods are restricted to `GET` and `POST`; config loading rejects
   anything else so a malformed config cannot trigger a destructive method.
 
+## Scenario-Driven Counterfactual Testing (SDCT)
+
+SDCT is an **additive execution strategy _inside_ this engine** — not a new
+engine and not a replacement for the checks above (referred to here as
+*Traditional Mode*). Where Traditional Mode runs operator-configured probes,
+SDCT discovers a business workflow, runs its **baseline (happy-path) scenario
+first**, derives business rules and state transitions from what the baseline
+actually did, generates **counterfactual variations that each change exactly one
+condition**, executes them with **per-variation state isolation**, and verifies
+each one through the **same** typed `authz_diff` verifiers and attestation that
+Traditional Mode uses. A successful HTTP status is never, on its own, proof.
+
+Traditional Mode is unchanged: with no SDCT configuration and no workflow
+signal, the engine behaves exactly as before.
+
+### Planner-owned strategy selection
+
+The planner owns the policy decision; the engine owns the mechanism (see
+`select_access_strategy`/`StrategyEvidence` in `planner.py`). The engine reads
+the chosen strategy from `ctx.strategy` and delegates:
+
+| `--strategy` | Runs |
+|---|---|
+| `auto` (default) | Traditional (if configured) and SDCT **only** when evidence shows a workflow signal (a served `x-pandemonium-workflow` spec, a configured scenario, or a workflow-shaped crawl). SDCT is never invoked just because endpoints exist. |
+| `traditional` | Traditional Mode only. |
+| `sdct` | SDCT only. |
+| `both` | Both. |
+
+`AccessControlConfig` gains `sdct: true` (opt-in) and an optional `scenarios`
+list (operator-supplied workflows). Either makes the engine *strategy-eligible*
+so the planner proposes it even without Traditional `objects`; an explicit
+`sdct`/`scenarios` config makes the planner's preference `sdct` (or `both` when
+Traditional probes are also configured).
+
+### Workflow discovery (no predefined scenario required)
+
+`WorkflowDiscovery` tries sources in order of trust and records the provenance
+of what it uses, honestly:
+
+1. **`human_approved`** — an operator-supplied `scenarios` entry in config.
+2. **`documented`** — an OpenAPI document the target serves carrying the
+   `x-pandemonium-workflow` state machine.
+3. **`ai_inferred`** — a conservative heuristic over discovered endpoint names,
+   used only when explicitly allowed; it requires baseline confirmation.
+
+If no source yields a workflow with a pending state, a confirmed state and at
+least one transition, discovery returns `None` **with a reason** and SDCT does
+not run — it never invents a workflow.
+
+### Baseline first, then controlled counterfactuals
+
+`BaselineExecutor` drives the discovered happy path to the confirmed state and
+records the owner map and observed transitions. Only if the baseline reaches the
+confirmed state does `CounterfactualGenerator` derive variations, each flipping a
+single condition that the baseline established:
+
+- **workflow-skip** — skip a prerequisite step the baseline performed (verified
+  via `_workflow_skip`, with a distinct control principal).
+- **cross-user object read (BOLA)** — read another principal's object (`_horizontal_object`).
+- **parameter/business-rule** — set a protected field (e.g. `price`) as a
+  non-privileged principal (`_parameter`).
+- **replay** — repeat an idempotent-only action (e.g. `pay`) and require a
+  server-side change (`_parameter`).
+
+`CounterfactualExecutor` isolates each variation: before a state-changing
+variation it resets the fixture to its seed and clears the engine's per-run
+state guards, so one counterfactual cannot contaminate the next. A variation
+that needs a reset but has none available, or that cannot fit the per-variation
+request budget, is reported **inconclusive** and **not run** — budget exhaustion
+is never laundered into an exploit claim.
+
+### Verification reuses the existing oracle
+
+Each counterfactual is turned into the engine's own `Hypothesis` and run through
+the existing verified handlers, so an SDCT finding is indistinguishable from a
+Traditional one downstream: same typed `authz_diff` differential, same
+`independently_validated` evidence, same engine- and Gateway-level attestation.
+There is no second, parallel verification path.
+
+### End-to-end example (booking workflow fixture)
+
+`fixtures/apps/booking_app.py` is a synthetic reserve → pay → confirm booking
+service (vulnerable and secure modes, disposable seed state, `/reset`). It serves
+its own `x-pandemonium-workflow` spec, so SDCT needs no scenario config:
+
+```json
+{
+  "login_url": "http://127.0.0.1:8097/login",
+  "sdct": true,
+  "accounts": [
+    {"username": "alice", "password": "alice-lab-pass", "role": "user"},
+    {"username": "bob",   "password": "bob-lab-pass",   "role": "user"},
+    {"username": "admin", "password": "admin-lab-pass", "role": "operator"}
+  ]
+}
+```
+
+```bash
+pandemo accesscheck http://127.0.0.1:8097 --config lab-sdct.json --strategy sdct \
+  --asset-id BOOK-01 --run-id run-0001 --out out/
+```
+
+Against the vulnerable fixture this discovers the workflow, confirms the
+baseline, and publishes four verified counterfactuals — cross-user read,
+workflow-step skip, non-operator price change, and payment replay — each with a
+typed `authz_diff` differential and a bound attestation. Against the secure
+fixture the baseline still runs, the same four counterfactuals are constructed
+and executed, and all four are **rejected**. The one-shot CLI path is what the
+interactive `pandemo` console delegates to, so the same run works from the
+console and under Docker (`pandemo lab up` publishes `book-01` on port 8097).
+
+The run also prints a strategy summary and an SDCT plan (discovered workflow,
+provenance, baseline outcome, and each counterfactual's changed condition and
+result), surfaced from `engine.last_sdct_plan`.
+
 ## Evidence and finding metadata
 
 Verified access-control findings carry:
@@ -300,6 +421,11 @@ python -m pytest -q
 | Content type, report redaction, replay and config checks | `_JSON_MEDIA_RE`, `report.to_markdown`, `attestation.claim_publication`, `validated` | `tests/test_access_control_audit_gaps.py` | Implemented |
 | Allowlist enforcement | shared `HttpClient` | `test_out_of_scope_target_sends_no_request`; existing HTTP security suite | Implemented |
 | Credential redaction | shared `redaction` + result/evidence builders | `test_credentials_and_session_tokens_are_not_in_results`, `test_sensitive_state_is_redacted_in_evidence_and_published_poc` | Implemented |
+| SDCT planner selection | `select_access_strategy`, `StrategyEvidence`, `AttackAction.strategy` | `tests/test_sdct_planner.py` | Implemented |
+| SDCT workflow discovery (spec/config, no invention) | `WorkflowDiscovery`, `ScenarioBuilder` | `tests/test_sdct_discovery.py` | Implemented |
+| SDCT baseline-first + counterfactuals + isolation + budget | `BaselineExecutor`, `CounterfactualGenerator`, `CounterfactualExecutor`, `SdctRunner` | `tests/test_sdct_engine.py` | Implemented |
+| SDCT end-to-end (campaign + CLI) and non-workflow regression | engine `run` strategy branch, `cli._run_accesscheck` | `tests/test_sdct_integration.py` | Implemented |
+| SDCT booking workflow fixture | `fixtures/apps/booking_app.py` | served `x-pandemonium-workflow`, used across the SDCT suite | Implemented |
 
 ## Resolved audit conditions
 
@@ -319,6 +445,12 @@ The independent audit of this engine, at commit f50dcba, returned ACCEPT WITH CO
 - Automatic discovery of ownership from arbitrary responses; ownership must be
   configured or supplied by a stable field.
 - Multi-hop workflows beyond the configured prerequisite sequence.
+- SDCT discovers workflows from a served `x-pandemonium-workflow` spec or an
+  operator-supplied scenario. The `ai_inferred` heuristic over raw endpoint
+  names is intentionally conservative and currently returns no workflow on its
+  own (it requires baseline confirmation); richer inference is future work. SDCT
+  reads business rules from the baseline only — it does not learn rules from
+  documentation prose or across multiple baselines.
 - CSRF, clickjacking and session-cookie checks (owned by Web & Session).
 - Stateful probes share the target's mutable state. Use a fresh fixture (or
   order probes deliberately) when several checks mutate the same field; the

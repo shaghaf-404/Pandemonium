@@ -28,6 +28,7 @@ _TARGETS = [
     ("api     Mobile / API", "http://127.0.0.1:8090/", 8090),
     ("access  Access Control", "http://127.0.0.1:8080/", 8080),
     ("llm     AI / RAG", "http://127.0.0.1:8081/", 8081),
+    ("book    Access Control / SDCT", "http://127.0.0.1:8097/", 8097),
 ]
 
 
@@ -111,6 +112,7 @@ def up() -> int:
     print("      pandemo webcheck    http://127.0.0.1:3000/")
     print("      pandemo apicheck    http://127.0.0.1:8090/")
     print("      pandemo accesscheck http://127.0.0.1:8080/ --config <identities.json>")
+    print("      pandemo accesscheck http://127.0.0.1:8097/ --config <sdct.json> --strategy sdct")
     print("      pandemo llmcheck    --fixture vulnerable-chatbot   (or http://127.0.0.1:8081/)")
     print("  stop it with:  pandemo lab down")
     return 0
@@ -148,6 +150,19 @@ _LAB_IDENTITIES = {
     }],
 }
 
+# SDCT config for the booking-workflow victim (book-01, :8097). It carries only
+# the synthetic identities and opts in to SDCT; the engine discovers the booking
+# workflow from the OpenAPI the victim serves, so no probes are hand-written.
+_LAB_SDCT = {
+    "login_url": "http://127.0.0.1:8097/login",
+    "sdct": True,
+    "accounts": [
+        {"username": "alice", "password": "alice-lab-pass", "role": "user"},
+        {"username": "bob",   "password": "bob-lab-pass",   "role": "user"},
+        {"username": "admin", "password": "admin-lab-pass", "role": "operator"},
+    ],
+}
+
 
 def configs(dest: str = ".") -> int:
     """Write ready-to-run lab config files into *dest* so a pip install alone is
@@ -164,6 +179,10 @@ def configs(dest: str = ".") -> int:
     ident = out / "lab-identities.json"
     ident.write_text(json.dumps(_LAB_IDENTITIES, indent=2) + "\n", encoding="utf-8")
     written.append(ident.name)
+
+    sdct = out / "lab-sdct.json"
+    sdct.write_text(json.dumps(_LAB_SDCT, indent=2) + "\n", encoding="utf-8")
+    written.append(sdct.name)
 
     example = base / "fixtures" / "api" / "config_mobile.example.json"
     if example.is_file():
@@ -188,6 +207,8 @@ def configs(dest: str = ".") -> int:
         print(f"      {name}")
     print("  now attack the lab with:")
     print(f"      pandemo accesscheck http://127.0.0.1:8080/ --config {out / 'lab-identities.json'}")
+    print(f"      pandemo accesscheck http://127.0.0.1:8097/ --config {out / 'lab-sdct.json'} "
+          f"--strategy sdct")
     if (out / "lab-api.json").is_file():
         print(f"      pandemo apicheck    http://127.0.0.1:8090/ --config {out / 'lab-api.json'}")
     return 0

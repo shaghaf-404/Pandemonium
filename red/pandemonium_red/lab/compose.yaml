@@ -34,3 +34,9 @@ services:
     command: ["vuln_api.py", "vulnerable", "--host", "0.0.0.0", "--port", "8090"]
     network_mode: "service:app-01"
     restart: unless-stopped
+
+  book-01:                      # Access Control / SDCT ->  pandemo accesscheck http://localhost:8097/ --strategy sdct
+    image: *img                 # booking-workflow victim for Scenario-Driven Counterfactual Testing
+    command: ["booking_app.py", "vulnerable", "--host", "0.0.0.0", "--port", "80"]
+    ports: ["127.0.0.1:8097:80"]
+    restart: unless-stopped
