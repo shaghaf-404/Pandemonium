@@ -949,6 +949,8 @@ class Handler(BaseHTTPRequestHandler):
                     if saved_client != client:
                         self.respond(409, {"error": f"Treatment already {status} with different content"})
                     else:
+                        # Release the write lock before respond() audits on another connection.
+                        db.commit()
                         self.respond(200, {"treatment_id": treatment_id, "status": status,
                                            "workflow_state": treatment_state(record)})
                     return
