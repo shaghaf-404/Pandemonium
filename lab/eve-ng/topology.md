@@ -18,6 +18,14 @@ Full node and link map of the EVE-NG lab, aligned to the zone/IP plan in
 Infrastructure that spans zones: `FW-EDGE_FortiGate`, `FW-CORE`, `FW-CTRL`,
 `INET-RTR`, `CORE-SW`, `CTRL-GRC`, `CTRL-RED`, `CTRL-BLUE`.
 
+Host addresses are in [`ip-plan.md`](ip-plan.md). Red's control-plane block is
+`192.168.100.20–.29` (`RED-OPS-01` = `.20`, `CTRL-RED` OOB = `.21`), kept clear of
+Blue's `.30` and Host A's `.34` so the three teams never collide. `RED-OPS-01`
+sits **behind `CTRL-RED`** (not `CTRL-BLUE` — that is Blue's node), and `CTRL-RED`
+reaches the control plane over the shared `VPN-FABRIC` (pnet3), the same cross-host
+segment Blue joins via `CTRL-BLUE eth1`. `FW-CTRL` also routes there once installed;
+until then `VPN-FABRIC` is the path, so Red never touches a Blue/GRC node.
+
 ## Link map
 
 ```
