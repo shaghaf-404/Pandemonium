@@ -81,7 +81,7 @@ def render(version: str = "0.1.0", allowlist: str | None = None, color: bool | N
         lines.append(_LEFT + _c(row, code, on))
     lines.append("")
     panel = [
-        ("the red agent     Sheghaf", _INK),
+        ("the red agent --- Sheghaf", _INK),
     ]
     lines += _box(panel, on)
     lines.append("")
