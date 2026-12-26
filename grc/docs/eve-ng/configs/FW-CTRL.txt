@@ -1,0 +1,23 @@
+# FW-CTRL (VyOS stand-in until the OPNsense image is available).
+# Transparent bridge firewall: only GRC tcp/8765, ICMP and ARP cross it.
+# eth0 = CORE-SW, eth1 = CTRL-GRC, eth2 = CTRL-RED, eth3 = VPN-FABRIC
+set system host-name 'FW-CTRL'
+delete service ntp
+delete interfaces ethernet eth2 address
+set interfaces bridge br0 address '192.168.100.41/24'
+set interfaces bridge br0 member interface eth0
+set interfaces bridge br0 member interface eth1
+set interfaces bridge br0 member interface eth2
+set interfaces bridge br0 member interface eth3
+set firewall bridge forward filter default-action 'drop'
+set firewall bridge forward filter default-log
+set firewall bridge forward filter rule 10 action 'accept'
+set firewall bridge forward filter rule 10 state 'established'
+set firewall bridge forward filter rule 20 action 'accept'
+set firewall bridge forward filter rule 20 ethernet-type 'arp'
+set firewall bridge forward filter rule 30 action 'accept'
+set firewall bridge forward filter rule 30 protocol 'icmp'
+set firewall bridge forward filter rule 40 action 'accept'
+set firewall bridge forward filter rule 40 protocol 'tcp'
+set firewall bridge forward filter rule 40 destination address '192.168.100.40'
+set firewall bridge forward filter rule 40 destination port '8765'

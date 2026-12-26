@@ -22,7 +22,7 @@ flowchart TB
     POL["Policy hierarchy<br/>policies.py (M08-03)"]
   end
   subgraph L3["3. Identity, Safety & Governance Layer"]
-    AUTH["RBAC, 6 roles, signed approvals<br/>auth.py (M11-03, E04)"]
+    AUTH["RBAC, 6 roles, signed approvals,<br/>Red and Blue service identities<br/>auth.py (M11-03, E04)"]
     AIREG["ISO 42001 AI register,<br/>prompt-injection checks (M08-04)"]
     AUDIT["Hash-chained audit log"]
   end
@@ -55,9 +55,9 @@ flowchart TB
 
 | SRS layer | GRC components | Modules |
 |---|---|---|
-| 1. User Experience | `dashboard.html` (8 sections, 23 pages, CSV/JSON export, live breach countdowns) | M01, M09, M12, E07 |
-| 2. Business Services | `standards_engine.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `sla.py`, `policies.py`, `xai.py` | M01-05, M09, M10, M11, M12, E03 |
-| 3. Identity, Safety & Governance | `auth.py`, CISO sign-off in `server.py`, AI register checks in `policies.py`, audit chain | M08, M11-03, M12, E04 |
+| 1. User Experience | `dashboard.html` (8 sections, 23 pages, CSV/JSON export, live breach countdowns), `timeline.py` and `finops.py` pages (`/timeline`, `/finops`) | M01, M09, M12, E07 |
+| 2. Business Services | `standards_engine.py`, `obligations.py`, `governance.py`, `optimizer.py`, `recovery.py`, `resilience.py`, `sla.py`, `policies.py`, `xai.py` | M01-05, M09, M10, M11, M12, E03 |
+| 3. Identity, Safety & Governance | `auth.py`, CISO sign-off in `server.py`, AI register checks in `policies.py`, `audit_chain.py`, `quality.py` (AI release gate) | M08, M11-03, M12, E04 |
 | 4. Intelligence & Assets | `assets.py`, `diagnostics.py`, `rag.py`, `ingest.py`, `llm.py`, `finops.py`, `standards/*.json`, deterministic calculators | M08, M09, M10, M11, E05, E06 |
 | 5. Integration & Persistence | `server.py` (route tables), `openapi.py`, `storage.py`, `contracts/schemas`, SQLite | M01, E08 |
 
@@ -67,7 +67,8 @@ flowchart TB
    never a stack trace.
 2. The body is size-checked (`GRC_MAX_BODY_MB`, `GRC_MAX_UPLOAD_MB` for uploads), parsed and validated against the
    JSON Schema for the endpoint. Invalid input gets `422` with the failing path.
-3. `auth.Directory` identifies the caller from `Authorization: Bearer …` and checks the permission for human decisions.
+3. `auth.Directory` identifies the caller from `Authorization: Bearer …` and checks the permission for human decisions. For findings and
+   incidents this happens before the body is parsed: only `svc-red`, `svc-blue` or an administrator may send them (ADR-006).
 4. The handler runs the business service, writes to SQLite, appends the audit entry, then sends the response.
 
 ## Data model (SQLite tables)
@@ -86,6 +87,8 @@ flowchart TB
 | `policies` | Generated policy, standard and SOP versions and approvals |
 | `breach_clocks` | Statutory clocks and their history |
 | `ai_usage` | One row per LLM call (tokens, latency, model, cost or "unpriced") |
+| `ai_degradations`, `ai_quality_checks` | Each fall from the primary model, and each quality gate result |
+| `settings` | The asset inventory this database belongs to (ADR-007) |
 | `optimizer_runs` | Stored optimizer inputs and results |
 | `org_controls`, `ai_systems` | Synthetic organisational controls and AI register (seeded once) |
 
@@ -113,3 +116,6 @@ changes risk; only `human_approved` decisions change treatment state.
 - Local: `python grc/server.py --db grc/var/grc.sqlite3` (see `GRC_Installation_Guide.md`).
 - Container: `grc/Dockerfile` (Python 3.12 slim, poppler, tesseract with English, non-root user,
   health check on `/api/v1/health`) and `grc/docker-compose.yml` (port published on loopback only, named volume).
+- Overlays: `compose.rbac.yml` (sign-in for people and services), `compose.team.yml` (team inventory, own volume), `compose.ai.yml` (local model
+  for GRC alone), `compose.platform.yml` (sign-in and the model inside the root file, beside Blue's own `ollama` service).
+- Lab: the same container behind FW-CTRL and CTRL-GRC in EVE-NG (`eve-ng/README.md`).

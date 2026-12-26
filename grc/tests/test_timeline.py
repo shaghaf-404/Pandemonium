@@ -9,6 +9,7 @@ GRC = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(GRC))
 
 import timeline  # noqa: E402
+from test_rbac import digest  # noqa: E402
 from test_server import GrcFixture, example  # noqa: E402
 
 
@@ -123,6 +124,35 @@ class TimelineApiTest(GrcFixture):
         self.assertIn("run-0042", page)
         self.assertIn("-12", page)
 
+
+
+class TreatmentEventsTest(GrcFixture):
+    def test_decisions_and_their_recorded_times_are_on_the_timeline(self):
+        self.users.update({"ciso-01": {"token_sha256": digest("ciso"), "roles": ["ciso"]},
+                           "comp-01": {"token_sha256": digest("comp"), "roles": ["compliance_officer"]}})
+        self.call("/api/v1/findings", example("finding.json"))
+        self.call("/api/v1/incidents", example("incident.json"))
+        proposal = example("treatment.json")
+        self.assertEqual(self.call("/api/v1/treatments", proposal, token="comp")[0], 201)
+        self.assertEqual(self.call("/api/v1/treatments", {**proposal, "status": "approved", "provenance": "human_approved",
+                                                          "approval_reason": "Fix agreed"}, token="ciso")[0], 201)
+        applied = {**proposal, "status": "applied", "applied_at": "2026-12-05T11:00:00Z", "verification": "Retested by Red"}
+        self.assertEqual(self.call("/api/v1/treatments", applied, token="comp")[0], 201)
+        run = self.call("/api/v1/timeline?asset_id=WEB-01")[1]["runs"][0]
+        events = [e for e in run["events"] if e["stage"] == "risk_treatment"]
+        by_status = {e["title"].rsplit(" ", 1)[-1]: e for e in events}
+        self.assertEqual(set(by_status), {"proposed", "approved", "applied"})
+        self.assertEqual({k: e["at_source"] for k, e in by_status.items()},
+                         {"proposed": "recorded", "approved": "recorded", "applied": "reported"})
+        self.assertIn("by ciso-01. Fix agreed", by_status["approved"]["detail"])
+        self.assertIn("by comp-01", by_status["proposed"]["detail"])
+        self.assertIn("by comp-01. Retested by Red", by_status["applied"]["detail"])
+        self.assertTrue(run["optional_stages"]["risk_treatment"])
+
+    def test_a_run_without_a_treatment_is_still_complete(self):
+        run = timeline.build([sample_run()])["runs"][0]
+        self.assertTrue(run["complete"])
+        self.assertFalse(run["optional_stages"]["risk_treatment"])
 
 if __name__ == "__main__":
     unittest.main()

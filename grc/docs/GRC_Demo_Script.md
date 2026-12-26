@@ -1,6 +1,8 @@
 # GRC demo script (5 to 7 minutes)
 
-All data is synthetic. The demonstration has its own folder, `grc\var\demo\`, with its own database and users. It never
+All data is synthetic. The finding and incident are sample files sent with the Red and Blue service tokens; say so, because no live Red or Blue
+system is connected. For the submitted demonstration use Docker (`grc/setup-demo.sh`); this script is the quick rehearsal without Docker.
+The demonstration has its own folder, `grc\var\demo\`, with its own database and users. It never
 touches the normal database `grc\var\grc.sqlite3` or the file `grc\var\users.json`, and no step deletes anything.
 Run every command from the repository root in PowerShell, with the virtual environment active.
 
@@ -40,6 +42,7 @@ model. An unchanged question is then answered at once, and the page says that it
 | `ciso-01` | CISO | Approves the acceptance with a signed reason |
 | `auditor-01` | Auditor | Reads the audit log |
 | `admin-01` | Administrator | Maintains assets |
+| `svc-red`, `svc-blue` | Service identities | Send the sample finding and incident; they cannot do anything else |
 
 To change the user, press *Sign out*, paste the other token and press *Sign in*.
 
@@ -117,3 +120,9 @@ $log = Invoke-RestMethod "$B/audit-log" -Headers $Auditor
 - AI does not answer: the page says why, and every other result still works.
 
 Stop GRC with Ctrl+C in terminal 1. The demonstration data stays in `grc\var\demo\`.
+
+## 6. Recorded video (3 to 5 minutes)
+
+The recorded video is a separate deliverable (handout section 6B) and may use sample Red and Blue records. Its narration, recording guide, preparation checklist and
+rubric table are kept outside the repository by Alsafy Hamed Nagy, who records it. The live presentation in this file takes 5 to 7 minutes and must run GRC live, connected to
+Red and Blue. Do not play the video in its place.

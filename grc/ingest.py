@@ -38,6 +38,7 @@ LIMITS = {
     "max_pages": limit("GRC_MAX_PDF_PAGES", 1000),
     "max_clauses": limit("GRC_MAX_CLAUSES", 20000),
     "max_chunk_chars": limit("GRC_MAX_CHUNK_CHARS", 1200),
+    "analysis_cpu_sec": limit("GRC_ANALYSIS_CPU_SEC", 30.0),    # rules and conflict checks of one document; AI waiting time is not counted
     "extract_timeout_sec": limit("GRC_PDF_TIMEOUT_SEC", 120),
     "ocr": os.environ.get("GRC_OCR", "auto"),           # auto | off | force
     "ocr_langs": os.environ.get("GRC_OCR_LANGS", "eng"),

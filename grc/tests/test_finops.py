@@ -1,10 +1,12 @@
 """E05-01: per-run metering, unit economics and budget enforcement (FinOps)."""
 
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -119,6 +121,34 @@ class MeteringTest(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn("<script>alert(1)</script>", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
+
+    def test_local_calls_are_never_shown_as_free(self):
+        self.record("run-1", local=True, cost=None, cost_kind=None, latency_ms=3_600_000)
+        self.record("run-1", local=True, cost=None, cost_kind=None, status="cached", latency_ms=0)
+        report = self.meter.report()
+        self.assertFalse(report["spending"]["estimate_complete"])
+        self.assertIn("local inference has no hourly rate", report["spending"]["cost_not_included"])
+        self.assertEqual(report["unit_economics"][0]["unpriced_calls"], 1, "a reused answer is not an unpriced call")
+        page = finops.render_page(report)
+        self.assertIn("1 unpriced + local cost not included", page)
+        self.record("run-3", local=True, cost=0.0, latency_ms=0)     # the shipped price list has price 0 for local models
+        unit = next(u for u in self.meter.report()["unit_economics"] if u["run_id"] == "run-3")
+        self.assertEqual((unit["estimated_cost"], unit["local_calls"]), (0.0, 1))
+        self.assertIn('class="mono">local cost not included</td>', finops.render_page(self.meter.report()))
+        self.assertIn("not included: local inference has no hourly rate", page)
+        with mock.patch.dict(os.environ, {"GRC_LLM_INFRA_COST_PER_HOUR": "2"}):
+            priced = self.meter.report()["spending"]
+        self.assertTrue(priced["estimate_complete"])
+        self.assertEqual(priced["estimated_spend_this_month"], 2.0)
+
+    def test_the_budget_row_counts_this_month_only(self):
+        self.record("run-1")
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE ai_usage SET month = '2020-01'")
+        self.record("run-2", input_tokens=7, output_tokens=3)
+        page = finops.render_page(self.meter.report())
+        row = page[page.index("Monthly token budget"):]
+        self.assertIn('class="mono">10</td>', row[:200])
 
 
 class NarrationMeteringTest(GrcFixture):

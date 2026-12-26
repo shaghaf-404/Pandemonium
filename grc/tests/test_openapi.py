@@ -2,6 +2,8 @@
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -87,6 +89,20 @@ class DashboardContractTest(unittest.TestCase):
     def test_policy_topics_match_the_generator(self):
         listed = json.loads(re.search(r"const POLICY_TOPICS = (\[.*?\]);", self.page)[1])
         self.assertEqual(listed, sorted(policies.TOPICS))
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed to check the script")
+    def test_dashboard_script_has_valid_syntax(self):
+        # One missing bracket in the timeline page stopped the whole dashboard, and every API test still passed.
+        script = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", self.page, flags=re.S))
+        self.assertTrue(script)
+        result = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr[:600])
+
+    def test_timeline_page_closes_its_list(self):
+        # The same mistake, checked without Node.js.
+        page = self.page[self.page.index('timeline: { title: "Incident timeline"'):]
+        body = page[page.index("return [executive, ...t.items.map("):]
+        self.assertRegex(body[:body.index(";\n")], r"\)\)\)\]$")
 
     def test_newest_optimizer_run_is_shown(self):
         # /optimizer-runs answers newest first; the overview once showed the oldest run.

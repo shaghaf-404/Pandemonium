@@ -1,0 +1,13 @@
+# Ubuntu 18.04 desktop nodes. Run as root in a terminal on each node.
+
+# JUMP-01 (applied and tested 2026-12-25)
+nmcli con add type ethernet con-name lab ifname eth0 ip4 10.10.99.10/24 gw4 10.10.99.1 connection.autoconnect-priority 10
+nmcli con up lab
+hostnamectl set-hostname jump-01
+sed -i s/ubuntu/jump-01/ /etc/hosts
+
+# WS-02 (applied 2026-12-25)
+nmcli con add type ethernet con-name lab ifname eth0 ip4 10.10.20.22/24 gw4 10.10.20.1 connection.autoconnect-priority 10
+nmcli con up lab
+hostnamectl set-hostname ws-02
+sed -i s/ubuntu/ws-02/ /etc/hosts

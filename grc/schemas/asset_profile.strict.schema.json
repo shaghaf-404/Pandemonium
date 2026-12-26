@@ -31,6 +31,11 @@
     "ip": {
       "type": "string"
     },
+    "confirmation": {
+      "type": "string",
+      "enum": ["proposed", "confirmed"],
+      "description": "Optional. proposed: the owner has not confirmed the identity and address yet."
+    },
     "ip_or_url": {
       "type": "string",
       "minLength": 1,

@@ -318,7 +318,13 @@
    "source_reference": "https://www.iso.org/standard/27001 - A.5.34",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "Typical implementation, from public guidance and not from the text of the standard: identify the privacy laws and contracts that apply, and keep a policy for handling PII that everyone who processes it knows.",
+    "Typical implementation: name a responsible person such as a privacy officer, define roles, and protect PII with technical and organisational measures."
+   ],
+   "key_points_source": "https://www.isms.online/iso-27002/control-5-34-privacy-and-protection-of-pii",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "ISO27001:A.8.2",

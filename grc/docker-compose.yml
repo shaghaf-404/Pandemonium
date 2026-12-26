@@ -10,10 +10,15 @@ services:
       - "127.0.0.1:${GRC_HOST_PORT:-8765}:8765"
     volumes:
       - grc-data:/data
-      # Optional role-based users (enforced RBAC). Token digests only, never raw tokens:
-      # - ./var/users.json:/config/users.json:ro
-    # command: ["--users", "/config/users.json"]
+    # Alone, this file starts an isolated development instance: no sign-in, evidence accepted without a token.
+    # Add compose.rbac.yml for people and service sign-in (setup-demo.sh does this).
     environment:
+      # Asset inventory of this database: demo or team (use compose.team.yml, which also separates the volume).
+      GRC_ASSET_INVENTORY: ${GRC_ASSET_INVENTORY:-demo}
+      # Evidence from Red and Blue: required, open, or empty (required as soon as users or services exist).
+      GRC_INGEST_AUTH: ${GRC_INGEST_AUTH:-}
+      GRC_RED_SERVICE_TOKEN_SHA256: ${GRC_RED_SERVICE_TOKEN_SHA256:-}
+      GRC_BLUE_SERVICE_TOKEN_SHA256: ${GRC_BLUE_SERVICE_TOKEN_SHA256:-}
       # Values come from grc/.env when that file exists (copy .env.example). AI stays off until a model is named.
       GRC_LLM_PROVIDER: ${GRC_LLM_PROVIDER:-ollama}
       GRC_LLM_BASE_URL: ${GRC_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
@@ -25,6 +30,7 @@ services:
       GRC_LLM_DOCUMENT_SEC: ${GRC_LLM_DOCUMENT_SEC:-90}
       GRC_LLM_CACHE: ${GRC_LLM_CACHE:-1}
       GRC_LLM_RETRIES: ${GRC_LLM_RETRIES:-1}
+      GRC_LLM_MAX_OUTPUT_TOKENS: ${GRC_LLM_MAX_OUTPUT_TOKENS:-1024}
       GRC_AI_GATE_CITATION_VALIDITY: ${GRC_AI_GATE_CITATION_VALIDITY:-0.9}
       GRC_AI_GATE_XAI_COMPLETENESS: ${GRC_AI_GATE_XAI_COMPLETENESS:-1.0}
       GRC_AI_GATE_MIN_CONFIDENCE: ${GRC_AI_GATE_MIN_CONFIDENCE:-0.7}
@@ -33,6 +39,7 @@ services:
       GRC_LLM_INFRA_COST_PER_HOUR: ${GRC_LLM_INFRA_COST_PER_HOUR:-}
       # Document ingestion limits
       GRC_MAX_PDF_PAGES: ${GRC_MAX_PDF_PAGES:-1000}
+      GRC_ANALYSIS_CPU_SEC: ${GRC_ANALYSIS_CPU_SEC:-30}
       GRC_MAX_UPLOAD_MB: ${GRC_MAX_UPLOAD_MB:-40}
       GRC_OCR: ${GRC_OCR:-auto}
       GRC_OCR_LANGS: ${GRC_OCR_LANGS:-eng}

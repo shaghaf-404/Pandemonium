@@ -11,6 +11,8 @@ from pathlib import Path
 from jsonschema import Draft7Validator
 from referencing import Registry, Resource
 
+from quality import missing_fields
+
 GRC = Path(__file__).resolve().parent
 COMMON = json.loads((GRC.parent / "contracts/schemas/common.schema.json").read_text(encoding="utf-8"))
 SCHEMA = Draft7Validator(json.loads((GRC / "schemas/xai_explanation.schema.json").read_text(encoding="utf-8")),
@@ -45,8 +47,12 @@ def describe(incident):
     text = xai.get("summary") or xai.get("rule_title")
     if not text and xai.get("top_features"):
         text = "Main features: " + ", ".join(f["feature"] for f in xai["top_features"][:5])
+    missing, missing_model = missing_fields(xai) if usable else ([], [])
     return {
         "available": bool(usable),
+        "completeness": {"status": ("not_provided" if given is None else "unreadable") if not usable else
+                         "incomplete" if missing or missing_model else "complete",
+                         "missing": missing, "missing_model_fields": missing_model},
         "text": text or ("The source system sent details without a written explanation." if usable
                          else MISSING if given is None else UNREADABLE),
         **{key: xai.get(key) for key in ("kind", "detector", "rule_title", "matched", "model", "score", "threshold",

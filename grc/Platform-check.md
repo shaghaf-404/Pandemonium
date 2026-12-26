@@ -12,7 +12,9 @@ From the repository root on Linux, with Bash, Python 3 and Docker Compose:
 3. Open http://127.0.0.1:8877/ on the Docker host. On another computer use an
    SSH tunnel to the Docker host's loopback port 8877. For a new installation
    use that project's credentials from ~/.grc-platform/tokens.txt. Keep these
-   private. The model probe checks availability, not response quality.
+   private. The Red and Blue service tokens are in ~/.grc-platform/service-tokens.txt;
+   findings and incidents without one get 401. The model probe checks availability,
+   not response quality.
 4. Run `bash grc/setup-demo.sh --stop-platform` to stop these two services
    without deleting volumes. Use --platform to start them again.
 

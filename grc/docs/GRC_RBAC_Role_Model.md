@@ -39,12 +39,15 @@ documentation stale.
 
 ## Enforcement modes
 
-* **Open lab** (no users file): reads and evidence ingestion work without a token.
+* **Open lab** (no users and no services): reads and evidence ingestion work without a token, on one development computer only.
   Reviewed decisions (`accept`, `transfer`, `avoid`, policy approval, notification
   approval) always require an authenticated role, so a demo cannot approve its own risk.
 * **Enforced** (any user in `--users`): every human decision requires a bearer token
-  whose user holds a permitted role. Evidence ingestion from Red and Blue stays open on
-  loopback, as the shared contracts assume.
+  whose user holds a permitted role.
+
+Evidence from Red and Blue has its own setting, `GRC_INGEST_AUTH`. As soon as a user or a service is configured, findings
+and incidents need the token of a service identity (`svc-red`, `svc-blue`) or of an administrator. Services are not people:
+they hold no role and cannot decide anything. See [GRC_Service_Authentication.md](GRC_Service_Authentication.md).
 
 Tokens are stored only as SHA-256 digests; `grc/tools/make_users.py` generates the file
 and prints raw tokens once. Approvals are HMAC-SHA256 signed with the approver's token
@@ -54,12 +57,12 @@ digest and verified on read (`signature_valid`).
 
 1. `GET /api/v1/whoami` returns the authenticated user, roles, owned assets and the
    permissions those roles grant.
-2. Every successful write appends one entry to `audit_log` with the authenticated actor
-   and whether the call was authenticated. A caller without the right role receives 403
-   before any record is stored.
+2. Every successful write, and every refusal of a known user or service, appends one entry to
+   `audit_log` with the actor and whether the call was authenticated. A caller without the right role
+   receives 403 before any record is stored. Unknown callers are written to the server log only.
 3. `GET /api/v1/audit-log` returns the chain with per-entry `intact` flags and a
    `first_broken` locator; `GET /api/v1/audit-log/verify` returns `OK` or the first
-   broken link, and an operator can anchor the published `head` hash elsewhere.
+   broken link, and `?anchor=<saved head hash>` also finds a log that was cut at the end.
 4. `grc/tests/test_rbac.py` exercises every role/permission pair, and
    `grc/tests/test_audit_chain.py` exercises append, tamper detection and the
    append-only storage triggers.

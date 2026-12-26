@@ -17,7 +17,10 @@ STAGE_LABELS = {
     "soar_containment": "SOAR containment action",
     "risk_update": "Residual risk update",
     "aar": "After-action review",
+    "risk_treatment": "Risk treatment decision",
 }
+# Shown when it exists; a run without a treatment decision is still a complete exercise record.
+ORDER = STAGES[:-1] + ("risk_treatment", "aar")
 UTC = timezone.utc
 
 
@@ -147,6 +150,20 @@ def build_run(run):
                              f"Inherent {inherent} → residual {residual}" + (f" ({delta:+d})" if delta is not None else "") + ".",
                              f"{asset_id}:{run['exercise_run_id']}"))
 
+    # Every stored status of a treatment is one event. The time is when GRC recorded it; "applied" also has the reported time.
+    for item in run.get("treatments") or []:
+        status = item.get("status") or "recorded"
+        at = parse_time(item.get("applied_at")) if status == "applied" else None
+        at, source = (at, "reported") if at else (parse_time(item.get("recorded_at")), "recorded")
+        who = {"proposed": item.get("requested_by"), "approved": item.get("approved_by"),
+               "rejected": item.get("rejected_by")}.get(status, item.get("reported_by"))
+        who = ", ".join(who) if isinstance(who, list) else who
+        why = item.get("approval_reason") or item.get("rejection_reason") or item.get("verification")
+        events.append(_event(at, source if at else "unknown", "risk_treatment",
+                             f"{item.get('treatment_id')}: {item.get('decision') or item.get('action')} {status}",
+                             f"{str(status).capitalize()} by {who or 'a caller without sign-in'}." + (f" {why}" if why else ""),
+                             item.get("treatment_id")))
+
     if review:
         at = last_known + timedelta(seconds=1) if last_known else None
         events.append(_event(at, "derived" if at else "unknown", "aar",
@@ -156,8 +173,8 @@ def build_run(run):
                                 if review.get("corrective_actions") else ""),
                              f"{asset_id}:{run['exercise_run_id']}"))
 
-    events.sort(key=lambda event: (0, parse_time(event["at"]), STAGES.index(event["stage"]))
-                if event["at"] else (1, datetime.max.replace(tzinfo=UTC), STAGES.index(event["stage"])))
+    events.sort(key=lambda event: (0, parse_time(event["at"]), ORDER.index(event["stage"]))
+                if event["at"] else (1, datetime.max.replace(tzinfo=UTC), ORDER.index(event["stage"])))
     coverage = {stage: any(event["stage"] == stage for event in events) for stage in STAGES}
     risk = {**risk_delta(run.get("posture"), asset_id), "level": run.get("level"), "status": run.get("status")}
     return {
@@ -166,6 +183,7 @@ def build_run(run):
         "risk": risk,
         "events": events,
         "coverage": coverage,
+        "optional_stages": {"risk_treatment": any(event["stage"] == "risk_treatment" for event in events)},
         "gaps": [stage for stage in STAGES if not coverage[stage]],
         "complete": all(coverage.values()),
         "red_findings": [finding["finding_id"] for finding in findings],
@@ -183,6 +201,10 @@ def build(runs, generated_at=None):
     return {"generated_at": generated_at or _now(), "count": len(items), "runs": items}
 
 
+def shown(run, stage):
+    return run["coverage"].get(stage) or run["optional_stages"].get(stage, False)
+
+
 def render_page(data, filters=None, verify_url="/api/v1/audit-log/verify"):
     """Server-rendered HTML page in the same visual language as dashboard.html."""
     filters = filters or {}
@@ -193,9 +215,9 @@ def render_page(data, filters=None, verify_url="/api/v1/audit-log/verify"):
         delta = "–" if risk["delta"] is None else f"{risk['delta']:+d}"
         tone = {"down": "#0aac23", "up": "#dc3c3d", "flat": "#5f6368"}.get(risk["trend"], "#5f6368")
         stages = "".join(
-            f'<span class="badge" style="color:{tone if run["coverage"][stage] else "#a0a4a8"}">'
-            f'{"●" if run["coverage"][stage] else "○"} {escape(STAGE_LABELS[stage])}</span>'
-            for stage in STAGES)
+            f'<span class="badge" style="color:{tone if shown(run, stage) else "#a0a4a8"}">'
+            f'{"●" if shown(run, stage) else "○"} {escape(STAGE_LABELS[stage])}</span>'
+            for stage in ORDER)
         timeline_rows = "".join(
             f'<tr><td class="mono">{escape(event["at"] or "not recorded")}</td>'
             f'<td><span class="stage">{escape(event["stage_label"])}</span></td>'
@@ -288,7 +310,8 @@ button {{ cursor: pointer; }}
     <span class="muted">{data["count"]} run(s)</span>
   </form>
   {''.join(rows)}
-  <p class="muted">Times are UTC. "derived" marks an event whose own record has no timestamp; it is anchored to the
+  <p class="muted">Times are UTC. "recorded" is a time stored with the record or by GRC; "reported" was stated by the person who
+    closed the treatment; "derived" marks an event whose own record has no timestamp; it is anchored to the
     nearest recorded event and shown for ordering only.</p>
 </div>
 </body>

@@ -1,8 +1,7 @@
 # Team asset inventory review (M01-01 and M01-02)
 
-This seven-record proposal is for offline review at revision f095d4c.
-It does not update the running API, change the default demo seed or authorize any activity.
-Keep the existing demo database intact.
+Seven proposed records for the joint lab, in `grc/examples/assets.team-draft.json`. GRC can serve them, but every record is marked
+`"confirmation": "proposed"` until its owner confirms it. The default stays the six-asset demo inventory, in its own database.
 
 ## Source and decisions
 
@@ -19,16 +18,25 @@ The team must confirm these assumptions before publication.
 - Confirm all seven identities and addresses with the lab owners, especially WS-01,
   WS-02 and JUMP-01. Snapshot agreement alone cannot confirm a deployed address.
 - Review the new DC-01 address against the active directory inventory.
-- APP-01 shares the old LNX-01 demo address. Never append this file to the demo database.
+- APP-01 shares the old LNX-01 demo address. GRC refuses to open a demo database with this list. If one
+  record is imported into a demo database, both assets stay and GRC warns about the shared address.
+- WEB-01: Red's lab target listens on port 3000. Decide whether the address should be `http://172.16.10.10:3000`.
 - Keep CHAT-01 separate from AI-01 until the application owner confirms identity.
   DB-01 and FW-01 remain demo records. No records are deleted or renamed.
 - Confirm asset owners, data classes, recovery objectives and criticality. RPO is
   an independent data loss bound. Check RTO + WRT <= MTD for every asset.
-- After approval use a separate lab database and compare the published profiles
-  with the approved list before connecting any consumers.
+- When an owner confirms a record, an administrator saves it with `"confirmation": "confirmed"`. Until all seven are confirmed, do not call the
+  list approved.
 
-## Offline verification
+## Check it, then use it
 
-From the repository root with the GRC Python dependencies installed, run
-`python3 grc/tests/test_team_registry.py -v`. All five checks should pass with
-the full checkout. An image containing GRC alone will skip the Blue comparison.
+```bash
+python grc/tools/check_inventory.py                          # dry run: compares with Blue's list, the zones and the lab containers
+GRC_INVENTORY=team bash grc/setup-demo.sh                     # Docker, with its own volume, users and tokens (~/.grc-team)
+python grc/server.py --db grc/var/team.sqlite3 --inventory team   # development only, without Docker
+```
+
+The dry run finds no invalid record and lists the open points above. It reads files only, and nothing is merged or approved.
+Then `GET /api/v1/assets/profile` returns the seven records and `GET /api/v1/health` shows `asset_inventory.name: team`.
+
+Tests: `test_team_registry.py` and `test_inventory.py`. Without the full checkout, the comparison with Blue's list is skipped.

@@ -147,5 +147,40 @@ class SupplierSlaInReviewTest(GrcFixture):
         self.assertEqual((row["commitment_minutes"], row["met"], row["note"]), (60, None, "Detection or recovery time is missing."))
 
 
+
+class CompletenessTest(GrcFixture):
+    """Missing explanation fields are shown and recorded, and never invented (SRS M07-05, E06-01)."""
+
+    def shown(self, explanation):
+        incident = example("incident.json")
+        incident["xai_explanation"] = explanation
+        self.assertEqual(self.call("/api/v1/incidents", incident)[0], 201)
+        return self.call("/api/v1/incidents?asset_id=WEB-01")[1][0]["explanation"]
+
+    def test_model_explanation_without_confidence(self):
+        self.call("/api/v1/findings", example("finding.json"))
+        model = {"summary": "Unusual request rate", "kind": "ml", "detector": "iforest", "model": "iforest-1", "score": 0.91,
+                 "threshold": 0.8, "top_features": [{"feature": "rate", "shap": 0.4}], "evidence": ["det-1"], "provenance": "verified"}
+        shown = self.shown(model)
+        self.assertEqual(shown["completeness"]["status"], "incomplete")
+        self.assertIn("confidence", shown["completeness"]["missing"])
+        self.assertIsNone(shown["confidence"], "a missing confidence is not replaced")
+        gate = self.call("/api/v1/ai/quality-gates")[1]
+        self.assertEqual(gate["status"], "fail")
+        self.assertIn("min_confidence", gate["recent_checks"][0]["failing"])
+        risk = self.call("/api/v1/risk?asset_id=WEB-01&exercise_run_id=run-0042")[1]
+        self.assertEqual(risk["posture"]["before_after"]["after"], 8, "the explanation does not change the score")
+
+    def test_rule_with_a_model_score_names_the_missing_model_fields(self):
+        shown = self.shown({"summary": "Rule and model agree", "kind": "rule", "detector": "web_sqli", "rule_title": "SQL injection",
+                            "matched": {"uri": "x"}, "evidence": ["det-1"], "provenance": "verified", "model": "iforest-1", "score": 0.9})
+        self.assertEqual(shown["completeness"], {"status": "incomplete", "missing": [],
+                                                 "missing_model_fields": ["threshold", "confidence", "top_features"]})
+
+    def test_complete_and_absent_explanations(self):
+        self.assertEqual(self.shown(example("incident.json")["xai_explanation"])["completeness"]["status"], "complete")
+        self.assertEqual(xai.describe({})["completeness"]["status"], "not_provided")
+        self.assertEqual(xai.describe({"xai_explanation": {"score": "x"}})["completeness"]["status"], "unreadable")
+
 if __name__ == "__main__":
     unittest.main()

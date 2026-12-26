@@ -7,8 +7,11 @@ breaks the chain at the first affected link, which is what the verifier reports.
 The database also refuses UPDATE and DELETE on ``audit_log`` (see
 ``storage.init_db``), so the chain is the second line of defense: an attacker who
 can drop the trigger is still caught by the hash walk. Truncating the tail
-cannot be detected without an external copy of the head hash; ``head`` is
-published so an operator can anchor it elsewhere.
+cannot be detected without an external copy of the head hash. ``head`` is
+published for that: keep it outside GRC and give it back later as ``anchor``
+(``/api/v1/audit-log/verify?anchor=<hash>``). A chain that no longer contains the
+anchor was cut or replaced. Whoever can rewrite the whole database file and also
+knows no copy of the head exists outside is not detected.
 """
 
 import hashlib
@@ -87,5 +90,15 @@ def summary(walked):
     }
 
 
-def report(rows):
-    return summary(walk(rows))
+def report(rows, anchor=None):
+    """Verify the chain. ``anchor`` is a head hash that was saved outside GRC earlier."""
+    walked = walk(rows)
+    result = summary(walked)
+    if anchor:
+        found = next((e["seq"] for e in walked["entries"] if e["hash"] == anchor), 0 if anchor == GENESIS_HASH else None)
+        result["anchor"] = {"hash": anchor, "found": found is not None, "seq": found}
+        if found is None:
+            result["status"] = "BROKEN"
+            result["first_broken"] = result["first_broken"] or {
+                "seq": None, "reason": "anchor_missing", "stored_prev_hash": None, "stored_hash": None}
+    return result

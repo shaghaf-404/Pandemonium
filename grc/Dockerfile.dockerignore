@@ -8,6 +8,13 @@ grc/**/.env*
 grc/**/tokens.txt
 grc/**/tokens.json
 grc/**/users.json
+grc/**/services.json
 grc/**/*.sqlite3*
 grc/**/*.pem
 grc/**/*.key
+grc/**/service-tokens.txt
+grc/**/*.db
+grc/**/*.sqlite
+grc/**/*.p12
+grc/**/*.pfx
+grc/**/*.log

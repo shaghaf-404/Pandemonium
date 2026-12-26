@@ -92,13 +92,19 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.6",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "The six bases in Art. 6(1) are consent, a contract with the person, a legal obligation, vital interests, a public-interest task, and legitimate interests that the person's rights do not override.",
+    "Public authorities cannot use legitimate interests for their own tasks."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-6-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.17",
    "ref": "Art.17",
    "title": "Right to erasure",
-   "summary": "Erase personal data without undue delay on valid request, unless an exception such as a legal retention obligation applies.",
+   "summary": "Erase personal data without undue delay when a ground applies, such as withdrawn consent with no other legal basis, unless an exception applies, for example a legal obligation to keep the data (Art. 17(3)).",
    "concepts": [
     "deletion",
     "personal_data"
@@ -130,7 +136,7 @@
    "control_id": "GDPR:Art.20",
    "ref": "Art.20",
    "title": "Right to data portability",
-   "summary": "Provide personal data in a structured, machine-readable format and transmit it to another controller on request where feasible.",
+   "summary": "Let people receive the personal data they provided in a structured, machine-readable format and have it sent to another controller where technically feasible. Applies to automated processing based on consent or a contract.",
    "concepts": [
     "personal_data",
     "data_transfer"
@@ -181,7 +187,13 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.22",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "Exceptions: the decision is necessary for a contract, is authorised by law with safeguards, or rests on explicit consent.",
+    "For the contract and consent cases the person can obtain human intervention, state a view and contest the decision."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-22-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.25",
@@ -206,7 +218,13 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.25",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "By design: choose measures such as pseudonymisation both when planning the processing and while it runs, in line with the risk, the state of the art and the cost.",
+    "By default: process only the data needed for each purpose, which limits the amount collected, the extent of processing, the storage period and who has access."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-25-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.28",
@@ -231,7 +249,13 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.28",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "The contract must bind the processor to documented instructions, confidentiality, the security measures of Art. 32, help with requests from data subjects, deletion or return of the data at the end, and audits by the controller.",
+    "A processor needs the controller's prior written authorisation to engage another processor."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-28-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.30",
@@ -258,7 +282,14 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.30",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "A controller's record lists contact details, purposes, categories of data subjects and data, recipients, transfers to third countries, and where possible erasure time limits and security measures.",
+    "Records are kept in writing and shown to the supervisory authority on request.",
+    "Organisations with fewer than 250 employees are exempt unless the processing is risky, not occasional, or covers special categories or criminal data."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-30-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.32",
@@ -289,13 +320,19 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.32",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "The measures fit the risk and include, as appropriate, pseudonymisation and encryption, ongoing confidentiality, integrity, availability and resilience, timely restoration after an incident, and regular testing.",
+    "People with access to the data act only on the controller's instructions."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-32-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.33",
    "ref": "Art.33",
    "title": "Notification to the supervisory authority",
-   "summary": "Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible.",
+   "summary": "Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible, unless the breach is unlikely to result in a risk to people. Give reasons for a later notice.",
    "concepts": [
     "breach_notification",
     "incident_response",
@@ -327,13 +364,19 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.33",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "reference_checked"
+   "verification_status": "reference_checked",
+   "key_points": [
+    "The notice describes the breach with the approximate number of people and records, gives a contact point, and states the likely consequences and the measures taken.",
+    "A processor informs the controller without undue delay, and the controller documents every breach."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-33-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.34",
    "ref": "Art.34",
    "title": "Communication to the data subject",
-   "summary": "Inform data subjects without undue delay when a breach is likely to result in a high risk to them.",
+   "summary": "Inform the affected people without undue delay when a breach is likely to result in a high risk to them, with exceptions such as data that was encrypted. No fixed number of hours applies.",
    "concepts": [
     "breach_notification",
     "personal_data"
@@ -380,7 +423,14 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.35",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "An assessment is required in particular for extensive automated evaluation of people with legal or similar effects, large-scale processing of special categories or criminal data, and large-scale monitoring of public areas.",
+    "It describes the processing and its purposes, judges necessity and proportionality, assesses the risks to people, and sets out the measures against those risks.",
+    "The controller seeks the advice of the data protection officer, where one is designated."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-35-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.37",
@@ -405,13 +455,19 @@
    "source_reference": "https://eur-lex.europa.eu/eli/reg/2016/679/oj - Art.37",
    "review_status": "educational_summary",
    "summary_kind": "team-written educational summary, not the official text",
-   "verification_status": "not_rechecked"
+   "verification_status": "not_rechecked",
+   "key_points": [
+    "A DPO is required for public authorities other than courts, for large-scale regular and systematic monitoring of people as a core activity, and for large-scale processing of special categories or criminal data as a core activity.",
+    "The DPO is chosen for expert knowledge of data protection, and the contact details are published and given to the supervisory authority."
+   ],
+   "key_points_source": "https://gdpr-info.eu/art-37-gdpr/",
+   "key_points_checked": "2026-12-26"
   },
   {
    "control_id": "GDPR:Art.44",
    "ref": "Art.44",
    "title": "General principle for transfers",
-   "summary": "Transfer personal data outside the EU only under the conditions of Chapter V.",
+   "summary": "Transfer personal data outside the EU only under the conditions of Chapter V, such as an adequacy decision (Art. 45), appropriate safeguards (Art. 46) or a specific derogation (Art. 49).",
    "concepts": [
     "data_transfer",
     "personal_data"
@@ -445,5 +501,5 @@
  "licence": "EU law (public); summaries paraphrased by the team",
  "coverage": "15 selected articles out of 99",
  "review_status": "educational_summary",
- "verification_note": "Article 33 was checked on 2026-12-24 against the adopted text. The other summaries were not checked again."
+ "verification_note": "Articles 17, 20, 33, 34 and 44 were checked on 2026-12-26 against the adopted text (legislation.gov.uk copy of Regulation (EU) 2016/679). The other summaries were not checked again."
 }

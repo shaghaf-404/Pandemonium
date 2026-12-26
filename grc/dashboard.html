@@ -53,6 +53,17 @@ textarea { width: 100%; min-height: 120px; font-family: ui-monospace, SFMono-Reg
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
 td { min-width: 72px; border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+/* Tables that fit their card: cells wrap, and in a narrow card each row becomes a list of labelled values. */
+.fit { container-type: inline-size; }
+.fit th { white-space: normal; vertical-align: bottom; }
+.fit td { min-width: 0; overflow-wrap: anywhere; }
+.fit td.num, .fit th.num { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+@container (max-width: 640px) {
+  .fit .many tr:first-child { display: none; }
+  .fit .many tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+  .fit .many td, .fit .many td.num { display: grid; grid-template-columns: minmax(90px, 38%) minmax(0, 1fr); gap: 10px; border: 0; padding: 3px 0; text-align: left; }
+  .fit .many td::before { content: attr(data-label); color: var(--text-secondary); }
+}
 .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
@@ -141,8 +152,15 @@ function stateBox(text, kind) { return el("div", text, { class: "state" + (kind 
 function table(headers, rows, empty) {
   if (!rows.length) return stateBox(empty || "Nothing to show yet.");
   const t = el("table"); const h = el("tr"); headers.forEach((x) => h.appendChild(el("th", x))); t.appendChild(h);
-  for (const r of rows) { const tr = el("tr"); for (const c of r) { const td = el("td"); if (c instanceof Node) td.appendChild(c); else td.textContent = c === null || c === undefined ? "–" : String(c); tr.appendChild(td); } t.appendChild(tr); }
+  for (const r of rows) { const tr = el("tr"); for (const c of r) { const td = el("td", null, { "data-label": headers[tr.children.length] }); if (c instanceof Node) td.appendChild(c); else td.textContent = c === null || c === undefined ? "–" : String(c); tr.appendChild(td); } t.appendChild(tr); }
   return t;
+}
+// A table that never needs sideways scrolling. ``numbers`` are the positions of right-aligned columns.
+function fit(t, numbers = []) {
+  if (t.tagName !== "TABLE") return t;
+  if (t.rows[0].cells.length > 3) t.classList.add("many");
+  for (const row of t.rows) for (const i of numbers) if (row.cells[i]) row.cells[i].classList.add("num");
+  return kids(el("div", null, { class: "fit" }), t);
 }
 const TONE = { open: "critical", contained: "serious", treated: "good", accepted: "warning", transferred: "warning", avoided: "good",
   PROPOSED: "warning", PENDING_CISO_APPROVAL: "warning", APPROVED: "serious", APPLIED: "good", FAILED: "critical", ROLLED_BACK: "serious", REJECTED: "critical",
@@ -249,7 +267,7 @@ async function loadContext() {
 async function refreshHeader() {
   try {
     const h = await api("/api/v1/health");
-    $("health").replaceChildren(badge(h.status, `storage ${h.storage.status} · AI ${h.llm.status} · auth ${h.auth_mode}`.replaceAll("_", " ")));
+    $("health").replaceChildren(badge(h.status, `storage ${h.storage.status} · AI ${h.llm.status === "configured_untested" ? "inference untested since startup" : h.llm.status} · auth ${h.auth_mode}`.replaceAll("_", " ")));
     $("engine").textContent = `${h.corpus.frameworks} frameworks · ${h.corpus.controls} controls · ${h.corpus.indexed_document_clauses} indexed document clauses · ${h.assets} assets`;
   } catch (e) { $("health").replaceChildren(badge("down", "API unreachable")); $("engine").textContent = "The GRC API did not answer."; }
   try { state.me = await api("/api/v1/whoami"); $("who").textContent = state.me.authenticated ? `${state.me.user} (${state.me.roles.join(", ")})` : `not signed in · ${state.me.mode === "open_lab" ? "open lab mode" : "enforced"}`; } catch (e) { $("who").textContent = e.message; }
@@ -282,6 +300,10 @@ function aiRun(run) {
   const tokens = `${run.input_tokens} tokens read, ${run.output_tokens} written`;
   return el("p", run.cached ? `Reused answer: ${run.model} wrote it at ${ts(run.generated_at)} for the same input.` : `New answer from ${run.model} in ${(run.latency_ms / 1000).toFixed(1)} s (${tokens}).`, { class: "sub" });
 }
+// How GRC read a clause: duty, prohibition, permission or restriction, with its conditions. A person checks it.
+const readingTable = (q) => { const rows = (q.statements || []).filter((s) => s.obligations.length || s.review_flags.length || ["permission", "prohibition", "exemption"].includes(s.modality));
+  return rows.length ? table(["Read as", "Duties found", "Conditions and exceptions", "Check"], rows.map((s) => [s.modality.replaceAll("_", " "), s.obligations.map((o) => o.type.replaceAll("_", " ") + (o.jurisdictions ? ` (${o.jurisdictions.join(" or ")})` : "")).join(", ") || "none", [...s.conditions, ...s.exceptions].join("; ") || "–", s.review_flags.join("; ") || "–"])) : null; };
+
 // Blue's explanation of a detection. The text comes from the source system and changes no score.
 function explanationBox(x) {
   if (!x.available) return stateBox(x.text);
@@ -292,7 +314,9 @@ function explanationBox(x) {
     ["Matched fields", x.matched ? JSON.stringify(x.matched) : null], ["Evidence", x.evidence_refs.join(", ")],
     ["Recommended response", response ? `${response.name}${response.reason ? ": " + response.reason : ""}` : null],
     ["Containment rationale", x.containment_rationale], ["Other fields", Object.keys(x.other_fields).length ? JSON.stringify(x.other_fields) : null]];
-  return kids(el("div"), el("p", x.text, { class: "quote" }), el("span", x.provenance ? `Reported by the source as "${x.provenance.replaceAll("_", " ")}"; shown for reading, not used in the score` : "Provenance not stated by the source", { class: "sub" }),
+  const c = x.completeness, gaps = [...c.missing, ...c.missing_model_fields.map((f) => `${f} of the model`)].map((f) => f.replaceAll("_", " "));
+  return kids(el("div"), el("p", x.text, { class: "quote" }),
+    c.status === "incomplete" ? kids(el("p"), badge("warning", "incomplete explanation"), ` The source system did not send: ${gaps.join(", ")}. GRC does not fill in missing values.`) : null, el("span", x.provenance ? `Reported by the source as "${x.provenance.replaceAll("_", " ")}"; shown for reading, not used in the score` : "Provenance not stated by the source", { class: "sub" }),
     table(["Part", "Value"], rows.filter(([, v]) => v !== null && v !== undefined && v !== "")));
 }
 function reviewer() { return (state.me && state.me.user) || "dashboard-user"; }
@@ -328,13 +352,13 @@ const PAGES = {
       kids(el("div", null, { class: "grid" }),
         card("Residual risk heatmap", "Impact (criticality) by residual likelihood; darker cells hold more risks", heatmap(risks)),
         card("Inherent vs residual risk", "Per risk, likelihood × impact (1–25)", pairedBars(risks)),
-        card("Service health", "Live from /api/v1/health", table(["Component", "Status", "Detail"], [["Storage", badge(health.storage.status), ""], ["LLM", badge(health.llm.status), health.llm.model || "not configured: deterministic fallback"], ["Authorization", badge(health.auth_mode === "enforced" ? "ok" : "warning", health.auth_mode), health.auth_mode === "enforced" ? "" : "lab mode: tokens optional except for reviewed decisions"]])),
+        card("Service health", "Live from /api/v1/health", table(["Component", "Status", "Detail"], [["Storage", badge(health.storage.status), ""], ["LLM", badge(health.llm.status), health.llm.model || "not configured: deterministic fallback"], ["Authorization", badge(health.auth_mode === "enforced" ? "ok" : "warning", health.auth_mode), health.auth_mode === "enforced" ? "" : "lab mode: tokens optional except for reviewed decisions"], ["Red and Blue evidence", badge(health.ingest_auth === "required" ? "ok" : "warning", health.ingest_auth === "required" ? "service token required" : "open"), health.ingest_auth === "required" ? "" : "development mode: findings and incidents are accepted without a token"], ["Asset inventory", badge(health.asset_inventory.unconfirmed.length || health.asset_inventory.shared_addresses.length ? "warning" : "ok", health.asset_inventory.name), [health.asset_inventory.unconfirmed.length ? `${health.asset_inventory.unconfirmed.length} records are proposals` : "", ...health.asset_inventory.shared_addresses.map((s) => `${s.assets.join(" and ")} have the same address: one computer or two?`)].filter(Boolean).join("; ")]])),
         card("Budget utilization", budget ? `Last optimization at ${ts(budget.at)}` : "Run the treatment optimizer to see utilization", budget ? hbars([["Spent", budget.total_cost, `of ${budget.budget}`]], budget.budget) : stateBox("No optimizer runs yet.")))];
   } },
   assets: { title: "Asset inventory", group: "Assets and Risk Management", render: async () => {
-    const headers = ["Asset", "Hostname", "Type", "Tier", "Level", "RTO+WRT / MTD", "RPO", "Owner", "Version"];
+    const headers = ["Asset", "Hostname", "Type", "Tier", "Level", "RTO+WRT / MTD", "RPO", "Owner", "Identity", "Version"];
     const rows = state.assets.map((a) => [el("span", a.asset_id, { class: "mono" }), a.hostname, a.asset_type, a.criticality_tier, a.criticality_level,
-      badge(a.rto_minutes + a.wrt_minutes <= a.mtd_minutes ? "valid" : "invalid", `${a.rto_minutes + a.wrt_minutes} / ${a.mtd_minutes} min`), `${a.rpo_minutes} min`, a.owner, a.profile_version]);
+      badge(a.rto_minutes + a.wrt_minutes <= a.mtd_minutes ? "valid" : "invalid", `${a.rto_minutes + a.wrt_minutes} / ${a.mtd_minutes} min`), `${a.rpo_minutes} min`, a.owner, a.confirmation === "proposed" ? badge("warning", "proposed, not confirmed") : a.confirmation || "–", a.profile_version]);
     const current = state.assets.find((a) => a.asset_id === state.asset) || {};
     const add = form([["asset_id", "Asset ID", "text", current.asset_id || ""], ["hostname", "Hostname", "text", current.hostname || ""], ["ip_or_url", "IP address or URL", "text", current.ip_or_url || ""], ["owner", "Owner", "text", current.owner || ""],
       ["criticality_tier", "Criticality tier", "select", ["low", "medium", "high", "critical"]], ["rto_minutes", "RTO (minutes)", "number", current.rto_minutes], ["wrt_minutes", "WRT (minutes)", "number", current.wrt_minutes], ["mtd_minutes", "MTD (minutes)", "number", current.mtd_minutes], ["rpo_minutes", "RPO (minutes)", "number", current.rpo_minutes],
@@ -412,8 +436,9 @@ const PAGES = {
     const ask = form([["q", "Question", "text", "How long must audit logs be retained?"]], "Ask", async (i) => {
       const a = await api("/api/v1/compliance/ask", { question: i.q.value });
       return kids(el("div"), badge(a.status === "answered" ? "ok" : "warning", `${a.status} · ${a.method}`), a.status_note ? el("p", a.status_note, { class: "muted" }) : null, aiRun(a.inference),
-        table(["Claim", "Citations"], (a.claims || []).map((c) => [c.text, c.citations.join(", ")]), "No supported answer: insufficient evidence."),
-        el("h3", "Evidence"), table(["Citation", "Score", "Untrusted"], (a.evidence || []).map((e) => [e.citation, e.score, e.untrusted ? "yes (document text)" : "no"])));
+        a.notice ? el("p", a.notice, { class: "sub" }) : null,
+        table(["Claim", "Citations"], (a.claims || []).map((c) => [c.text, c.citations.join(", ")]), `No supported answer: ${(a.reason || "insufficient_evidence").replaceAll("_", " ")}.`),
+        el("h3", "Evidence"), table(["Citation", "Match", "Score", "Untrusted"], (a.evidence || []).map((e) => [e.citation, e.match.replaceAll("_", " "), e.score, e.untrusted ? "yes (document text)" : "no"])));
     });
     return [kids(el("div", null, { class: "grid" }), card("Upload (M08-02)", "Page-by-page extraction, English OCR, duplicate detection, versioning", f), card("Grounded question answering", "Answers only from cited evidence; otherwise insufficient_evidence", ask))];
   } },
@@ -421,9 +446,81 @@ const PAGES = {
     const reports = await api("/api/v1/compliance/reports"); if (!reports.length) return [stateBox("No documents mapped yet. Use Regulatory document upload.")];
     const pick = el("select"); for (const r of reports) pick.appendChild(el("option", `${r.source} (${r.report_id})`, { value: r.report_id }));
     const out = el("div");
-    const show = async () => { try { const r = await api(`/api/v1/compliance/reports?report_id=${encodeURIComponent(pick.value)}`); out.replaceChildren(...r.requirements.filter((q) => q.status !== "not_a_requirement").map((q) => { const d = el("details"); kids(d, el("summary", `${q.clause.citation} · ${q.status} · ${q.mappings.length} mapping(s)`), el("p", q.clause.text, { class: "muted", dir: "auto" }), table(["Target", "Class", "Conf.", "Common", "Missing", "Scope differences", "Rationale"], q.mappings.map((m) => [m.target ? `${m.target.framework} ${m.target.reference}` : m.control_id, m.classification, m.confidence, (m.common_obligations || []).join(", "), (m.missing_obligations || []).join(", "), (m.scope_differences || []).join(" "), m.rationale]), "Gap: framework-specific requirement")); return d; })); } catch (e) { out.replaceChildren(errorBox(e)); } };
+    const me = await api("/api/v1/whoami");
+    const canReview = me.authenticated && (me.permissions || []).includes("review_compliance");
+    let ticket = 0;
+    const show = async () => {
+      const currentTicket = ++ticket;
+      out.replaceChildren(stateBox("Loading…"));
+      try {
+        const r = await api("/api/v1/compliance/reports?report_id=" + encodeURIComponent(pick.value));
+        if (currentTicket !== ticket) return;
+        const reviewPanel = (q, m) => {
+          const panel = el("details");
+          const title = el("summary");
+          const history = el("div");
+          const clauseId = q.clause.clause_id;
+          function refresh(rows) {
+            const reviews = rows.filter(x => x.clause_id === clauseId && x.control_id === m.control_id);
+            const last = reviews[reviews.length - 1];
+            const label = !last ? "pending review" : last.decision === "reject" ? "rejected" :
+              last.decision + " · " + last.relationship;
+            title.textContent = m.control_id + " · " + label;
+            history.replaceChildren(fit(table(["UTC", "Reviewer", "Decision", "Relationship", "Rationale"],
+              reviews.slice().reverse().map(x => [ts(x.recorded_at), x.reviewed_by, x.decision,
+                x.decision === "reject" ? "–" : x.relationship, x.rationale]), "No reviews recorded.")));
+          }
+          refresh(r.reviews || []);
+          kids(panel, title, el("p", m.supporting_evidence?.control_summary || m.target?.title || m.control_id),
+            el("p", "Proposed relationship: " + m.relationship), history);
+          if (canReview) {
+            const fields = [
+              ["decision", "Decision", "select", ["", "accept", "modify", "reject"]],
+              ["relationship", "New relationship (modify only)", "select",
+                ["", "equivalent", "overlapping", "partial", "framework_specific"]],
+              ["rationale", "Review rationale", "textarea", ""]
+            ];
+            const editor = form(fields, "Record mapping review", async inputs => {
+              const decision = inputs.decision.value;
+              const replacement = inputs.relationship.value;
+              const rationale = inputs.rationale.value.trim();
+              if (!decision || !rationale) throw new Error("Choose a decision and explain it.");
+              if (decision === "modify" && (!replacement || replacement === m.relationship))
+                throw new Error("Choose a different relationship for Modify.");
+              if (decision !== "modify" && replacement)
+                throw new Error("Clear the new relationship or select Modify.");
+              const relationship = decision === "modify" ? replacement : m.relationship;
+              const saved = await api("/api/v1/compliance/reviews", {
+                report_id: r.report_id, clause_id: clauseId, control_id: m.control_id,
+                decision, relationship, rationale, provenance: "human_approved"
+              });
+              inputs.decision.value = inputs.relationship.value = inputs.rationale.value = "";
+              try {
+                const updated = await api("/api/v1/compliance/reports?report_id=" + encodeURIComponent(r.report_id));
+                refresh(updated.reviews);
+              } catch {
+                return stateBox("Saved. Reload the report to see the review history.", "warning");
+              }
+              return stateBox("Saved by " + saved.reviewed_by, "ok");
+            });
+            panel.appendChild(editor);
+          }
+          return panel;
+        };
+        out.replaceChildren(...r.requirements.filter(q => q.status !== "not_a_requirement").map(q =>
+          kids(el("details"), el("summary", q.clause.citation + " · original: " + q.status +
+            " · " + q.mappings.length + " mapping(s)"), el("p", q.clause.text, { class: "muted", dir: "auto" }),
+            readingTable(q), table(["Target", "Class", "Conf.", "Common", "Missing", "Scope differences", "Rationale"],
+              q.mappings.map(m => [m.target ? m.target.framework + " " + m.target.reference : m.control_id,
+                m.classification, m.confidence, (m.common_obligations || []).join(", "),
+                (m.missing_obligations || []).join(", "), (m.scope_differences || []).join(" "), m.rationale]),
+              "Gap: framework-specific requirement"),
+            ...q.mappings.map(m => reviewPanel(q, m)))));
+      } catch (e) { if (currentTicket === ticket) out.replaceChildren(errorBox(e)); }
+    };
     pick.addEventListener("change", show); await show();
-    return [wideCard("Mapping reports (M09-01/02)", "Each link shows source, target, obligations, scope differences, rationale and confidence; all pending human review", pick, out)];
+    return [wideCard("Mapping reports (M09-01/02)",
+      "The table shows original proposals. Expand a control for the latest decision and review history.", pick, out)];
   } },
   gaps: { title: "Gap analysis", group: "Compliance and Regulatory Intelligence", render: async () => {
     const org = await api("/api/v1/org-controls"); if (!org.length) return [stateBox("No organizational controls stored.")];
@@ -445,10 +542,11 @@ const PAGES = {
   policies: { title: "Policy drafts", group: "Compliance and Regulatory Intelligence", render: async () => {
     const stored = await api("/api/v1/policies"); const out = el("div");
     const show = (p) => { const [policy, standard, procedure] = p.hierarchy; out.replaceChildren(wideCard(policy.title, `${p.policy_id} · version ${p.document_control.version} · ${p.method.replaceAll("_", " ")}`,
-      el("h3", "Policy"), kids(el("ul"), ...policy.statements.map((x) => el("li", x.text))), el("h3", "Standard"), table(["Requirement", "Implements"], standard.requirements.map((x) => [x.text, x.traces_to.join(", ")])),
+      el("h3", "Policy"), kids(el("ul"), ...policy.statements.map((x) => el("li", x.text))), el("h3", "Standard"), table(["Requirement", "Implements"], standard.requirements.map((x) => [x.review_flags && x.review_flags.length ? kids(el("div"), x.text, " ", badge("needs_human_review")) : x.text, x.citation || x.traces_to.join(", ")])),
       el("h3", "Procedures"), ...procedure.procedures.map((x) => kids(el("div"), kids(el("p"), x.title + " ", badge(x.provenance)), kids(el("ol"), ...x.steps.map((y) => el("li", y))))))); };
-    const f = form([["topic", "Topic", "select", POLICY_TOPICS], ["ai", "Procedure wording", "select", ["template", "AI-assisted (needs a configured model)"]]], "Generate draft", async (i) => {
-      const p = await api("/api/v1/policies/generate", { topic: i.topic.value, expand_with_llm: i.ai.value.startsWith("AI") }); show(p); return stateBox(`${p.policy_id} saved as version ${p.document_control.version}, waiting for approval.${i.ai.value.startsWith("AI") && p.ai_status !== "ok" ? ` AI wording was not used (${p.ai_status.replaceAll("_", " ")}).` : ""}`, "ok"); });
+    const documents = [...new Set((await api("/api/v1/documents")).filter((d) => d.status === "current").map((d) => d.source))];
+    const f = form([["topic", "Topic", "select", POLICY_TOPICS], ["source", "Uploaded regulation to include", "select", ["none", ...documents]], ["ai", "Procedure wording", "select", ["template", "AI-assisted (needs a configured model)"]]], "Generate draft", async (i) => {
+      const p = await api("/api/v1/policies/generate", { topic: i.topic.value, expand_with_llm: i.ai.value.startsWith("AI"), ...(i.source.value === "none" ? {} : { sources: [i.source.value] }) }); show(p); return stateBox(`${p.policy_id} saved as version ${p.document_control.version}, waiting for approval.${i.ai.value.startsWith("AI") && p.ai_status !== "ok" ? ` AI wording was not used (${p.ai_status.replaceAll("_", " ")}).` : ""}`, "ok"); });
     const approve = (p) => form([["rationale", "Rationale", "text", ""]], "Approve", async (i) => { const r = await api("/api/v1/policies/approve", { policy_id: p.policy_id, version: p.document_control.version, decision: "approve", rationale: i.rationale.value }); setTimeout(render, 1200); return stateBox(`${r.policy_id} approved`, "ok"); });
     return [kids(el("div", null, { class: "grid" }), card("Draft a policy", "Every statement lists the controls it implements. A person approves it before use.", f),
       card("Stored policies", null, table(["Policy", "Version", "Status", "", "Approval"], stored.map((p) => [p.policy_id, p.document_control.version, badge(p.document_control.approval.status === "approved" ? "approved" : "draft_for_review"), el("button", "Open", { on: { click: () => show(p) } }), p.document_control.approval.status === "pending" ? approve(p) : p.document_control.approval.approved_by]), "No policy drafts yet."))), out];
@@ -546,11 +644,11 @@ const PAGES = {
     setTimeout(renderClocks, 0);
     const act = (k, action, label) => form([["rationale", "Rationale", "text", ""]], label, async (i) => { await api("/api/v1/breach-clocks", { clock_id: k.clock_id, action, rationale: i.rationale.value }); setTimeout(render, 1200); return stateBox("Recorded.", "ok"); });
     const notice = (k) => { const n = k.draft_notification; const d = el("details", null, { open: "" }); kids(d, el("summary", `${k.regime} · ${k.incident_id} · draft, not sent`),
-      table(["Field", "Draft content"], [["To", n.to], ["Rule", n.rule_ref], ["Nature of the breach", n.nature_of_breach], ["Data categories", (n.data_categories || []).join(", ") || "none recorded"], ["People affected", n.approximate_subjects_affected], ["Likely consequences", n.likely_consequences], ["Measures taken", n.measures_taken], ["Contact", n.dpo_contact], ["Awareness", ts(k.awareness_at)], ["Notify people affected", k.data_subject_due_at ? ts(k.data_subject_due_at) : k.data_subject_deadline]]),
+      table(["Field", "Draft content"], [["To", n.to], ["Rule", n.rule_ref], ["Nature of the breach", n.nature_of_breach], ["Data categories", (n.data_categories || []).join(", ") || "none recorded"], ["People affected", n.approximate_subjects_affected], ["Records affected", n.approximate_records_affected || "UNKNOWN"], ["Reasons for delay", n.reasons_for_delay || "Required if the notice is late"], ["Likely consequences", n.likely_consequences], ["Measures taken", n.measures_taken], ["Contact", n.dpo_contact], ["Awareness", ts(k.awareness_at)], ["Separate notice to people affected", `${k.data_subject_rule}: ${k.data_subject_due_at ? "by " + ts(k.data_subject_due_at) : k.data_subject_deadline}`], ...(n.data_subject_notice ? [["That notice is needed when", n.data_subject_notice.needed_when], ["That notice is not needed when", n.data_subject_notice.not_needed_when]] : [])]),
       k.status === "assessment_pending" ? kids(el("div", null, { class: "grid" }), act(k, "approve_notification", "Approve notice"), act(k, "not_reportable", "Not reportable")) : k.status === "approved_for_sending" ? act(k, "notified", "Record as sent") : null); return d; };
     return [wideCard("Statutory breach clocks (M12-03)", "Started only when a verified finding on a personal-data asset has a Blue detection", c.clocks.length ? t : stateBox("No clocks running.")),
       c.clocks.length ? wideCard("Draft notifications", "Facts that GRC does not know stay marked UNKNOWN. Nothing is sent before the DPO assesses and approves it.", ...c.clocks.map(notice)) : null,
-      wideCard("Legal basis", "Verify with counsel before relying on it", table(["Regime", "Window", "Starts", "Source"], [["GDPR Art. 33(1)", "72 hours to the supervisory authority", "awareness of the breach", "Regulation (EU) 2016/679, EUR-Lex"], ["Egypt PDPL Art. 7; Executive Regulations Art. 5", "72 hours to the PDPC; data subjects within 3 working days (sources differ on the start of this window)", "awareness of the breach", "Law 151/2020; Ministerial Decision 816/2025"]]))];
+      wideCard("Legal basis", "Verify with counsel before relying on it", table(["Regime", "Window", "Starts", "Source"], [["GDPR Art. 33(1)", "72 hours to the supervisory authority", "awareness of the breach", "Regulation (EU) 2016/679, EUR-Lex"], ["Egypt PDPL Art. 7; Executive Regulations Art. 5", "72 hours to the PDPC, at once if national security is involved", "awareness of the breach", "Law 151/2020; Ministerial Decision 816/2025 (unofficial translation)"], ["GDPR Art. 34", "People affected: without undue delay, only if a high risk to them is likely", "the high-risk assessment", "Regulation (EU) 2016/679, EUR-Lex"], ["Egypt PDPL Art. 7; Executive Regulations Art. 5", "People affected: 3 working days", "the notice to the PDPC", "Unofficial translation; a lawyer has to confirm it"]]))];
   } },
   aar: { title: "After-action reviews", group: "Incidents and After-Action Reviews", filters: true, render: async () => {
     if (!state.run) return [stateBox("No exercise runs yet.")];
@@ -570,37 +668,89 @@ const PAGES = {
   } },
   ai: { title: "AI governance", group: "AI Governance and FinOps", render: async () => {
     const [r, st, d, q] = await Promise.all([api("/api/v1/ai-systems"), api("/api/v1/ai/status?probe=1"), api("/api/v1/diagnostics"), api("/api/v1/ai/quality-gates")]);
-    const status = wideCard("AI status", st.fallback_note || "A model answered the endpoint check", table(["Item", "Value"], [["State", badge(st.state === "online" ? "ok" : "warning", st.state)], ["Active model", st.active_model || "none configured"], ["Provider", st.provider || "–"], ["Deployment", st.deployment || "–"], ["Endpoint check", st.probe ? st.probe.detail : "–"], ["Last successful request", st.last_successful_request ? ts(st.last_successful_request) : "never"], ["Latency (ms)", st.last_latency_ms ?? "–"], ["Deterministic fallback in use", st.fallback_active ? "yes" : "no"], ["Tokens consumed", st.total_tokens], ["Estimated external cost", st.estimated_external_cost]]));
+    const status = wideCard("AI status", st.fallback_note || "The endpoint check tests model availability. The last successful request is historical.", table(["Item", "Value"], [["State", badge(st.state === "online" ? "ok" : "warning", st.state)], ["Active model", st.active_model || "none configured"], ["Provider", st.provider || "–"], ["Deployment", st.deployment || "–"], ["Endpoint check", st.probe ? st.probe.detail : "–"], ["Last successful request", st.last_successful_request ? ts(st.last_successful_request) : "never"], ["Latency (ms)", st.last_latency_ms ?? "–"], ["Deterministic fallback in use", st.fallback_active ? "yes" : "no"], ["Tokens consumed", st.total_tokens], ["Estimated external cost", st.estimated_external_cost]]));
     const docs = wideCard("Document processing", (d.actions || []).join(" · ") || "All document dependencies are installed", table(["Capability", "State"], [["PDF text extraction", badge(d.pdf_text_extraction ? "ok" : "critical", d.pdf_text_extraction ? "available" : "missing")], ["OCR (English)", badge(d.ocr_available ? "ok" : "critical", d.ocr_available ? "available" : "missing")], ["Tesseract", d.tools.tesseract.version || "not installed"], ["Poppler", d.tools.pdftotext.version || "not installed"]]));
     const gates = wideCard("AI release quality gate (E06-01)", q.notes,
-      kids(el("div", null, { class: "row" }), el("span", "Gate status:", { class: "sub" }), badge(q.status === "pass" ? "good" : q.status === "fail" ? "critical" : "serious", q.status),
-        el("span", `${q.checks.passed}/${q.checks.total} recorded check(s) passed · ${q.degradations.total} provider degradation(s) · retries ${q.provider.retry_attempts}`, { class: "sub" })),
-      table(["Gate", "Threshold", "Checks", "Failed", "Last observed", "Setting"], (q.config || []).map((g) => [g.gate, g.threshold, (q.by_gate[g.gate] || {}).checks || 0, (q.by_gate[g.gate] || {}).failed || 0, (q.by_gate[g.gate] || {}).last_observed ?? "–", g.env])),
-      (q.degradations.recent || []).length ? table(["At", "Operation", "Outcome", "Reason"], q.degradations.recent.map((x) => [ts(x.at), x.operation, x.outcome, x.reason])) : null);
-    return [status, gates, docs, wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)", "The assessment is rule-based; reviews are recorded by people", table(["System", "Model / version", "Deployment", "Autonomy", "Risk", "Deployable", "Prompt-injection controls", "Top issue"], (r.systems || []).map((s) => [s.name, `${(s.model && s.model.name) || "–"} / ${(s.model && s.model.version) || "–"}`, s.model && s.model.deployment, s.autonomy, badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk), s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues && s.issues[0] ? s.issues[0].finding : ""]), "No AI systems registered."))];
+      kids(el("div", null, { class: "row" }), el("span", "Gate status:", { class: "sub" }), badge(q.status === "pass" ? "good" : q.status === "fail" ? "critical" : "low", q.status.replaceAll("_", " ")),
+        el("span", `${q.checks.passed} passed, ${q.checks.failed} failed, ${q.checks.not_applicable} not applicable · ${q.degradations.total} provider degradation(s) · retries ${q.provider.retry_attempts}`, { class: "sub" })),
+      fit(table(["Gate", "Checks what", "Required (threshold)", "Checks", "Failed", "Measured in the last check", "Setting"], (q.config || []).map((g) => [g.gate, g.exercised_by, g.threshold, (q.by_gate[g.gate] || {}).checks || 0, (q.by_gate[g.gate] || {}).failed || 0, (q.by_gate[g.gate] || {}).last_observed ?? "no data", g.env]))),
+      (q.degradations.recent || []).length ? fit(table(["At", "Operation", "Outcome", "Reason"], q.degradations.recent.map((x) => [ts(x.at), x.operation, x.outcome, x.reason]))) : null);
+    const me = await api("/api/v1/whoami");
+    const canReview = me.authenticated && (me.permissions || []).includes("review_ai_system");
+    const panel = el("div");
+    function draw(openId) {
+      const systems = r.systems || [];
+      const overview = fit(table(["System", "Model / version", "Deployment", "Autonomy", "Risk",
+        "Deployable", "Prompt-injection controls", "Top issue"], systems.map(s => [
+        s.name, [s.model?.name, s.model?.version].join(" / "), s.model?.deployment, s.autonomy,
+        badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk),
+        s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues?.[0]?.finding || ""
+      ]), "No AI systems registered."));
+      const details = systems.map((s, index) => {
+        const history = s.review_history || [];
+        const latest = history.length ? history[history.length - 1].decision : "unreviewed";
+        const box = kids(el("details"),
+          el("summary", [s.system_id, s.name, latest.replaceAll("_", " ")].join(" · ")),
+          el("p", "Owner: " + (s.owner || "unassigned") + " · " + (s.purpose || "No purpose recorded")),
+          el("h3", "Risk findings"),
+          fit(table(["Severity", "Finding", "Controls"], (s.issues || []).map(issue =>
+            [issue.severity, issue.finding, (issue.controls || []).join(", ")]), "No findings recorded.")),
+          el("h3", "Review history"),
+          fit(table(["Time (UTC)", "Reviewer", "Decision", "Rationale"], history.slice().reverse().map(h =>
+            [ts(h.at), h.reviewer, h.decision, h.rationale]), "No reviews recorded.")));
+        box.open = s.system_id === openId;
+        if (box.open) box.appendChild(stateBox("Review saved for " + s.system_id, "ok"));
+        if (canReview) {
+          box.appendChild(form([
+            ["decision", "Review decision", "select", ["", "changes_required", "suspended", "approved_for_use"]],
+            ["rationale", "Business rationale", "textarea", ""]
+          ], "Record review", async inputs => {
+            const decision = inputs.decision.value;
+            const rationale = inputs.rationale.value.trim();
+            if (!decision || !rationale) throw new Error("Choose a decision and enter a rationale.");
+            systems[index] = await api("/api/v1/ai-systems/review", {
+              system_id: s.system_id, decision, rationale
+            });
+            draw(s.system_id);
+            return stateBox("Saved", "ok");
+          }));
+        }
+        return box;
+      });
+      panel.replaceChildren(overview, el("h3", "Model details and reviews"),
+        el("p", canReview ? "Expand a system to review it." : "Sign in as a compliance officer or CISO to record a review."),
+        ...details);
+    }
+    draw();
+    return [status, gates, docs, wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)",
+      "High or critical risk blocks eligibility. A suspension or request for changes also blocks eligibility until a later approval. Unreviewed systems use the rule-based risk assessment.", panel)];
   } },
   finops: { title: "AI FinOps", group: "AI Governance and FinOps", render: async () => {
     const f = await api("/api/v1/finops");
-    const ops = Object.entries(f.by_operation || {});
     const s = f.spending;
     const e = f.budget.enforcement;
+    const o = f.outcomes;
+    // A cost that is not known is named, never shown as 0.
+    const cost = (u) => { const unpriced = u.unpriced_calls ?? u.cost_unpriced_calls; return [u.estimated_cost || !(unpriced || u.local_calls) ? u.estimated_cost : null, unpriced ? `${unpriced} unpriced` : null, u.local_calls ? "local cost not included" : null].filter((x) => x !== null).join(" + "); };
+    const usage = (groups, label, empty) => fit(table([label, "Calls", "Tokens"], Object.entries(groups || {}).map(([k, v]) => [k, v.calls + (v.shared_calls ? ` (${v.shared_calls} shared)` : ""), v.input_tokens + v.output_tokens]), empty), [1, 2]);
     return [kids(el("div", null, { class: "row" }), el("span", "Executive view:", { class: "sub" }), el("a", "server-rendered FinOps admin page: unit economics per module and run, budget vs actual (E05-01)", { href: "/finops", target: "_blank" })),
-      tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "successful"], [f.failed_calls, "failed"], [f.cached_calls, "answers reused"], [f.input_tokens, "input tokens"], [f.output_tokens, "output tokens"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [e.estimated_spend_this_month, "estimated spend this month"], [e.monthly_cost_limit ? e.remaining_cost + " left" : "no cost cap", "of monthly cost limit"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"], [f.degradations.total, "provider degradations"]]),
+      tiles([[f.calls, "LLM calls recorded"], [f.successful_calls, "calls that ran"], [f.failed_calls, "failed"], [f.cached_calls, "answers reused"], [`${o.supported} of ${o.replies}`, "replies that were supported and used"], [f.input_tokens, "input tokens"], [f.output_tokens, "output tokens"], [f.budget.used_this_month, "tokens this month"], [f.budget.monthly_token_budget ? f.budget.percent_used + "%" : "no cap set", "of monthly token budget"], [s.estimate_complete ? e.estimated_spend_this_month : `${e.estimated_spend_this_month} + unknown`, "estimated spend this month"], [e.monthly_cost_limit ? e.remaining_cost + " left" : "no cost cap", "of monthly cost limit"], [f.latency_ms.p95 ?? "–", "p95 latency (ms)"], [f.degradations.total, "provider degradations"]]),
       f.budget.warning ? stateBox(f.budget.warning, "error") : null,
-      kids(el("div", null, { class: "grid" }), card("Cost and limits", "No provider-reported billing is available; figures below are estimates or unknown", table(["Item", "Value"], [["External API (estimated from configured prices)", s.external_api_estimated_cost], ["External calls without a price", s.external_unpriced_calls], ["Local inference calls / hours", `${s.local_inference_calls} / ${s.local_inference_hours}`], ["Infrastructure estimate", s.infrastructure_estimate ?? "unknown"], ["Basis", s.infrastructure_basis], ["Monthly spending limit", s.monthly_cost_limit ? `${s.estimated_spend_this_month} of ${s.monthly_cost_limit} (${s.limit_percent_used}%)` : "not set"], ["Budget enforcement", e.blocking_reason ? "blocked: " + e.blocking_reason : "allowed"]])),
-        card("Unit economics per module and run", "Tokens, estimated cost and latency from real calls", table(["Run", "Module", "Calls", "Tokens", "Cost", "p50 ms", "avg ms", "max ms"], (f.unit_economics || []).map((u) => [u.run_id || "no run", u.module, u.calls, u.total_tokens, u.estimated_cost, u.latency_ms.p50 ?? "–", u.latency_ms.avg ?? "–", u.latency_ms.max ?? "–"]), "No LLM calls recorded yet.")),
-        card("By exercise run", null, table(["Run", "Calls", "Tokens"], Object.entries(f.by_run || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No exercise-run metering yet.")),
-        card("By model", null, table(["Model", "Calls", "Tokens"], Object.entries(f.by_model || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No model usage.")),
-        card("By incident", null, table(["Incident", "Calls", "Tokens"], Object.entries(f.by_incident || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No incident-level usage.")),
-        card("By month", null, table(["Month", "Calls", "Tokens"], Object.entries(f.by_month || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No usage yet.")),
-        card("By operation", f.notes, table(["Operation", "Calls", "Input", "Output", "Measured", "Estimated cost", "Unpriced"], ops.map(([k, v]) => [k, v.calls, v.input_tokens, v.output_tokens, v.measured_token_calls, v.estimated_cost, v.cost_unpriced_calls]), "No LLM calls recorded. Without a configured LLM, GRC runs deterministic logic and uses no tokens.")),
-        card("By document", null, table(["Document", "Calls", "Tokens"], Object.entries(f.by_document || {}).map(([k, v]) => [k, v.calls, v.input_tokens + v.output_tokens]), "No document-level usage.")),
-        card("Provider degradations (E06-01)", null, table(["At", "Operation", "Outcome", "Reason"], (f.degradations.recent || []).map((d) => [ts(d.at), d.operation, d.outcome, d.reason]), "No provider degradation recorded.")),
-        wideCard("History", "Only real calls are listed; estimated token counts are labelled", table(["At", "Operation", "Run", "Model", "Tokens in/out", "Source", "Latency (ms)", "Status", "Cost"], (f.history || []).slice().reverse().map((h) => [ts(h.at), h.operation, h.run_id || "–", h.model, `${h.input_tokens}/${h.output_tokens}`, h.token_source, h.latency_ms, h.status, h.cost === null ? "unpriced" : h.cost]), "No history.")))];
+      kids(el("div", null, { class: "grid" }), card("Cost and limits", "No provider-reported billing is available; figures below are estimates or unknown", fit(table(["Item", "Value"], [["External API (estimated from configured prices)", s.external_api_estimated_cost], ["External calls without a price", s.external_unpriced_calls], ["Local inference calls / hours", `${s.local_inference_calls} / ${s.local_inference_hours}`], ["Infrastructure estimate", s.infrastructure_estimate ?? "unknown"], ["Not included in the estimate", s.cost_not_included.join("; ") || "nothing"], ["Basis", s.infrastructure_basis], ["Monthly spending limit", s.monthly_cost_limit ? `${s.estimated_spend_this_month} of ${s.monthly_cost_limit} (${s.limit_percent_used}%)` : "not set"], ["Budget enforcement", e.blocking_reason ? "blocked: " + e.blocking_reason : "allowed"]]))),
+        card("Replies after the checks", "A call that ran is not yet an answer that may be used. " + o.notes, fit(table(["Operation", "Supported", "Abstained", "Rejected", "Unreadable"], Object.entries(o.by_operation).map(([k, v]) => [k, v.supported, v.abstained, v.rejected, v.invalid_output]), "No checked replies yet."), [1, 2, 3, 4])),
+        wideCard("Unit economics per module and run", "Tokens, estimated cost and latency from real calls", fit(table(["Run", "Module", "Calls", "Tokens", "Cost", "p50 ms", "avg ms", "max ms"], (f.unit_economics || []).map((u) => [u.run_id || "no run", u.module, u.calls, u.total_tokens, cost(u), u.latency_ms.p50 ?? "–", u.latency_ms.avg ?? "–", u.latency_ms.max ?? "–"]), "No LLM calls recorded yet."), [2, 3, 5, 6, 7])),
+        wideCard("By operation", f.notes, fit(table(["Operation", "Calls", "Input", "Output", "Measured", "Estimated cost"], Object.entries(f.by_operation || {}).map(([k, v]) => [k, v.calls, v.input_tokens, v.output_tokens, v.measured_token_calls, cost(v)]), "No LLM calls recorded. Without a configured LLM, GRC runs deterministic logic and uses no tokens."), [1, 2, 3, 4])),
+        card("By exercise run", "Filled by calls that belong to a run, such as the AI summary of an after-action review", usage(f.by_run, "Run", "No exercise-run metering yet.")),
+        card("By incident", "Filled by the same calls; one call can cover several incidents", usage(f.by_incident, "Incident", "No incident-level usage.")),
+        card("By model", null, usage(f.by_model, "Model", "No model usage.")),
+        card("By month", null, usage(f.by_month, "Month", "No usage yet.")),
+        card("By document", null, usage(f.by_document, "Document", "No document-level usage.")),
+        wideCard("Provider degradations (E06-01)", null, fit(table(["At", "Operation", "Outcome", "Reason"], (f.degradations.recent || []).map((d) => [ts(d.at), d.operation, d.outcome, d.reason]), "No provider degradation recorded."))),
+        wideCard("History", "Only real calls are listed; estimated token counts are labelled", fit(table(["At", "Operation", "Run", "Model", "Tokens in/out", "Source", "Latency (ms)", "Status", "Cost"], (f.history || []).slice().reverse().map((h) => [ts(h.at), h.operation, h.run_id || "–", h.model, `${h.input_tokens}/${h.output_tokens}`, h.token_source, h.latency_ms, h.status, h.cost === null ? (h.status.startsWith("ok") ? "unpriced" : "–") : h.local ? "local, no token price" : h.cost]), "No history."), [6])))];
   } },
   audit: { title: "Audit logs", group: "Administration and Audit Logs", render: async () => {
     const [log, chain] = await Promise.all([api("/api/v1/audit-log"), api("/api/v1/audit-log/verify")]);
-    const headers = ["#", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
+    const headers = ["Sequence", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
     const rows = log.entries.slice().reverse().map((e) => [e.seq, ts(e.at), e.actor, e.authenticated ? "yes" : "no", e.action, e.target, e.status, e.intact === false ? "NO" : "yes"]);
     const broken = chain.first_broken ? `First broken link: seq ${chain.first_broken.seq} (${chain.first_broken.reason}).` : `Verified ${chain.entries_checked} entries; head ${chain.head.slice(0, 16)}….`;
     return [wideCard("Tamper-evident audit trail", `Append-only hash chain: ${chain.status}. ${broken} ${log.chain_valid ? "A stored entry was not modified." : "HASH CHAIN BROKEN: a stored entry was modified."}`,

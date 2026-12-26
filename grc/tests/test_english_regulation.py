@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ingest  # noqa: E402
 import llm  # noqa: E402
-from standards_engine import Corpus, extract_obligations, is_english  # noqa: E402
+from standards_engine import Corpus, extract_obligations, is_english, map_document  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -58,6 +58,32 @@ class EnglishObligationTest(unittest.TestCase):
                    [("notify_within_hours", 72)])
         self.check("Personal data shall be deleted ", ["within 30 days.", "within thirty days.", "within thirty (30) days."],
                    [("retention_max_days", 30)])
+
+    def test_data_localization_and_erasure_wordings(self):
+        """Found with an unseen health directive: neither rule was recognised, so its conflicts were missed."""
+        self.check("", ["Patient records must be stored only on servers located inside the national territory.",
+                        "Personal data must be hosted in Egypt.", "Customer data shall remain within the European Union."],
+                   [("data_localization", None)])
+        self.check("Operators must erase personal data ", ["when the patient withdraws consent.",
+                                                           "if the customer requests it.", "upon request."],
+                   [("erase_on_request", None)])
+        self.check("", ["Records must not be erased when a customer requests it."], [("erasure_prohibited", None)])
+        self.check("", ["Meetings must be held in the country office."], [])
+
+    def test_unseen_directive_conflicts_reach_the_reviewer(self):
+        """E03-01: residency against portability, and retention of patient records against erasure."""
+        clauses = [{"clause_id": f"p1-{n}", "page": 1, "text": text} for n, text in enumerate([
+            "Article 4. Operators shall retain patient records for at least 10 years.",
+            "Article 7. Patient records must be stored only on servers located inside the national territory."], 1)]
+        report = map_document(Corpus(), clauses, "Synthetic Health Directive", use_llm=False)
+        pairs = {(c["first"].get("citation"), other.get("control_id")): c for c in report["conflicts"] for other in c["with"]}
+        for key in (("Article 4 (page 1)", "GDPR:Art.17"), ("Article 4 (page 1)", "PDPL:Art.2"),
+                    ("Article 7 (page 1)", "GDPR:Art.20")):
+            self.assertEqual((pairs[key]["kind"], pairs[key]["status"]), ("tension", "needs_human_review"), key)
+        quoted = [r["summary"] for r in pairs["Article 7 (page 1)", "GDPR:Art.20"]["references"]]
+        self.assertIn(clauses[1]["text"], quoted, "the reviewer sees the uploaded clause, not only its number")
+        mapped = {m["control_id"] for m in report["requirements"][1]["mappings"]}
+        self.assertTrue({"PDPL:Art.14", "GDPR:Art.44"} <= mapped, mapped)
 
     def test_clause_numbers_ranges_and_several_actions(self):
         self.assertEqual(found("Under clause 5.2 the controller shall retain audit logs for at least 3 years."),

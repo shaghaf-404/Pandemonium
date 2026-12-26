@@ -4,6 +4,7 @@ import json
 
 import llm
 from common import objects, text_field
+from obligations import analyse, describe_obligation
 from standards_engine import detect_conflicts, framework_sources
 
 # Tier 1 (policy) states intent and accountability, tier 2 (standard) sets
@@ -113,10 +114,11 @@ def topic_for(value):
 
 
 def strictest(obligations):
-    """Keep the strictest parameter per obligation type, scope and audience."""
+    """Keep the strictest parameter per duty. Duties that differ in direction, place or condition are never merged."""
     best = {}
     for control_id, item in obligations:
-        key = (item["type"], tuple(item["scope"]), item.get("audience"))
+        key = (item["type"], tuple(item["scope"]), json.dumps(
+            {k: v for k, v in item.items() if k not in ("type", "scope", "days", "hours")}, sort_keys=True))
         current = best.get(key)
         if current is None:
             best[key] = (control_id, item)
@@ -129,25 +131,20 @@ def strictest(obligations):
     return best
 
 
-def describe_obligation(item):
-    scope = ", ".join(item["scope"]).replace("_", " ")
-    return {
-        "retention_min_days": f"Keep {scope} for at least {item.get('days')} days.",
-        "retention_max_days": f"Delete {scope} within {item.get('days')} days once no longer needed.",
-        "notify_within_hours": f"Notify the {item.get('audience', 'authority')} within {item.get('hours')} hours of awareness.",
-        "erase_on_request": f"Erase {scope} on a valid request unless a documented legal exception applies.",
-        "minimize_retention": f"Keep {scope} only as long as the purpose requires.",
-        "minimize": f"Collect only the {scope} the purpose needs.",
-        "transfer_restricted": f"Transfer {scope} abroad only through an approved mechanism or licence.",
-        "portability_right": f"Provide {scope} in a machine-readable format on request.",
-        "patch_within_days": f"Install critical security patches within {item.get('days')} days of release.",
-    }.get(item["type"], item["type"])
-
-
 PROCEDURE_SYSTEM = (
     "You expand security procedures. Keep each procedure's intent, keep steps short and actionable, "
     'at most 10 steps each. Reply as JSON: {"procedures": [{"title": str, "steps": [str]}]} in the same order.'
 )
+
+
+def document_clauses(corpus, sources, topic):
+    """Clauses of the named uploaded documents that belong to a policy topic."""
+    if sources is None:
+        return []
+    known = {d["source"] for d in getattr(corpus, "documents", [])}
+    if not isinstance(sources, list) or any(not isinstance(s, str) or s not in known for s in sources):
+        raise ValueError("sources must list documents that are already indexed")
+    return [d for d in corpus.documents if d["source"] in sources and set(d["concepts"]) & set(topic["concepts"])]
 
 
 def generate_policy(corpus, record):
@@ -171,6 +168,24 @@ def generate_policy(corpus, record):
         {"text": control["summary"], "traces_to": [key], "basis": "framework requirement"}
         for key, control in controls if not control.get("obligations")
     ]
+    # Requirements drafted from an uploaded regulation keep its direction, place, conditions and exact wording.
+    documents = document_clauses(corpus, record.get("sources"), topic)
+    for doc in documents:
+        reference = f"doc:{doc['report_id']}:{doc['clause_id']}"
+        for statement in analyse(doc["text"]):
+            for item in statement["obligations"]:
+                standards.append({"text": describe_obligation(item), "parameter": item, "traces_to": [reference],
+                                  "basis": "uploaded document, pending human review", "modality": statement["modality"],
+                                  "citation": f"{doc['source']}, {doc['citation']}", "evidence": statement["text"],
+                                  "review_flags": statement["review_flags"]})
+            if statement["modality"] == "permission" and not statement["obligations"] or \
+                    statement["review_flags"] and not statement["obligations"]:
+                standards.append({"text": "No duty was drafted from this sentence. " + (
+                                      "; ".join(statement["review_flags"]) + ". Read it before approval."
+                                      if statement["review_flags"] else "It permits something and does not require it."),
+                                  "traces_to": [reference], "basis": "uploaded document, information only",
+                                  "modality": statement["modality"], "citation": f"{doc['source']}, {doc['citation']}",
+                                  "evidence": statement["text"], "review_flags": statement["review_flags"]})
     procedures = [{**proc, "tier": "procedure", "traces_to": trace, "provenance": "template"} for proc in topic["procedures"]]
     method, ai_status, run = "deterministic_template", "not_requested", None
     if record.get("expand_with_llm") and not llm.configured():
@@ -178,7 +193,7 @@ def generate_policy(corpus, record):
     if record.get("expand_with_llm") and llm.configured():
         try:
             reply = llm.complete_json(PROCEDURE_SYSTEM, json.dumps({"organization": organization, "procedures": procedures}),
-                                      operation="policy_procedures", refs={"policy_topic": topic_key})
+                                      operation="policy_procedures", refs={"policy_topic": topic_key}, max_tokens=900)
             expanded, run, ai_status = reply.get("procedures"), reply.run, "answer did not have the required structure"
             if isinstance(expanded, list) and len(expanded) == len(procedures) and all(
                 isinstance(p, dict) and isinstance(p.get("steps"), list) and 0 < len(p["steps"]) <= 10
@@ -191,12 +206,19 @@ def generate_policy(corpus, record):
                 ai_status = "ok"
                 if any(p["provenance"] == "ai_inferred" for p in procedures):
                     method = "template_with_llm_procedures"
+            llm.record_outcome("policy_procedures", "supported" if ai_status == "ok" else "rejected",
+                               None if ai_status == "ok" else ai_status, reused=bool(run and run["cached"]))
         except llm.LLMError as exc:
             ai_status = f"unavailable: {exc}"
-    conflicts = [
-        c for c in detect_conflicts(corpus, framework_sources(corpus, frameworks))
-        if c["first"].get("control_id") in trace or any(w.get("control_id") in trace for w in c["with"])
-    ]
+    relevant = {("control", key) for key in trace} | {(d["source"], d["clause_id"]) for d in documents}
+
+    def concerns(party):
+        return (("control", party["control_id"]) if party.get("control_id") else (party.get("source"), party.get("clause_id"))) in relevant
+
+    clauses = [({"source": d["source"], "clause_id": d["clause_id"], "citation": d["citation"], "report_id": d["report_id"]},
+                d["obligations"]) for d in documents]
+    conflicts = [c for c in detect_conflicts(corpus, clauses + framework_sources(corpus, frameworks))
+                 if any(concerns(party) for party in [c["first"], *c["with"]])]
     owner = record.get("owner") or "CISO"
     return {
         "policy_id": f"POL-{topic_key.upper().replace('_', '-')}",
@@ -209,6 +231,7 @@ def generate_policy(corpus, record):
         "organization": organization,
         "topic": topic_key,
         "frameworks": frameworks,
+        "document_sources": record.get("sources") or [],
         "hierarchy": [
             {"tier": "policy", "level": 1, "title": topic["title"], "audience": "All staff and contractors",
              "approver": "Executive management / CISO", "review_cycle": "annual",
@@ -290,6 +313,8 @@ def assess_ai_systems(record, assets):
         if not system.get("impact_assessment_ref"):
             add("medium", ["ISO42001:6.1.4", "ISO42001:A.5"], "No AI impact assessment reference.")
         worst = max((SEVERITY[i["severity"]] for i in issues), default=0)
+        history = system.get("review_history", [])
+        review_allows_use = not history or history[-1].get("decision") == "approved_for_use"
         hosting = model.get("hosting", "unknown")
         personal = bool(data & {"pii", "personal_data", "credentials"})
         results.append({
@@ -318,7 +343,7 @@ def assess_ai_systems(record, assets):
                if system.get("evaluation", {}).get("metrics") else []),
             "review_history": system.get("review_history", []),
             "model_risk": next((k for k, v in SEVERITY.items() if v == worst), "low"),
-            "issues": issues, "deployable": worst < SEVERITY["high"],
+            "issues": issues, "deployable": worst < SEVERITY["high"] and review_allows_use,
             "assessment": "rule_based",
         })
     return {"systems": results, "status": "needs_human_review",

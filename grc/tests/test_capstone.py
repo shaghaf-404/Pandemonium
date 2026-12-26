@@ -299,8 +299,13 @@ class LlmMappingTest(unittest.TestCase):
         """M08-02: after the document's AI time limit the remaining clauses are mapped with rules."""
         FakeLLM.reply = {"mappings": []}
         clauses = [{"clause_id": f"c{i}", "text": "Audit logs must be retained for a minimum of 2 years."} for i in range(70)]
-        clock = iter(range(0, 10000, 40))  # every look at the clock is 40 seconds later
-        with mock.patch.object(standards_engine, "time", SimpleNamespace(monotonic=lambda: next(clock))), \
+        clock, real = [0], llm.complete_json
+
+        def takes_40_seconds(*args, **kwargs):
+            clock[0] += 40
+            return real(*args, **kwargs)
+        with mock.patch.object(standards_engine, "time", SimpleNamespace(monotonic=lambda: clock[0])), \
+                mock.patch.object(llm, "complete_json", takes_40_seconds), \
                 mock.patch.dict(os.environ, {"GRC_LLM_DOCUMENT_SEC": "90"}):
             report = standards_engine.map_document(self.corpus, clauses, "doc", ["PCIDSS"])
         self.assertEqual((report["engine"]["ai_clauses"], report["engine"]["ai_skipped_by_time_limit"]), (2, 68))

@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -24,7 +25,7 @@ if __name__ == "__main__":
     load_env()  # before the modules below read their limits from the environment
 
 import llm
-from auth import Directory
+from auth import Directory, Unauthenticated, services_from_env
 import recovery
 import assets as asset_rules
 import audit_chain
@@ -43,7 +44,8 @@ from policies import assess_ai_systems, generate_policy
 from resilience import NOTIFICATION_PRESETS, add_working_days, continuity_review, dependency_review, utc_timestamp
 import rag
 from ingest import IngestError, ingest, require_english
-from storage import init_db, load_assets, restore_state, seed
+from storage import claim_inventory, init_db, load_assets, restore_state, seed
+from obligations import RULES_VERSION
 from standards_engine import RELATIONSHIPS, Corpus, gap_analysis, map_document
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +57,7 @@ REVIEWED_DECISIONS = {"accept", "transfer", "avoid"}
 CRITICALITY_LEVEL = {"critical": 1, "high": 2, "medium": 3, "low": 4}
 # Request size limits (configurable): ordinary JSON bodies and base64 regulatory PDF uploads.
 BODY_LIMIT = int(float(os.environ.get("GRC_MAX_BODY_MB", "1")) * 1_048_576)
+MAX_CLAUSE_CHARS = 4000     # one clause sent as text; uploaded documents are cut into shorter pieces by ingest.py
 UPLOAD_LIMIT = int(float(os.environ.get("GRC_MAX_UPLOAD_MB", "40")) * 1_048_576)
 
 
@@ -126,7 +129,7 @@ TRANSITIONS = {
     "rolled_back": set(),
 }
 # Fields only the server sets. A client copy is dropped, so approvals cannot be forged.
-SERVER_FIELDS = ("approved_by", "approved_at", "approval_signature", "approver_roles", "requested_by",
+SERVER_FIELDS = ("reported_by", "approved_by", "approved_at", "approval_signature", "approver_roles", "requested_by",
                  "requested_by_authenticated", "rejected_by", "rejected_at", "rejection_signature")
 # Fields a treatment keeps for its whole life.
 TREATMENT_FIXED = ("exercise_run_id", "asset_id", "decision", "action", "parameters", "risk_id", "policy_exception")
@@ -188,19 +191,22 @@ def narrate(review):
              "supplier_sla": review["supplier_sla_comparison"]["comparisons"],
              "corrective_actions": [c["action"] for c in review["corrective_actions"][:5]],
              "policies_to_review": [p["policy"] for p in review["policy_update_proposals"]]}
+    refs = {"exercise_run_id": review.get("exercise_run_id"),
+            "incident": ",".join(i["incident_id"] for i in review.get("incidents", [])) or None}
     try:
         reply = llm.complete_json(
             "Summarize this after-action review for executives in at most 120 words. Use only facts in the JSON. "
             "MTD means maximum tolerable downtime, MTTD mean time to detect, MTTC to contain, MTTR to recover. "
-            'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary",
-            refs={"exercise_run_id": review.get("exercise_run_id"),
-                  "incident": ",".join(i["incident_id"] for i in review.get("incidents", []))})
+            'Reply as JSON: {"summary": str}.', json.dumps(facts), operation="after_action_summary", refs=refs, max_tokens=320)
     except llm.LLMError as exc:
         return {"status": f"unavailable: {exc}"}
     summary = reply.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
+    empty = not isinstance(summary, str) or not summary.strip()
+    problem = None if empty else summary_problem(summary, facts, review["observed_downtime"])
+    llm.record_outcome("after_action_summary", "abstained" if empty else "rejected" if problem else "supported", problem,
+                       refs=refs, reused=bool(reply.run and reply.run["cached"]))
+    if empty:
         return {"status": "the model returned no summary"}
-    problem = summary_problem(summary, facts, review["observed_downtime"])
     if problem:
         return {"status": f"rejected: {problem}"}
     return {"status": "ok", "text": summary.strip()[:1500], "provenance": "ai_inferred", "inference": reply.run}
@@ -210,19 +216,22 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30  # seconds a client may stay silent, so a stalled peer cannot hold a connection open
 
     def __init__(self, *args, assets, database, reviewers=None, users=None, corpus=None, lock=None,
-                 quarantine=None, **kwargs):
+                 quarantine=None, services=None, ingest_auth=None, inventory="demo", **kwargs):
         self.assets = assets
         self.quarantine = quarantine if quarantine is not None else {}
         self.database = database
         self.reviewers = reviewers if reviewers is not None else {}
         self.users = users if users is not None else {}
+        self.services = services if services is not None else {}
+        self.ingest_auth = ingest_auth
+        self.inventory = inventory
         llm.DEFAULT_METER = UsageMeter(database)
         self.corpus = corpus if corpus is not None else shared_corpus()
         self.lock = lock or ASSET_LOCK
         super().__init__(*args, **kwargs)
 
     def directory(self):
-        return Directory(self.users, self.reviewers)
+        return Directory(self.users, self.reviewers, self.services, self.ingest_auth)
 
     def authorize(self, action, asset_id=None):
         """The acting user for an action (None for an anonymous action allowed in open lab mode)."""
@@ -327,6 +336,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
+        if status == 401:
+            self.send_header("WWW-Authenticate", 'Bearer realm="grc-evidence"')
         self.end_headers()
         self.wfile.write(payload)
 
@@ -465,7 +476,11 @@ class Handler(BaseHTTPRequestHandler):
             limit = UPLOAD_LIMIT if path in self.UPLOADS else BODY_LIMIT
             if not 0 < size <= limit:
                 raise ValueError(f"Expected a JSON object of at most {limit // 1_048_576} MiB")
-            record = json.loads(self.rfile.read(size), parse_constant=reject_constant)
+            body = self.rfile.read(size)
+            self.refuse_other_sites()
+            if path in self.INGEST:  # decided before the body is parsed or validated
+                self.directory().authorize_ingest(self.headers.get("Authorization"), self.INGEST[path])
+            record = json.loads(body, parse_constant=reject_constant)
             if not isinstance(record, dict):
                 raise ValueError("Expected a JSON object")
             if path in self.CALCULATIONS:
@@ -483,11 +498,57 @@ class Handler(BaseHTTPRequestHandler):
         except RecoveryValidationError as exc:
             self.respond(422, exc.body())
         except PermissionError as exc:
-            self.respond(403, {"error": str(exc)})
+            self.deny(path, exc)
         except (ValueError, TypeError, OverflowError) as exc:
             self.respond(422, {"error": str(exc)})
         finally:
             self.audit_target = None
+
+    def refuse_other_sites(self):
+        """A page of another web site must not write through a visitor's browser (open mode has no token to stop it).
+
+        Browsers name the page in Origin on every such POST. The dashboard's own origin equals the Host header; a DNS name
+        that was pointed at this computer would match as well, so the host must be localhost or an IP address. A request with
+        an Authorization header passes: a page on another site cannot add one without a permission that GRC never gives."""
+        if self.headers.get("Authorization"):
+            return
+        origin = self.headers.get("Origin")
+        same_site = self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+        if origin is None and same_site:
+            return          # a program such as Red's or Blue's client, or curl
+        host = self.headers.get("Host", "")
+        try:
+            name = urlsplit("//" + host).hostname or ""
+            if name != "localhost":
+                ipaddress.ip_address(name)
+        except ValueError:
+            name = None
+        if not (name and same_site and origin in (None, f"http://{host}", f"https://{host}")):
+            raise PermissionError("Requests from other web sites are refused; open the dashboard by localhost or IP address")
+
+    # Evidence endpoints and the service permission each one needs.
+    INGEST = {"/api/v1/findings": "submit_findings", "/api/v1/incidents": "submit_incidents"}
+
+    def deny(self, path, exc):
+        """401 or 403. A refused known identity goes to the audit chain; an unknown caller only to the server log,
+        so that nobody without a token can grow the chain. Neither ever contains the credential."""
+        self.audit_target = None
+        missing = path in self.INGEST and isinstance(exc, Unauthenticated)
+        status, body = 401 if missing else 403, {"error": str(exc)}
+        try:
+            known = self.directory().identify(self.headers.get("Authorization"))
+        except PermissionError:
+            known = None
+        if known:
+            # Append before the client sees the refusal, as respond() does for a success.
+            self.last_status, self.last_value = status, body
+            try:
+                self.audit(path, {})
+            except sqlite3.Error as error:  # a refusal stays a refusal
+                print(f"error: audit log write failed for {path}: {error}", file=sys.stderr, flush=True)
+        self.respond(status, body)
+        if not known:
+            print(f"denied: POST {path} from {self.client_address[0]}: {exc}", file=sys.stderr, flush=True)
 
     def send_dashboard(self):
         self.send_html(DASHBOARD.read_bytes())
@@ -544,7 +605,10 @@ class Handler(BaseHTTPRequestHandler):
     def get_audit_log_verify(self, params):
         if self.directory().enforced:
             self.authorize("read_audit")
-        return self.audit_verify()
+        anchor = (params.get("anchor") or "").strip().lower() or None
+        if anchor and not re.fullmatch(r"[0-9a-f]{64}", anchor):
+            raise ValueError("anchor must be a SHA-256 head hash copied from an earlier check")
+        return self.audit_verify(anchor)
 
     def get_assets(self, params):
         asset_id = params.get("asset_id")
@@ -686,10 +750,25 @@ class Handler(BaseHTTPRequestHandler):
         return gap_analysis(self.corpus, objects(data.get("org_controls"), "org_controls"), data.get("frameworks"))
 
     def ask(self, data):
-        answer = rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"))
+        answer = rag.answer(self.corpus, data.get("question"), data.get("frameworks"), data.get("sources"), refs=self.usage_refs(data))
         if answer.get("inference"):
-            self.record_quality_gate("rag", answer, data.get("question"))
+            self.record_quality_gate("refusal" if quality.is_refusal(answer) else "rag", answer, data.get("question"))
         return answer
+
+    def usage_refs(self, data):
+        """The exercise run and incident a question belongs to, for metering. Only recorded IDs are accepted."""
+        run_id, incident_id = data.get("exercise_run_id"), data.get("incident_id")
+        if run_id is not None:
+            RUN.validate(run_id)
+            if not self.rows("SELECT 1 FROM evidence WHERE run_id = ? LIMIT 1", (run_id,)):
+                raise ValueError(f"No evidence is recorded for exercise run {run_id}")
+        if incident_id is not None:
+            runs = [row[0] for row in self.rows("SELECT run_id FROM evidence WHERE kind = 'incidents' AND record_id = ?",
+                                                (text_field(incident_id, "incident_id"),))]
+            if not runs or run_id is not None and run_id not in runs:
+                raise ValueError(f"Incident {incident_id} is not recorded" + (f" in {run_id}" if run_id else ""))
+            run_id = run_id or (runs[0] if len(runs) == 1 else None)
+        return {"exercise_run_id": run_id, "incident": incident_id}
 
     def record_quality_gate(self, kind, payload, subject=None):
         """Gate AI output before release; a storage or schema problem must never fail the request."""
@@ -881,6 +960,9 @@ class Handler(BaseHTTPRequestHandler):
             record["approved_at" if status == "approved" else "rejected_at"] = now()
             body = json.dumps(record, sort_keys=True)
             record[f"{prefix}_signature"] = directory.sign(name, body)
+        elif status in ("applied", "failed", "rolled_back") and directory.enforced:
+            # Reporting that a control is in place changes the register, so an unknown caller cannot do it.
+            record["reported_by"] = directory.authorize(authorization, "propose_treatment", record["asset_id"])
         elif status == "rejected":
             record["rejection_reason"] = text_field(record.get("rejection_reason"), "rejection_reason")
             record["requested_by"] = requester
@@ -898,6 +980,8 @@ class Handler(BaseHTTPRequestHandler):
                     if saved_client != client:
                         self.respond(409, {"error": f"Treatment already {status} with different content"})
                     else:
+                        # Release the write lock before respond() audits on another connection.
+                        db.commit()
                         self.respond(200, {"treatment_id": treatment_id, "status": status,
                                            "workflow_state": treatment_state(record)})
                     return
@@ -928,6 +1012,8 @@ class Handler(BaseHTTPRequestHandler):
             for clause in clauses:
                 text_field(clause.get("clause_id"), "clause_id")
                 text_field(clause.get("text"), "text")
+                if len(clause["text"]) > MAX_CLAUSE_CHARS:      # spaces count too
+                    raise ValueError(f"A clause may have at most {MAX_CLAUSE_CHARS} characters; send long texts as text or pdf_base64")
             require_english(source, clauses)
             document = {"kind": "clauses", "sha256": hashlib.sha256(json.dumps(clauses, sort_keys=True).encode()).hexdigest(),
                         "pages": len({c.get("page") for c in clauses}), "languages": []}
@@ -943,9 +1029,12 @@ class Handler(BaseHTTPRequestHandler):
                                    (document["sha256"],)).fetchone()
             previous = db.execute("SELECT sha256, version, report_id FROM documents WHERE source = ? AND status = 'current'",
                                   (source,)).fetchone()
+        current_rules = True
         if duplicate:
             stored = self.stored_report(duplicate[0])
-            if stored is not None and (frameworks is None or stored["frameworks"] == frameworks):
+            # A report made with older reading rules is kept, and the document is mapped again under a new report ID.
+            current_rules = stored is not None and stored.get("engine", {}).get("obligation_rules") == RULES_VERSION
+            if current_rules and (frameworks is None or stored["frameworks"] == frameworks):
                 self.respond(200, {**stored, "duplicate": {"of_report": duplicate[0], "source": duplicate[1],
                                                            "version": duplicate[2],
                                                            "note": "Identical content was already ingested; nothing re-indexed"}})
@@ -959,7 +1048,7 @@ class Handler(BaseHTTPRequestHandler):
             conflict["label"] = ("HYPOTHETICAL: involves a synthetic demonstration document" if conflict["hypothetical"]
                                  else "Potential issue between real frameworks; not a verified legal conflict"
                                  if not from_document else "Involves the uploaded document; requires legal review")
-        report_id = "map-" + hashlib.sha256(json.dumps([document["sha256"], result["frameworks"]]).encode()).hexdigest()[:12]
+        report_id = "map-" + hashlib.sha256(json.dumps([document["sha256"], result["frameworks"], RULES_VERSION]).encode()).hexdigest()[:12]
         version = (previous[1] + 1) if previous and previous[0] != document["sha256"] else (previous[1] if previous else 1)
         result = {"report_id": report_id, **result,
                   "document": {**document, "source": source, "version": version,
@@ -984,7 +1073,7 @@ class Handler(BaseHTTPRequestHandler):
             if not inserted:
                 result = json.loads(db.execute(
                     "SELECT payload FROM compliance_reports WHERE report_id = ?", (report_id,)).fetchone()[0])
-        if previous and previous[0] != document["sha256"]:
+        if previous and previous[2] != report_id and (previous[0] != document["sha256"] or duplicate and not current_rules):
             self.corpus.documents = [d for d in getattr(self.corpus, "documents", []) if d["report_id"] != previous[2]]
         self.corpus.index_document(result)
         self.respond(201 if inserted else 200, result)
@@ -1060,7 +1149,10 @@ class Handler(BaseHTTPRequestHandler):
             "status": "ok" if storage["status"] == "ok" else "degraded",
             "storage": storage,
             "llm": {**engine, "fallback": "deterministic rules and retrieval keep every feature working"},
-            "auth_mode": self.directory().mode,
+            "auth_mode": self.directory().mode, "ingest_auth": self.directory().ingest_auth,
+            "asset_inventory": {"name": self.inventory, "assets": len(self.assets), "unconfirmed": sorted(
+                a for a, p in list(self.assets.items()) if p.get("confirmation") == "proposed"),
+                "shared_addresses": asset_rules.shared_addresses(dict(self.assets))},
             "corpus": {"frameworks": len(self.corpus.frameworks), "controls": len(self.corpus.controls),
                        "indexed_document_clauses": len(getattr(self.corpus, "documents", []))},
             "assets": len(self.assets),
@@ -1153,7 +1245,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("criticality_level does not match criticality_tier")
         reviewer = self.authorize("manage_assets")
         with self.lock:
-            duplicates = asset_rules.duplicate_violations(record, self.assets)
+            duplicates = asset_rules.duplicate_violations(record, self.assets, ("hostname",))
             if duplicates:
                 raise asset_rules.AssetValidationError(record["asset_id"], duplicates)
             current = self.assets.get(record["asset_id"])
@@ -1170,7 +1262,8 @@ class Handler(BaseHTTPRequestHandler):
         body = publish(profile)
         if invalidated:
             body = {**body, "recovery_plans_invalidated": invalidated}
-        self.respond(201 if current is None else 200, body)
+        warnings = asset_rules.address_warnings(dict(self.assets), [record["asset_id"]])
+        self.respond(201 if current is None else 200, {**body, "warnings": warnings} if warnings else body)
 
     def import_assets(self, record):
         """All-or-nothing import of asset profiles. Every profile must pass schema and BIA validation."""
@@ -1188,7 +1281,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     incoming = {i.get("asset_id") for i in items if isinstance(i.get("asset_id"), str)}
                     stored_others = {k: v for k, v in list(self.assets.items()) if k not in incoming}
-                    found = asset_rules.duplicate_violations(item, {**stored_others, **batch})
+                    found = asset_rules.duplicate_violations(item, batch) + asset_rules.duplicate_violations(
+                        item, stored_others, ("hostname",))   # an address that a stored asset has is a warning, see below
             if found:
                 problems.append({"subject": subject, "violations": found})
             else:
@@ -1209,7 +1303,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.quarantine.pop(profile["asset_id"], None)
             stored.append({"asset_id": profile["asset_id"], "profile_version": version,
                            "recovery_plans_invalidated": self.revalidate_plans(profile)})
-        self.respond(200, {"imported": stored})
+        warnings = asset_rules.address_warnings(dict(self.assets), batch)
+        self.respond(200, {"imported": stored, **({"warnings": warnings} if warnings else {})})
 
     # Recovery plans (SRS M12-01/02) ------------------------------------------
 
@@ -1332,16 +1427,24 @@ class Handler(BaseHTTPRequestHandler):
         """Draft notice for human review. Facts not known to GRC are left as explicit placeholders."""
         asset = self.assets.get(record.get("asset_id"), {})
         return {
-            "status": "draft_not_sent",
+            "status": "draft_not_sent", "audience": "supervisory_authority",
             "to": preset["authority"], "rule_ref": preset["rule_ref"],
             "nature_of_breach": record.get("nature") or
                 f"Verified unauthorized access ({record.get('finding_id') or 'finding pending'}) on {record.get('asset_id')} "
                 f"detected as incident {record.get('incident_id')}",
             "data_categories": asset.get("data_classes", []),
             "approximate_subjects_affected": "UNKNOWN - to be confirmed by the data owner",
+            "approximate_records_affected": "UNKNOWN - to be confirmed by the data owner",
             "dpo_contact": "Data protection officer (synthetic lab contact)",
             "likely_consequences": "UNKNOWN - to be assessed by the DPO",
             "measures_taken": "See Blue containment record for the incident",
+            "reasons_for_delay": f"Required if this notice is sent after the {preset['window_hours']}-hour limit",
+            # People affected get a separate notice with its own test and deadline; this draft never replaces it.
+            "data_subject_notice": {
+                "audience": "affected_individuals", "status": "assessment_required",
+                "rule_ref": preset["subjects"]["rule_ref"], "needed_when": preset["subjects"]["needed_when"],
+                "not_needed_when": preset["subjects"]["not_needed_when"],
+            },
             "provenance": "template",
         }
 
@@ -1480,6 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
         if evaluation is not None and (not isinstance(evaluation, dict) or not isinstance(evaluation.get("metrics"), dict)):
             raise ValueError("evaluation must be an object with metrics")
         with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT payload FROM ai_systems WHERE system_id = ?", (record.get("system_id"),)).fetchone()
             if row is None:
                 raise ValueError("Unknown system_id")
@@ -1494,9 +1598,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def store_ai_systems(self, record):
         self.authorize("manage_ai_registry")
-        result = assess_ai_systems(record, self.assets)
+        systems = objects(record.get("systems"), "systems", limit=50)
         with closing(sqlite3.connect(self.database)) as db, db:
-            for system in record["systems"]:
+            db.execute("BEGIN IMMEDIATE")
+            for system in systems:
+                key = text_field(system.get("system_id"), "system_id")
+                system["system_id"] = key
+                row = db.execute("SELECT payload FROM ai_systems WHERE system_id = ?", (key,)).fetchone()
+                existing = json.loads(row[0]) if row else {}
+                # Only the review endpoint may append decisions and reviewer evaluations.
+                for field in ("review_history", "evaluation_history"):
+                    system[field] = existing.get(field, [])
+            result = assess_ai_systems(record, self.assets)
+            for system in systems:
                 db.execute("INSERT OR REPLACE INTO ai_systems VALUES (?, ?)", (system["system_id"], json.dumps(system)))
         self.respond(200, result)
 
@@ -1518,13 +1632,15 @@ class Handler(BaseHTTPRequestHandler):
             reviews = db.execute(
                 "SELECT r.report_id, r.clause_id, r.control_id, r.relationship, r.reviewer, c.source, c.payload "
                 "FROM mapping_reviews r JOIN compliance_reports c ON c.report_id = r.report_id "
+                "JOIN (SELECT report_id, clause_id, control_id, MAX(seq) AS latest "
+                "FROM mapping_reviews GROUP BY report_id, clause_id, control_id) chosen ON chosen.latest = r.seq "
                 "WHERE r.decision != 'reject' ORDER BY r.seq").fetchall()
             history = db.execute("SELECT asset_id, run_id, trigger, inherent, residual, recorded_at FROM risk_history ORDER BY seq").fetchall()
         clauses = {}
         for report_id, clause_id, control_id, relationship, reviewer, source, payload in reviews:
             cited = next((r["clause"].get("citation") for r in json.loads(payload)["requirements"]
                           if r["clause"]["clause_id"] == clause_id), clause_id)
-            clauses.setdefault(control_id, []).append({"source": source, "citation": cited, "report_id": report_id,
+            clauses.setdefault(control_id, []).append({"clause_id": clause_id, "source": source, "citation": cited, "report_id": report_id,
                                                        "relationship": relationship, "reviewed_by": reviewer})
         nodes, edges, items = {}, [], []
 
@@ -1644,6 +1760,10 @@ class Handler(BaseHTTPRequestHandler):
                 "status": statuses[0] if len(statuses) == 1 else "mixed",
                 "level": rows[0]["level"],
                 "findings": findings, "incidents": linked, "risk_history": history,
+                "treatments": [{**payload, "recorded_at": at} for payload, at in (
+                    (json.loads(row[0]), row[1]) for row in self.rows(
+                        "SELECT payload, recorded_at FROM treatments WHERE asset_id = ? AND run_id = ? ORDER BY seq",
+                        (asset, exercise)))],
                 "after_action": self.review(report),
             })
         return timeline_view.build(sources)
@@ -1658,11 +1778,13 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError:
                 token_owner = None
         sender = {"findings": "red-team", "incidents": "blue-team"}.get(path.rsplit("/", 1)[-1], "client")
-        actor = token_owner or record.get("reviewer") or f"{sender} (unauthenticated)"
+        claimed = record.get("reviewer")
+        actor = token_owner or f"{claimed if isinstance(claimed, str) and claimed.strip() else sender} (unauthenticated)"[:200]
         value = self.last_value if isinstance(self.last_value, dict) else {}
-        target = next((str(value[k]) for k in ("record_id", "treatment_id", "report_id", "audit_id", "asset_id", "clock_id")
+        target = next((str(value[k]) for k in ("record_id", "treatment_id", "system_id", "report_id", "audit_id", "asset_id", "clock_id")
                        if k in value), path.rsplit("/", 1)[-1])
-        entry = {"at": now(), "actor": str(actor), "authenticated": bool(token_owner), "action": f"POST {path}",
+        entry = {"at": now(), "actor": str(actor), "authenticated": bool(token_owner),
+                 **({"actor_kind": "service"} if token_owner in self.services else {}), "action": f"POST {path}",
                  "target": target, "status": self.last_status, "provenance": record.get("provenance")}
         with closing(sqlite3.connect(self.database)) as db, db:
             audit_chain.append(db, entry)
@@ -1671,8 +1793,8 @@ class Handler(BaseHTTPRequestHandler):
         with closing(sqlite3.connect(self.database)) as db:
             return db.execute("SELECT seq, entry, prev_hash, hash FROM audit_log ORDER BY seq").fetchall()
 
-    def audit_verify(self):
-        return audit_chain.report(self._audit_rows())
+    def audit_verify(self, anchor=None):
+        return audit_chain.report(self._audit_rows(), anchor)
 
     def audit_log(self):
         walked = audit_chain.walk(self._audit_rows())
@@ -1703,13 +1825,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--assets", type=Path, default=Path(__file__).parent / "examples/assets.json")
+    parser.add_argument("--inventory", choices=sorted(asset_rules.INVENTORIES),
+                        help="Asset inventory: demo (default) or team; default GRC_ASSET_INVENTORY")
+    parser.add_argument("--assets", type=Path, help="Another asset file instead of a named inventory")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1", help="Bind address. Keep loopback outside a container.")
     parser.add_argument("--reviewers", type=Path, help="Legacy: JSON object mapping reviewer IDs to SHA-256 token digests")
     parser.add_argument("--users", type=Path,
                         help="JSON object of users: {name: {token_sha256, roles, assets}} (see auth.py)")
+    parser.add_argument("--services", type=Path, default=os.environ.get("GRC_SERVICES_FILE") or None,
+                        help="JSON object of service identities for Red and Blue (see auth.py); default GRC_SERVICES_FILE")
     parser.add_argument("--no-seed", action="store_true",
                         help="Do not load the synthetic organizational controls and AI register on first start")
     args = parser.parse_args()
@@ -1719,22 +1845,51 @@ def main():
         for name, digest in reviewers.items()
     ) or len(set(reviewers.values())) != len(reviewers):
         parser.error("Reviewers must have unique SHA-256 token digests and nonempty IDs")
+    inventory = args.inventory or os.environ.get("GRC_ASSET_INVENTORY", "").strip().lower() or "demo"
+    if args.assets:
+        named = [name for name, path in asset_rules.INVENTORIES.items() if path.resolve() == args.assets.resolve()]
+        inventory = named[0] if named else "custom"
+    elif inventory not in asset_rules.INVENTORIES:
+        parser.error(f"GRC_ASSET_INVENTORY must be one of {', '.join(sorted(asset_rules.INVENTORIES))}")
+    source = args.assets or asset_rules.INVENTORIES[inventory]
     try:
-        assets = load_assets(args.assets)
-    except RecoveryValidationError as exc:
-        parser.exit(2, f"error: {args.assets}: {exc}\n")
+        assets = load_assets(source)
+    except (RecoveryValidationError, ValueError) as exc:
+        parser.exit(2, f"error: {source}: {exc}\n")
     init_db(args.db)
+    refused = claim_inventory(args.db, inventory)
+    if refused:
+        parser.exit(2, f"error: {refused}\n")
+    proposed = sorted(a for a, profile in assets.items() if profile.get("confirmation") == "proposed")
+    print(f"assets: inventory={inventory} loaded={len(assets)}", flush=True)
+    if proposed:
+        print(f"warning: these records are proposals that the lab owners have not confirmed: {', '.join(proposed)}",
+              file=sys.stderr, flush=True)
     corpus = Corpus()
     quarantine = restore_state(args.db, assets, corpus)
     if not args.no_seed:
         seed(args.db)
     users = json.loads(args.users.read_text(encoding="utf-8-sig")) if args.users else {}
+    services = services_from_env(os.environ)
+    if args.services and Path(args.services).is_file():
+        services.update(json.loads(Path(args.services).read_text(encoding="utf-8-sig")))
+    elif args.services:
+        print(f"warning: {args.services} does not exist; no service identity was loaded from it", file=sys.stderr, flush=True)
+    ingest_auth = os.environ.get("GRC_INGEST_AUTH", "").strip().lower() or (
+        "required" if users or reviewers or services or args.services else "open")
     try:
-        Directory(users, reviewers)
+        directory = Directory(users, reviewers, services, ingest_auth)
     except ValueError as exc:
-        parser.exit(2, f"error: {args.users}: {exc}\n")
+        parser.exit(2, f"error: {args.users or args.services or 'identities'}: {exc}\n")
+    if ingest_auth == "open":
+        print("warning: findings and incidents are accepted WITHOUT a token (development mode). "
+              "Do not connect this instance to a shared network.", file=sys.stderr, flush=True)
+    elif not services:
+        print("warning: no service identity is configured, so Red and Blue cannot submit evidence. "
+              "Create them with grc/tools/make_services.py.", file=sys.stderr, flush=True)
+    print(f"access: people={directory.mode} evidence={ingest_auth} services={','.join(sorted(services)) or 'none'}", flush=True)
     handler = partial(Handler, assets=assets, database=args.db, reviewers=reviewers, users=users, corpus=corpus,
-                      quarantine=quarantine)
+                      quarantine=quarantine, services=services, ingest_auth=ingest_auth, inventory=inventory)
     check = diagnostics.report()
     print(f"documents: pdf={'ok' if check['pdf_text_extraction'] else 'MISSING'} "
                     f"ocr={'ok' if check['ocr_available'] else 'MISSING'}", flush=True)

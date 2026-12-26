@@ -1,17 +1,23 @@
+# Local model for GRC alone. It shares GRC's network namespace, so the model has no address of its own.
+# With the root docker-compose.yml use compose.platform.yml: Blue already has a service named ollama.
 services:
   grc:
     environment:
       GRC_LLM_PROVIDER: ollama
       GRC_LLM_BASE_URL: http://127.0.0.1:11434/v1
-      GRC_LLM_MODEL: qwen2.5:1.5b
+      GRC_LLM_MODEL: ${GRC_LLM_MODEL:-qwen2.5:1.5b}
       GRC_LLM_ALLOW_REMOTE: "0"
 
   ollama:
-    image: ollama/ollama:latest
+    image: ${GRC_OLLAMA_IMAGE:-ollama/ollama:latest}
     network_mode: "service:grc"
     environment:
+      # Minutes the model stays in memory after an answer. Loading it again takes longer than a short answer.
+      OLLAMA_KEEP_ALIVE: ${GRC_OLLAMA_KEEP_ALIVE:-15m}
       OLLAMA_HOST: "127.0.0.1:11434"
+      # One model and one request at a time, for a computer with 4 GB of memory.
       OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
       - ollama-data:/root/.ollama
     restart: unless-stopped

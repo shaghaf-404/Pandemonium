@@ -57,7 +57,7 @@ def ai_threats(services, dependents, spofs):
             {"asset_id": s["asset_id"], "services_lost": s["business_impact"]["services_lost"],
              "critical_or_high_services_lost": len(s["business_impact"]["critical_or_high"]),
              "critical_or_high": s["business_impact"]["critical_or_high"]} for s in spofs]})
-        reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling")
+        reply = llm.complete_json(THREAT_SYSTEM, facts, operation="threat_modeling", max_tokens=900)
     except llm.LLMError as exc:
         return [], [], f"unavailable: {exc}", None
     accepted, rejected = [], []
@@ -107,6 +107,9 @@ def ai_threats(services, dependents, spofs):
                 "provenance": "ai_inferred", "model": llm.settings()[1], "review_status": "pending_human_review"}
             continue
         rejected.append({"output": item, "reason": reason})
+    explained = any("ai_explanation" in s for s in spofs)
+    llm.record_outcome("threat_modeling", "supported" if accepted or explained else "rejected" if rejected else "abstained",
+                       rejected[0]["reason"] if rejected and not accepted else None, reused=bool(reply.run and reply.run["cached"]))
     return accepted, rejected, "ok", reply.run
 
 
@@ -245,7 +248,11 @@ NOTIFICATION_PRESETS = {
              "applies_when": "a personal data breach, unless unlikely to result in a risk to individuals (Art. 33(1))",
              "source": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
              "subjects": {"rule_ref": "GDPR Art. 34(1)", "deadline": "without undue delay when the breach is likely to "
-                          "result in a high risk to the rights and freedoms of individuals"}},
+                          "result in a high risk to the rights and freedoms of individuals",
+                          "needed_when": "the breach is likely to result in a high risk to individuals",
+                          "not_needed_when": "the data was unintelligible to outsiders (for example encrypted), later measures "
+                          "removed the high risk, or individual notice needs disproportionate effort and a public notice "
+                          "replaces it (Art. 34(3))"}},
     "PDPL": {"authority": "Personal Data Protection Centre (PDPC)", "rule_ref": "Egypt PDPL Art. 7; Executive Regulations Art. 5",
              "window_hours": 72, "starts": "when the controller or processor becomes aware of the breach",
              "applies_when": "any breach or violation of personal data held by the controller or processor",
@@ -253,8 +260,11 @@ NOTIFICATION_PRESETS = {
              "in_force": "The one-year grace period has ended; sources give 31 October or 1 November 2026.",
              "source": "Law No. 151 of 2020; Executive Regulations, Ministerial Decision No. 816 of 2025",
              "subjects": {"rule_ref": "PDPL Art. 7; Executive Regulations Art. 5", "working_days_after_authority": 3,
+                          "needed_when": "the Centre has been notified of the breach",
+                          "not_needed_when": "no risk-based exemption was found in the sources read; confirm with counsel",
                           "note": "Three working days from the PDPC notification, as read in an unofficial English "
-                                  "translation and legal guidance. Confirm with counsel against the Arabic text."}},
+                                  "translation and legal guidance. Fridays and Saturdays are skipped, public holidays are not. "
+                                  "Confirm with counsel against the Arabic text."}},
 }
 EGYPT_WEEKEND = (4, 5)  # Friday, Saturday
 ESCALATION = {

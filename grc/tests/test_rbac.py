@@ -104,7 +104,12 @@ class RbacTest(GrcFixture):
     def test_approval_retransmission_is_idempotent(self):
         self.call("/api/v1/treatments", self.proposal)
         self.assertEqual(self.call("/api/v1/treatments", self.approval, token="ciso")[0], 201)
-        self.assertEqual(self.call("/api/v1/treatments", self.approval, token="ciso")[0], 200)
+        code, body = self.call("/api/v1/treatments", self.approval, token="ciso")
+        self.assertEqual(code, 200)
+        self.assertNotEqual(body.get("audit"), "write_failed")
+        entries = self.get("/api/v1/audit-log", token="audit")[1]["entries"]
+        self.assertEqual(sum(e["status"] == 200 and e["actor"] == "ciso-01"
+                             and e["target"] == body["treatment_id"] for e in entries), 1)
         changed = {**self.approval, "approval_reason": "different rationale"}
         self.assertEqual(self.call("/api/v1/treatments", changed, token="ciso")[0], 409)
 
