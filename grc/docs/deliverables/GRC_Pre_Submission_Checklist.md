@@ -20,7 +20,7 @@ Tick a line only when the evidence exists. Status per requirement: [traceability
 
 - [ ] The reviewed changes are committed by the owner and merged through the team's normal review
 - [ ] `git status` shows no token file, `.env`, database or `var/` content
-- [ ] `python -m unittest discover -s grc/tests` on the submitted commit: 401 tests, OK
+- [ ] `python -m unittest discover -s grc/tests` on the submitted commit: 406 tests, OK
 - [ ] A new clone starts with `bash grc/setup-demo.sh`, and the dashboard opens in the browser used for the demo
 
 ## Live presentation (handout section 7, 5 to 7 minutes)

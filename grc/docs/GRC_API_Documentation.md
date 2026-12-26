@@ -14,6 +14,7 @@ is added to the server without being documented, or if the YAML file is out of d
 | Correlation | `exercise_run_id` (pattern `run-NNNN`) and `asset_id` link Red, Blue and GRC records. |
 | Validation errors | `422 {"error": "..."}` naming the failing field; BIA errors add `subject` and `violations` (see below). Malformed JSON is 422 too. GET with bad query parameters gets 400. |
 | Authorization | `Authorization: Bearer <token>` when users are configured. A malformed header, an unknown token or a role without the permission gets `403` with the reason. Findings and incidents need a service token unless GRC runs in open development mode; there a missing or invalid token gets `401`. See [GRC_Service_Authentication.md](GRC_Service_Authentication.md). |
+| Other web sites | A POST without a token from a page of another web site gets `403` (`Origin`, `Host` and `Sec-Fetch-Site` are checked). Programs send no `Origin` and are not affected. |
 | Conflicts | `409` when a resubmission changes an immutable record or a decided policy is decided again. |
 | Idempotency | Re-sending an identical finding, incident or treatment returns the stored record (200) and changes nothing. |
 | Server errors | `503 {"error": "Storage temporarily unavailable; retry later", "reference": "…"}` or `500 {"error": "Internal error", "reference": "…"}`. No stack traces. |
@@ -198,6 +199,7 @@ Set them in the shell or in `grc/.env` (copy `.env.example`); the shell wins.
 | `GRC_MAX_PDF_PAGES` | 1000 | Pages per PDF |
 | `GRC_MAX_CLAUSES` | 20000 | Clauses per document |
 | `GRC_MAX_CHUNK_CHARS` | 1200 | Longest chunk before splitting |
+| (fixed) | 4000 | Characters in one entry of `clauses`; a longer one gets 422 |
 | `GRC_PDF_TIMEOUT_SEC` | 120 | Text extraction timeout |
 | `GRC_OCR` | auto | `auto` (pages without text), `off`, `force` |
 | `GRC_OCR_LANGS` | eng | Tesseract language |

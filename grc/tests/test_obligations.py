@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import sys
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from obligations import analyse, describe_obligation, extract_obligations  # noqa: E402
+from obligations import analyse, describe_obligation, extract_obligations, segments  # noqa: E402
 from standards_engine import Corpus, compare_obligations, detect_conflicts, map_document  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
 
@@ -239,6 +240,33 @@ class PolicyFromRegulationTest(GrcFixture):
         again = self.call("/api/v1/compliance/map", body)[1]
         self.assertNotIn("duplicate", again)
         self.assertEqual({r["report_id"] for r in self.call("/api/v1/compliance/reports")[1]}, {"map-old", first["report_id"]})
+
+
+class LongClauseTest(GrcFixture):
+    """A clause with many separators must not keep the server busy (reported on pull request 60)."""
+
+    def test_many_separators_are_read_in_linear_time(self):
+        for unit in ("x; ", "a and b; ", "; and ", "data must be kept; "):
+            with self.subTest(unit):
+                started = time.process_time()       # 20,000 characters of "x; " took over nine seconds
+                segments((unit * 20000)[:20000])
+                self.assertLess(time.process_time() - started, 1)
+
+    def test_a_long_list_still_belongs_to_its_verb(self):
+        items = "; ".join(f"record type {n}" for n in range(60))
+        self.assertEqual(segments(f"{items} must be kept; and logs must not be deleted"),
+                         [f"{items} must be kept", "logs must not be deleted"])
+        self.assertEqual(segments("Personal data; and logs must be kept"), ["Personal data; and logs must be kept"])
+
+    def test_the_length_of_a_clause_is_limited(self):
+        def send(text):
+            return self.call("/api/v1/compliance/map", {"source": "s", "clauses": [{"clause_id": "c1", "text": text}]})
+        text = "Personal data must be kept for thirty days. "
+        self.assertEqual(send(text)[0], 201)
+        for long in (text * 100, text + " " * 5000):
+            status, reply = send(long)
+            self.assertEqual(status, 422)
+            self.assertIn("4000 characters", reply["error"])
 
 
 if __name__ == "__main__":

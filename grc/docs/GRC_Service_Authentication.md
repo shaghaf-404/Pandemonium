@@ -110,4 +110,7 @@ namespace (`docker run --network container:<client>`) or use step 2a.
 
 Details for each team: [Blue](handoff/Blue_Evidence_and_XAI_Handoff.md), [Red](handoff/Red_Interoperability_Handoff.md).
 
-Tests: `test_service_auth.py` (20), `test_demo.py`, and a Docker run in [GRC_Test_Report.md](GRC_Test_Report.md).
+GRC itself refuses a POST from a page of another web site with 403 when the request has no token. This protects open development mode, where
+evidence needs no token. In that mode open the dashboard by `localhost` or an IP address, not by another host name.
+
+Tests: `test_service_auth.py` (24), `test_demo.py`, and a Docker run in [GRC_Test_Report.md](GRC_Test_Report.md).

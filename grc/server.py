@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -56,6 +57,7 @@ REVIEWED_DECISIONS = {"accept", "transfer", "avoid"}
 CRITICALITY_LEVEL = {"critical": 1, "high": 2, "medium": 3, "low": 4}
 # Request size limits (configurable): ordinary JSON bodies and base64 regulatory PDF uploads.
 BODY_LIMIT = int(float(os.environ.get("GRC_MAX_BODY_MB", "1")) * 1_048_576)
+MAX_CLAUSE_CHARS = 4000     # one clause sent as text; uploaded documents are cut into shorter pieces by ingest.py
 UPLOAD_LIMIT = int(float(os.environ.get("GRC_MAX_UPLOAD_MB", "40")) * 1_048_576)
 
 
@@ -475,6 +477,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= limit:
                 raise ValueError(f"Expected a JSON object of at most {limit // 1_048_576} MiB")
             body = self.rfile.read(size)
+            self.refuse_other_sites()
             if path in self.INGEST:  # decided before the body is parsed or validated
                 self.directory().authorize_ingest(self.headers.get("Authorization"), self.INGEST[path])
             record = json.loads(body, parse_constant=reject_constant)
@@ -500,6 +503,28 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(422, {"error": str(exc)})
         finally:
             self.audit_target = None
+
+    def refuse_other_sites(self):
+        """A page of another web site must not write through a visitor's browser (open mode has no token to stop it).
+
+        Browsers name the page in Origin on every such POST. The dashboard's own origin equals the Host header; a DNS name
+        that was pointed at this computer would match as well, so the host must be localhost or an IP address. A request with
+        an Authorization header passes: a page on another site cannot add one without a permission that GRC never gives."""
+        if self.headers.get("Authorization"):
+            return
+        origin = self.headers.get("Origin")
+        same_site = self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+        if origin is None and same_site:
+            return          # a program such as Red's or Blue's client, or curl
+        host = self.headers.get("Host", "")
+        try:
+            name = urlsplit("//" + host).hostname or ""
+            if name != "localhost":
+                ipaddress.ip_address(name)
+        except ValueError:
+            name = None
+        if not (name and same_site and origin in (None, f"http://{host}", f"https://{host}")):
+            raise PermissionError("Requests from other web sites are refused; open the dashboard by localhost or IP address")
 
     # Evidence endpoints and the service permission each one needs.
     INGEST = {"/api/v1/findings": "submit_findings", "/api/v1/incidents": "submit_incidents"}
@@ -987,6 +1012,8 @@ class Handler(BaseHTTPRequestHandler):
             for clause in clauses:
                 text_field(clause.get("clause_id"), "clause_id")
                 text_field(clause.get("text"), "text")
+                if len(clause["text"]) > MAX_CLAUSE_CHARS:      # spaces count too
+                    raise ValueError(f"A clause may have at most {MAX_CLAUSE_CHARS} characters; send long texts as text or pdf_base64")
             require_english(source, clauses)
             document = {"kind": "clauses", "sha256": hashlib.sha256(json.dumps(clauses, sort_keys=True).encode()).hexdigest(),
                         "pages": len({c.get("page") for c in clauses}), "languages": []}

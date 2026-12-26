@@ -236,6 +236,41 @@ class StartupTest(unittest.TestCase):
         self.assertIn("evidence=required", self.start(GRC_SERVICES_FILE="/nonexistent/services.json"))
 
 
+class OtherWebSitesTest(GrcFixture):
+    """Open mode has no token, so a page on another site must not write through a visitor's browser (pull request 60)."""
+
+    def send(self, path="/api/v1/incidents", body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("POST", path, json.dumps(body or example("incident.json")),
+                           {k.replace("_", "-"): v for k, v in headers.items()})
+        return connection.getresponse().status
+
+    def test_a_page_of_another_site_cannot_write(self):
+        port = self.httpd.server_port
+        for name, headers in {
+            "simple POST": {"Content_Type": "text/plain", "Origin": "https://example.org"},
+            "JSON": {"Content_Type": "application/json", "Origin": "https://example.org"},
+            "sandboxed page": {"Content_Type": "text/plain", "Origin": "null"},
+            "other local port": {"Origin": f"http://127.0.0.1:{port + 1}"},
+            "rebound DNS name": {"Host": f"attacker.example:{port}", "Origin": f"http://attacker.example:{port}"},
+            "address as a prefix": {"Host": "127.0.0.1.attacker.example", "Origin": "http://127.0.0.1.attacker.example"},
+            "broken host": {"Host": "[", "Origin": "http://["},
+            "fetch metadata only": {"Sec_Fetch_Site": "cross-site"},
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.send(**headers), 403)
+        self.assertEqual(self.send("/api/v1/treatments", example("treatment.json"), Origin="https://example.org"), 403)
+        self.assertEqual(self.call("/api/v1/incidents")[1], [])
+
+    def test_the_dashboard_and_programs_still_can(self):
+        port = self.httpd.server_port
+        self.assertEqual(self.send(), 201, "a program sends no Origin")
+        for host in (f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}", "10.10.98.20:8765"):
+            with self.subTest(host):
+                self.assertEqual(self.send(Host=host, Origin=f"http://{host}", Sec_Fetch_Site="same-origin"), 200)
+
+
 class RelayTest(ServiceFixture):
     """The relay lets an unchanged Red or Blue client work against a GRC that requires a token."""
 
