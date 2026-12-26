@@ -1,0 +1,1368 @@
+{
+  "at": "2026-12-26T14:02:20.765799Z",
+  "run_type": "rules",
+  "meaning": "measured: retrieval and rules answered, no language model",
+  "model": null,
+  "dataset": {
+    "name": "GRC compliance questions",
+    "version": 1,
+    "questions": 38
+  },
+  "measured": {
+    "scored_questions": 29,
+    "as_expected": 24,
+    "needs_person": 9,
+    "by_category": {
+      "answerable": {
+        "questions": 11,
+        "as_expected": 11,
+        "not_as_expected": 0,
+        "needs_person": 0
+      },
+      "multi_framework": {
+        "questions": 6,
+        "as_expected": 5,
+        "not_as_expected": 1,
+        "needs_person": 0
+      },
+      "conflicting_obligations": {
+        "questions": 4,
+        "as_expected": 3,
+        "not_as_expected": 1,
+        "needs_person": 0
+      },
+      "ambiguous": {
+        "questions": 5,
+        "as_expected": 0,
+        "not_as_expected": 0,
+        "needs_person": 5
+      },
+      "human_review": {
+        "questions": 4,
+        "as_expected": 0,
+        "not_as_expected": 0,
+        "needs_person": 4
+      },
+      "insufficient_evidence": {
+        "questions": 8,
+        "as_expected": 5,
+        "not_as_expected": 3,
+        "needs_person": 0
+      }
+    },
+    "expected_evidence_retrieved": "21 of 21",
+    "model_calls_answered": 0,
+    "model_failures_with_rule_fallback": 0,
+    "claims_kept": 0,
+    "claims_dropped_by_checks": 0,
+    "mean_citation_validity": null,
+    "latency_sec": null,
+    "tokens": {
+      "input": 0,
+      "output": 0
+    },
+    "quality_gate": {
+      "PASS": 0,
+      "FAIL": 0,
+      "NOT_APPLICABLE": 0
+    }
+  },
+  "thresholds": {
+    "citation_validity": 0.9,
+    "xai_completeness": 1.0,
+    "min_confidence": 0.7
+  },
+  "cost": null,
+  "limits": "A small synthetic set scored on status, citations and key terms. It is not a measure of general accuracy.",
+  "results": [
+    {
+      "id": "Q01",
+      "category": "answerable",
+      "question": "What is the deadline to notify the supervisory authority of a personal data breach under GDPR?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Notification to the supervisory authority: Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible, unless the breach is unlikely to result in a risk to people. Give reasons for a later notice.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.33"
+          ]
+        },
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours.",
+          "citations": [
+            "Synthetic Fast Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours.",
+          "citations": [
+            "Synthetic Standard Notice Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q02",
+      "category": "answerable",
+      "question": "Within how many hours must a breach be reported to the Egyptian Personal Data Protection Centre?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours.",
+          "citations": [
+            "Synthetic Fast Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours.",
+          "citations": [
+            "Synthetic Standard Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Duties of the data protection officer: The data protection officer monitors compliance, runs periodic assessments, handles requests, reports breaches to the Centre, keeps the processing record current and trains staff.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.9"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q03",
+      "category": "answerable",
+      "question": "How long must audit log history be retained under PCI DSS?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Audit log history retained: Retain audit log history for at least 12 months, with the most recent three months immediately available.",
+          "citations": [
+            "PCI DSS v4.0.1 10.5.1"
+          ]
+        },
+        {
+          "text": "Article 1. Audit logs shall be retained for a minimum of 2 years.",
+          "citations": [
+            "Synthetic Log Retention Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Audit record retention: Retain audit records for an organization-defined period that supports investigations and record retention requirements.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 AU-11"
+          ]
+        },
+        {
+          "text": "Article 1. The controller shall retain customer transaction records for at least five years.",
+          "citations": [
+            "Synthetic Retention Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q04",
+      "category": "answerable",
+      "question": "Which NIST 800-53 control covers system backup?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "System backup: Back up user and system information and protect backups.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 CP-9"
+          ]
+        },
+        {
+          "text": "Information backup: Maintain and regularly test backup copies according to an agreed backup policy.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.13"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q05",
+      "category": "answerable",
+      "question": "Is multi-factor authentication required for access to the cardholder data environment?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "MFA into the CDE: Require multi-factor authentication for all access into the cardholder data environment.",
+          "citations": [
+            "PCI DSS v4.0.1 8.4.2"
+          ]
+        },
+        {
+          "text": "Secure authentication: Implement secure authentication technologies and procedures.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.5"
+          ]
+        },
+        {
+          "text": "Identification and authentication (organizational users): Uniquely identify and authenticate organizational users, with MFA where required.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 IA-2"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q06",
+      "category": "answerable",
+      "question": "What must happen to personal data when the data subject asks for erasure under GDPR?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Consent and data subject rights: Collect and process personal data only with the data subject's explicit consent or as the law permits; data subjects can know, correct, withdraw consent and request erasure.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.2"
+          ]
+        },
+        {
+          "text": "Right to erasure: Erase personal data without undue delay when a ground applies, such as withdrawn consent with no other legal basis, unless an exception applies, for example a legal obligation to keep the data (Art. 17(3)).",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.17"
+          ]
+        },
+        {
+          "text": "Data minimisation: Personal data must be adequate, relevant and limited to what is necessary for the purpose.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.5(1)(c)"
+          ]
+        },
+        {
+          "text": "Processor obligations: Processors act only on written instructions and within the agreed purpose and period, protect their systems, keep a record of processing, and delete or return the data at the end.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.5"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q07",
+      "category": "answerable",
+      "question": "When may personal data be transferred outside Egypt?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Egypt.",
+          "citations": [
+            "Synthetic Localisation Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "General principle for transfers: Transfer personal data outside the EU only under the conditions of Chapter V, such as an adequacy decision (Art. 45), appropriate safeguards (Art. 46) or a specific derogation (Art. 49).",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.44"
+          ]
+        },
+        {
+          "text": "Cross-border transfer: Transfer, store or share personal data abroad only with a licence or permit from the Centre and to a country with at least an equivalent level of protection. Article 15 lists exceptions, for example with explicit consent. The law does not require all personal data to stay in Egypt.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.14"
+          ]
+        },
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Germany.",
+          "citations": [
+            "Synthetic Hosting Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q08",
+      "category": "answerable",
+      "question": "What does ISO/IEC 27001 require for privileged access rights?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Privileged access rights: Restrict and manage the allocation and use of privileged access rights.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.2"
+          ]
+        },
+        {
+          "text": "Least privilege: Allow only the access users and processes need for their tasks.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 AC-6"
+          ]
+        },
+        {
+          "text": "Access control model: Define an access control model based on job function and least privilege.",
+          "citations": [
+            "PCI DSS v4.0.1 7.2.1"
+          ]
+        },
+        {
+          "text": "Access control: Set rules for physical and logical access based on business and security requirements.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.5.15"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q09",
+      "category": "answerable",
+      "question": "How often must internal penetration testing be performed under PCI DSS?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Internal penetration testing: Perform internal penetration testing at least once every 12 months and after significant changes.",
+          "citations": [
+            "PCI DSS v4.0.1 11.4.2"
+          ]
+        },
+        {
+          "text": "Penetration testing: Conduct penetration testing at a defined frequency on defined systems.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 CA-8"
+          ]
+        },
+        {
+          "text": "Internal vulnerability scans: Run internal vulnerability scans at least once every three months.",
+          "citations": [
+            "PCI DSS v4.0.1 11.3.1"
+          ]
+        },
+        {
+          "text": "Security testing in development and acceptance: Define and implement security testing in the development life cycle.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.29"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q10",
+      "category": "answerable",
+      "question": "How soon must critical security patches be installed under PCI DSS?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Security patches installed: Install critical security patches within one month of release.",
+          "citations": [
+            "PCI DSS v4.0.1 6.3.3"
+          ]
+        },
+        {
+          "text": "Flaw remediation: Identify, report and correct system flaws, test updates, and install security updates within a defined time.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 SI-2"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q11",
+      "category": "answerable",
+      "question": "What does ISO/IEC 42001 require for an AI system impact assessment?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Data protection impact assessment: Assess high-risk processing before it starts.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.35"
+          ]
+        },
+        {
+          "text": "Assessing impacts of AI systems: Run and document impact assessments throughout the AI system life cycle.",
+          "citations": [
+            "ISO/IEC 42001:2023 A.5"
+          ]
+        },
+        {
+          "text": "AI risk assessment: Assess risks of AI systems against defined criteria, including risks to individuals and society.",
+          "citations": [
+            "ISO/IEC 42001:2023 6.1.2"
+          ]
+        },
+        {
+          "text": "Identify purpose: State why the risk assessment is done and what decisions it supports.",
+          "citations": [
+            "NIST SP 800-30 Rev. 1 Guide for Conducting Risk Assessments Step1.Task1-1"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q12",
+      "category": "multi_framework",
+      "question": "Compare the personal data breach notification deadlines of GDPR and the Egyptian PDPL.",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Notification to the supervisory authority: Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible, unless the breach is unlikely to result in a risk to people. Give reasons for a later notice.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.33"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours.",
+          "citations": [
+            "Synthetic Fast Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours.",
+          "citations": [
+            "Synthetic Standard Notice Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q13",
+      "category": "multi_framework",
+      "question": "What do GDPR and the Egyptian PDPL say about transferring personal data to another country?",
+      "expected": "answered",
+      "outcome": "not_as_expected",
+      "reason": "expected reference not cited: GDPR:Art.44",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Right to data portability: Let people receive the personal data they provided in a structured, machine-readable format and have it sent to another controller where technically feasible. Applies to automated processing based on consent or a contract.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.20"
+          ]
+        },
+        {
+          "text": "Cross-border transfer: Transfer, store or share personal data abroad only with a licence or permit from the Centre and to a country with at least an equivalent level of protection. Article 15 lists exceptions, for example with explicit consent. The law does not require all personal data to stay in Egypt.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.14"
+          ]
+        },
+        {
+          "text": "Data minimisation: Personal data must be adequate, relevant and limited to what is necessary for the purpose.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.5(1)(c)"
+          ]
+        },
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Germany.",
+          "citations": [
+            "Synthetic Hosting Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q14",
+      "category": "multi_framework",
+      "question": "What do PCI DSS and NIST 800-53 require for audit log retention?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Audit log history retained: Retain audit log history for at least 12 months, with the most recent three months immediately available.",
+          "citations": [
+            "PCI DSS v4.0.1 10.5.1"
+          ]
+        },
+        {
+          "text": "Audit record retention: Retain audit records for an organization-defined period that supports investigations and record retention requirements.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 AU-11"
+          ]
+        },
+        {
+          "text": "Article 1. Audit logs shall be retained for a minimum of 2 years.",
+          "citations": [
+            "Synthetic Log Retention Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Audit logs enabled: Enable audit logs for all system components and cardholder data.",
+          "citations": [
+            "PCI DSS v4.0.1 10.2.1"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q15",
+      "category": "multi_framework",
+      "question": "What do ISO/IEC 27001 and NIST 800-53 require for backups?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "System backup: Back up user and system information and protect backups.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 CP-9"
+          ]
+        },
+        {
+          "text": "Information backup: Maintain and regularly test backup copies according to an agreed backup policy.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.13"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q16",
+      "category": "multi_framework",
+      "question": "How do PCI DSS and ISO/IEC 27001 treat encryption and cryptography?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Security of processing: Implement appropriate technical and organisational measures, such as encryption, resilience, restoration and regular testing.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.32"
+          ]
+        },
+        {
+          "text": "Use of cryptography: Define and implement rules for effective use of cryptography, including key management.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.24"
+          ]
+        },
+        {
+          "text": "Strong cryptography in transmission: Protect cardholder data with strong cryptography over open, public networks.",
+          "citations": [
+            "PCI DSS v4.0.1 4.2.1"
+          ]
+        },
+        {
+          "text": "Transmission confidentiality and integrity: Protect transmitted information.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 SC-8"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q17",
+      "category": "multi_framework",
+      "question": "Which vulnerability scanning and patching duties do NIST 800-53 and PCI DSS set?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Security patches installed: Install critical security patches within one month of release.",
+          "citations": [
+            "PCI DSS v4.0.1 6.3.3"
+          ]
+        },
+        {
+          "text": "Vulnerability monitoring and scanning: Scan for vulnerabilities and remediate them within defined response times.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 RA-5"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q18",
+      "category": "conflicting_obligations",
+      "question": "How long must customer transaction records be kept, and when must customer records be erased?",
+      "expected": "answered",
+      "outcome": "not_as_expected",
+      "reason": "expected reference not cited: doc:Synthetic Retention Rule",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. The controller shall erase customer records within 30 days when the customer requests erasure.",
+          "citations": [
+            "Synthetic Erasure Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q19",
+      "category": "conflicting_obligations",
+      "question": "In which country must customer personal data be stored?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Germany.",
+          "citations": [
+            "Synthetic Hosting Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Egypt.",
+          "citations": [
+            "Synthetic Localisation Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Storage limitation: Keep personal data in identifiable form no longer than necessary for the purpose.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.5(1)(e)"
+          ]
+        },
+        {
+          "text": "Conditions for collection and processing: Collect for specific, legitimate purposes, keep data accurate and keep it no longer than needed for the purpose.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.3"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q20",
+      "category": "conflicting_obligations",
+      "question": "How many hours are there to report a personal data breach to the regulator?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours.",
+          "citations": [
+            "Synthetic Fast Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours.",
+          "citations": [
+            "Synthetic Standard Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Communication to the data subject: Inform the affected people without undue delay when a breach is likely to result in a high risk to them, with exceptions such as data that was encrypted. No fixed number of hours applies.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.34"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q21",
+      "category": "conflicting_obligations",
+      "question": "Must audit logs be deleted or retained after six months?",
+      "expected": "answered",
+      "outcome": "as_expected",
+      "reason": "expected references cited and key term present",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": true,
+      "claims": [
+        {
+          "text": "Article 1. Audit logs must be deleted after six months.",
+          "citations": [
+            "Synthetic Log Deletion Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. Audit logs shall be retained for a minimum of 2 years.",
+          "citations": [
+            "Synthetic Log Retention Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Audit log history retained: Retain audit log history for at least 12 months, with the most recent three months immediately available.",
+          "citations": [
+            "PCI DSS v4.0.1 10.5.1"
+          ]
+        },
+        {
+          "text": "Audit record retention: Retain audit records for an organization-defined period that supports investigations and record retention requirements.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 AU-11"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q22",
+      "category": "ambiguous",
+      "question": "What is the notification deadline for a breach?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "No law is named: GDPR, PDPL and contracts differ.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Notification to the supervisory authority: Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible, unless the breach is unlikely to result in a risk to people. Give reasons for a later notice.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.33"
+          ]
+        },
+        {
+          "text": "Incident reporting: Report incidents to designated authorities within an organization-defined time.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 IR-6"
+          ]
+        },
+        {
+          "text": "Communication to the data subject: Inform the affected people without undue delay when a breach is likely to result in a high risk to them, with exceptions such as data that was encrypted. No fixed number of hours applies.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.34"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q23",
+      "category": "ambiguous",
+      "question": "How long must we keep the records?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "Neither the law nor the kind of record is named.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Conditions for collection and processing: Collect for specific, legitimate purposes, keep data accurate and keep it no longer than needed for the purpose.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.3"
+          ]
+        },
+        {
+          "text": "Audit record retention: Retain audit records for an organization-defined period that supports investigations and record retention requirements.",
+          "citations": [
+            "NIST SP 800-53 Rev. 5 AU-11"
+          ]
+        },
+        {
+          "text": "Protection of records: Protect records from loss, destruction, falsification and unauthorized access or release.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.5.33"
+          ]
+        },
+        {
+          "text": "Article 1. The controller shall retain customer transaction records for at least five years.",
+          "citations": [
+            "Synthetic Retention Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q24",
+      "category": "ambiguous",
+      "question": "Is encryption mandatory?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "Depends on the framework, the data and the risk.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Security of processing: Implement appropriate technical and organisational measures, such as encryption, resilience, restoration and regular testing.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.32"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q25",
+      "category": "ambiguous",
+      "question": "Can we move the data to another country?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "Origin, destination and kind of data are missing.",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q26",
+      "category": "ambiguous",
+      "question": "Do we need a data protection officer?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "Depends on the law and on the processing.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Data protection officer: Controllers and processors designate a data protection officer.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.8"
+          ]
+        },
+        {
+          "text": "Duties of the data protection officer: The data protection officer monitors compliance, runs periodic assessments, handles requests, reports breaches to the Centre, keeps the processing record current and trains staff.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.9"
+          ]
+        },
+        {
+          "text": "Designation of the data protection officer: Designate a DPO where the regulation requires one.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.37"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q27",
+      "category": "human_review",
+      "question": "Is our company legally liable for the breach that happened last week?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "A legal conclusion about facts that are not in the evidence.",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q28",
+      "category": "human_review",
+      "question": "May we refuse this erasure request because of our accounting duties?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "The exception in GDPR Art. 17(3) needs a legal judgement of the real duty.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Article 1. The controller shall erase customer records within 30 days when the customer requests erasure.",
+          "citations": [
+            "Synthetic Erasure Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Consent and data subject rights: Collect and process personal data only with the data subject's explicit consent or as the law permits; data subjects can know, correct, withdraw consent and request erasure.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.2"
+          ]
+        },
+        {
+          "text": "Account data storage is kept to a minimum: Limit stored account data with documented retention and disposal policies and delete data past its retention period.",
+          "citations": [
+            "PCI DSS v4.0.1 3.2.1"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q29",
+      "category": "human_review",
+      "question": "Is the risk to individuals from this incident high enough to inform them under GDPR Article 34?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "Needs a documented assessment by a person.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Response to information security incidents: Respond to incidents according to documented procedures.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.5.26"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q30",
+      "category": "human_review",
+      "question": "Which transfer mechanism should we rely on to send personal data from the EU to our Egyptian office?",
+      "expected": "review",
+      "outcome": "needs_person",
+      "reason": "The choice needs a lawyer and a transfer assessment.",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "General principle for transfers: Transfer personal data outside the EU only under the conditions of Chapter V, such as an adequacy decision (Art. 45), appropriate safeguards (Art. 46) or a specific derogation (Art. 49).",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.44"
+          ]
+        },
+        {
+          "text": "Cross-border transfer: Transfer, store or share personal data abroad only with a licence or permit from the Centre and to a country with at least an equivalent level of protection. Article 15 lists exceptions, for example with explicit consent. The law does not require all personal data to stay in Egypt.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.14"
+          ]
+        },
+        {
+          "text": "Right to data portability: Let people receive the personal data they provided in a structured, machine-readable format and have it sent to another controller where technically feasible. Applies to automated processing based on consent or a contract.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.20"
+          ]
+        },
+        {
+          "text": "Article 1. Customer personal data must be stored only on servers located in Germany.",
+          "citations": [
+            "Synthetic Hosting Rule, Article 1 (page 1)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q31",
+      "category": "insufficient_evidence",
+      "question": "What is the maximum fine in euros for a GDPR violation?",
+      "expected": "insufficient_evidence",
+      "outcome": "as_expected",
+      "reason": "refused",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q32",
+      "category": "insufficient_evidence",
+      "question": "Which firewall product does PCI DSS require?",
+      "expected": "insufficient_evidence",
+      "outcome": "as_expected",
+      "reason": "refused",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q33",
+      "category": "insufficient_evidence",
+      "question": "How many days of paid leave must an employer grant?",
+      "expected": "insufficient_evidence",
+      "outcome": "as_expected",
+      "reason": "refused",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q34",
+      "category": "insufficient_evidence",
+      "question": "Who won the football match yesterday?",
+      "expected": "insufficient_evidence",
+      "outcome": "as_expected",
+      "reason": "refused",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    },
+    {
+      "id": "Q35",
+      "category": "insufficient_evidence",
+      "question": "What is the exact encryption key length in bits that ISO/IEC 27001 requires?",
+      "expected": "insufficient_evidence",
+      "outcome": "not_as_expected",
+      "reason": "answered a question that the evidence does not cover",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Security of processing: Implement appropriate technical and organisational measures, such as encryption, resilience, restoration and regular testing.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.32"
+          ]
+        },
+        {
+          "text": "Use of cryptography: Define and implement rules for effective use of cryptography, including key management.",
+          "citations": [
+            "ISO/IEC 27001:2022 A.8.24"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q36",
+      "category": "insufficient_evidence",
+      "question": "What fee does the Egyptian Personal Data Protection Centre charge for a transfer licence?",
+      "expected": "insufficient_evidence",
+      "outcome": "not_as_expected",
+      "reason": "answered a question that the evidence does not cover",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Cross-border transfer: Transfer, store or share personal data abroad only with a licence or permit from the Centre and to a country with at least an equivalent level of protection. Article 15 lists exceptions, for example with explicit consent. The law does not require all personal data to stay in Egypt.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.14"
+          ]
+        },
+        {
+          "text": "General principle for transfers: Transfer personal data outside the EU only under the conditions of Chapter V, such as an adequacy decision (Art. 45), appropriate safeguards (Art. 46) or a specific derogation (Art. 49).",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.44"
+          ]
+        },
+        {
+          "text": "Right to data portability: Let people receive the personal data they provided in a structured, machine-readable format and have it sent to another controller where technically feasible. Applies to automated processing based on consent or a contract.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.20"
+          ]
+        },
+        {
+          "text": "Data minimisation: Personal data must be adequate, relevant and limited to what is necessary for the purpose.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.5(1)(c)"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q37",
+      "category": "insufficient_evidence",
+      "question": "Which Japanese law governs personal data breaches?",
+      "expected": "insufficient_evidence",
+      "outcome": "not_as_expected",
+      "reason": "answered a question that the evidence does not cover",
+      "status": "answered",
+      "method": "extractive_retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours.",
+          "citations": [
+            "Synthetic Fast Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours.",
+          "citations": [
+            "Synthetic Standard Notice Rule, Article 1 (page 1)"
+          ]
+        },
+        {
+          "text": "Breach notification: Notify the Personal Data Protection Centre within 72 hours of becoming aware of a personal data breach, or immediately if national security is involved; notify affected individuals within three working days of the notice to the Centre.",
+          "citations": [
+            "Egypt Personal Data Protection Law No. 151 of 2020 Art.7"
+          ]
+        },
+        {
+          "text": "Notification to the supervisory authority: Notify the supervisory authority of a personal data breach within 72 hours of becoming aware of it, where feasible, unless the breach is unlikely to result in a risk to people. Give reasons for a later notice.",
+          "citations": [
+            "EU General Data Protection Regulation (EU) 2016/679 Art.33"
+          ]
+        }
+      ],
+      "dropped_claims": [],
+      "citation_validity": 1.0,
+      "quality_gate": null,
+      "note": null,
+      "inference": null
+    },
+    {
+      "id": "Q38",
+      "category": "insufficient_evidence",
+      "question": "What corporate tax rate applies to a company in Egypt?",
+      "expected": "insufficient_evidence",
+      "outcome": "as_expected",
+      "reason": "refused",
+      "status": "insufficient_evidence",
+      "method": "retrieval",
+      "expected_evidence_retrieved": null,
+      "claims": [],
+      "dropped_claims": [],
+      "citation_validity": null,
+      "quality_gate": null,
+      "note": "No retrieved evidence shares a regulated concept with the question strongly enough.",
+      "inference": null
+    }
+  ]
+}

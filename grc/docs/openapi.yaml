@@ -63,6 +63,12 @@ components:
           pattern: \S
         ip:
           type: string
+        confirmation:
+          type: string
+          enum:
+          - proposed
+          - confirmed
+          description: 'Optional. proposed: the owner has not confirmed the identity and address yet.'
         ip_or_url:
           type: string
           minLength: 1
@@ -596,6 +602,10 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Token of a service identity (grc/docs/GRC_Service_Authentication.md)
 paths:
   /api/v1/assets/profile:
     get:
@@ -769,6 +779,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          description: 'Token missing, unknown, revoked or expired (WWW-Authenticate: Bearer)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       requestBody:
         required: true
         content:
@@ -777,6 +793,12 @@ paths:
               oneOf:
               - $ref: '#/components/schemas/Finding'
               - $ref: '#/components/schemas/SarifLog'
+      security:
+      - serviceToken: []
+      - {}
+      x-required-permission: submit_findings
+      description: A service identity with this permission, or an administrator. A token is needed unless the server runs
+        in open development mode (health.ingest_auth = open).
   /api/v1/incidents:
     post:
       tags:
@@ -816,12 +838,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          description: 'Token missing, unknown, revoked or expired (WWW-Authenticate: Bearer)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/IncidentWithExplanation'
+      security:
+      - serviceToken: []
+      - {}
+      x-required-permission: submit_incidents
+      description: A service identity with this permission, or an administrator. A token is needed unless the server runs
+        in open development mode (health.ingest_auth = open).
     get:
       tags:
       - M01 Integration
@@ -914,7 +948,8 @@ paths:
     get:
       tags:
       - Identity
-      summary: 'E04-01: append-only chain verifier; OK or the first broken link'
+      summary: 'E04-01: append-only chain verifier; OK or the first broken link; anchor is a head hash saved earlier outside
+        GRC, which reveals a cut tail'
       operationId: get_api_v1_audit_log_verify
       responses:
         '200':
@@ -935,6 +970,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      parameters:
+      - name: anchor
+        in: query
+        required: false
+        schema:
+          type: string
       security:
       - bearerAuth: []
       x-required-permission: read_audit (when users are configured)

@@ -242,6 +242,19 @@ class AiServiceTest(GrcFixture):
         self.assertEqual([c["text"] for c in result["claims"]], [text for text, _, good in claims if good])
         self.assertEqual(len(result["unsupported_claims"]), 3)
 
+    def test_the_exact_reference_shown_to_the_model_counts_as_its_citation(self):
+        """A small local model copied the reference instead of the evidence ID, and a correct answer was dropped."""
+        evidence = [{"evidence_id": f"control:{key}", "kind": "control", "reference": key, "citation": shown, "text": text}
+                    for key, shown, text in [("PCIDSS:10.5.1", "PCI DSS v4.0.1 10.5.1", "Retain logs for 12 months."),
+                                             ("GDPR:Art.33", "Same name", "72 hours."), ("GDPR:Art.34", "Same name", "Tell people.")]]
+        claims = [("PCI DSS keeps logs for 12 months.", ["PCI DSS v4.0.1 10.5.1"]),
+                  ("PCI DSS keeps logs for 24 months.", ["PCI DSS v4.0.1 10.5.1"]),   # the figure check still applies
+                  ("Logs are kept for 12 months.", ["PCI DSS v4.0.1 10.5"]),            # nothing like it was shown
+                  ("Notify within 72 hours.", ["Same name"])]                            # two items share it: ambiguous
+        result = rag.grounded({"question": "How long?"}, {"claims": [{"text": t, "citations": c} for t, c in claims]}, evidence)
+        self.assertEqual([(c["text"], c["citations"]) for c in result["claims"]], [(claims[0][0], ["control:PCIDSS:10.5.1"])])
+        self.assertEqual(result["quality"]["citation_validity"], 0.5)
+
     def test_model_saying_insufficient_is_respected(self):
         FakeLLM.behaviors["llama3.1:8b:reply"] = {"status": "insufficient_evidence", "claims": []}
         self.assertEqual(self.ask()["status"], "insufficient_evidence")

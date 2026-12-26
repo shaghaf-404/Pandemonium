@@ -1,0 +1,25 @@
+# CTRL-GRC (VyOS 2026.11). Paste after "configure", then: commit ; save ; exit
+# eth0 = DOCKER-GRC (pnet1), eth2 = FW-CTRL
+set system host-name 'CTRL-GRC'
+delete service ntp
+set interfaces ethernet eth0 address '10.10.98.1/24'
+set interfaces ethernet eth0 description 'DOCKER-GRC'
+set interfaces ethernet eth2 address '192.168.100.40/24'
+set interfaces ethernet eth2 description 'FW-CTRL'
+set nat destination rule 10 inbound-interface name 'eth2'
+set nat destination rule 10 destination address '192.168.100.40'
+set nat destination rule 10 destination port '8765'
+set nat destination rule 10 protocol 'tcp'
+set nat destination rule 10 translation address '10.10.98.20'
+set nat source rule 10 outbound-interface name 'eth0'
+set nat source rule 10 destination address '10.10.98.20'
+set nat source rule 10 translation address 'masquerade'
+set firewall ipv4 forward filter default-action 'drop'
+set firewall ipv4 forward filter default-log
+set firewall ipv4 forward filter rule 10 action 'accept'
+set firewall ipv4 forward filter rule 10 state 'established'
+set firewall ipv4 forward filter rule 20 action 'accept'
+set firewall ipv4 forward filter rule 20 inbound-interface name 'eth2'
+set firewall ipv4 forward filter rule 20 protocol 'tcp'
+set firewall ipv4 forward filter rule 20 destination address '10.10.98.20'
+set firewall ipv4 forward filter rule 20 destination port '8765'

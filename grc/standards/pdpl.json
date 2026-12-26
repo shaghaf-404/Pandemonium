@@ -270,7 +270,7 @@
    "control_id": "PDPL:Art.14",
    "ref": "Art.14",
    "title": "Cross-border transfer",
-   "summary": "Transfer personal data abroad only with a licence from the Centre and to a country with an equivalent level of protection.",
+   "summary": "Transfer, store or share personal data abroad only with a licence or permit from the Centre and to a country with at least an equivalent level of protection. Article 15 lists exceptions, for example with explicit consent. The law does not require all personal data to stay in Egypt.",
    "concepts": [
     "data_transfer",
     "personal_data"
@@ -304,5 +304,5 @@
  "licence": "Egyptian law (public); English summaries paraphrased from secondary translations",
  "coverage": "10 selected articles",
  "review_status": "needs_legal_verification",
- "verification_note": "Articles 2 to 9, 12 and 14 were checked on 2026-12-24 against an unofficial English translation and law-firm guidance. The Arabic Official Gazette text prevails; a lawyer has to confirm it."
+ "verification_note": "Articles 2 to 9, 12 and 14 were checked on 2026-12-24, and Articles 4, 7 and 14 to 16 again on 2026-12-26, against an unofficial English translation and law-firm guidance. The Arabic Official Gazette text prevails; a lawyer has to confirm it."
 }

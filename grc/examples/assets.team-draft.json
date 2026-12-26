@@ -20,7 +20,8 @@
     ],
     "owner": "Synthetic Web Service Owner",
     "asset_type": "web_app",
-    "ip_or_url": "172.16.10.10"
+    "ip_or_url": "172.16.10.10",
+    "confirmation": "proposed"
   },
   {
     "asset_id": "AI-01",
@@ -38,7 +39,8 @@
       "ISO/IEC 27001"
     ],
     "ip_or_url": "172.16.10.20",
-    "owner": "Synthetic AI Service Owner"
+    "owner": "Synthetic AI Service Owner",
+    "confirmation": "proposed"
   },
   {
     "asset_id": "WS-01",
@@ -56,7 +58,8 @@
     "owner": "Synthetic Workplace Owner",
     "data_classes": [
       "internal"
-    ]
+    ],
+    "confirmation": "proposed"
   },
   {
     "asset_id": "WS-02",
@@ -74,7 +77,8 @@
     "owner": "Synthetic Workplace Owner",
     "data_classes": [
       "internal"
-    ]
+    ],
+    "confirmation": "proposed"
   },
   {
     "asset_id": "DC-01",
@@ -94,7 +98,8 @@
     ],
     "owner": "Synthetic Identity Owner",
     "asset_type": "windows_ad",
-    "ip_or_url": "10.10.30.10"
+    "ip_or_url": "10.10.30.10",
+    "confirmation": "proposed"
   },
   {
     "asset_id": "APP-01",
@@ -113,7 +118,8 @@
       "Egypt PDPL"
     ],
     "ip_or_url": "10.10.30.20",
-    "owner": "Synthetic Application Owner"
+    "owner": "Synthetic Application Owner",
+    "confirmation": "proposed"
   },
   {
     "asset_id": "JUMP-01",
@@ -131,6 +137,7 @@
     "owner": "Synthetic Infrastructure Owner",
     "data_classes": [
       "internal"
-    ]
+    ],
+    "confirmation": "proposed"
   }
 ]

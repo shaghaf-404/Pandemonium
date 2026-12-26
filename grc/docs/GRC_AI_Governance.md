@@ -31,10 +31,10 @@ AI can never approve a treatment, policy or notification: approvals require a hu
 | Untrusted documents | Uploaded text is passed as data inside delimiters with a system instruction never to follow it; English injection patterns (override instructions, role manipulation, privileged action requests, prompt markup) are flagged on the clause and shown as warnings; no endpoint acts on model output | `test_document_instructions_cannot_trigger_actions` |
 | Validated threat suggestions | AI STRIDE suggestions must reference an asset in the graph, a valid STRIDE category and attributes that exist; others are dropped. Explanations of single points of failure may only cover assets the graph found, figures present in the data and the right number of critical services. An after-action summary with an unknown figure or a wrong downtime is rejected. Rule output is labelled `rule_based`, never AI | `test_ai_assisted_threats_are_validated`, `test_spof_explanations_are_checked_against_the_graph`, `test_threat_model_provenance_graph_and_review` |
 | Fallback | Primary model → bounded retries (`GRC_LLM_RETRIES`, default one extra attempt, only after a connection or server error; a timeout is not repeated) → `GRC_LLM_FALLBACK_MODEL` → deterministic path. Timeouts and budget exhaustion fall back the same way; each departure from the primary path is recorded in `ai_degradations` | `test_fallback_model_after_provider_error`, `test_timeout_falls_back_to_deterministic_and_health_shows_it`, `test_token_budget_blocks_and_falls_back`, `test_total_failure_degrades_to_rules_without_an_error` |
-| Release quality gate | `quality.py` evaluates AI output against three configurable thresholds: citation-validity rate (`GRC_AI_GATE_CITATION_VALIDITY`), XAI completeness (`GRC_AI_GATE_XAI_COMPLETENESS`) and minimum confidence (`GRC_AI_GATE_MIN_CONFIDENCE`, high=1.0, medium=0.6, low=0.3). A response returns PASS/FAIL with the failing criteria, recorded in `ai_quality_checks` and shown at `GET /api/v1/ai/quality-gates` and on the AI governance page. A failing gate blocks release, never the request | `test_quality`, `test_partially_cited_answer_is_recorded_as_a_failed_gate` |
+| Release quality gate | `quality.py` evaluates AI output against three configurable thresholds: citation-validity rate (`GRC_AI_GATE_CITATION_VALIDITY`), XAI completeness (`GRC_AI_GATE_XAI_COMPLETENESS`, counting only the fields that apply to a rule, correlation, honeytoken or model) and minimum confidence (`GRC_AI_GATE_MIN_CONFIDENCE`, high=1.0, medium=0.6, low=0.3; a rule may leave it out). The page shows the required threshold and the measured value apart. States are `no_data`, `pass`, `fail` and `not_applicable` (a refusal without claims). A pass covers one answer and does not show general accuracy. A response returns PASS/FAIL with the failing criteria, recorded in `ai_quality_checks` and shown at `GET /api/v1/ai/quality-gates` and on the AI governance page. A failing gate blocks release, never the request | `test_quality`, `test_partially_cited_answer_is_recorded_as_a_failed_gate` |
 | Visible health | `/api/v1/health` reports `not_configured`, `configured_untested`, `ok`, `degraded` or `down` with the last error type | same |
 | Reused answers | Only when model, prompt and data are unchanged; shown as reused, recorded as `cached` with zero tokens | `test_ingest_rag` |
-| Blue's explanations | Displayed as received. No risk, treatment or approval code reads them; a missing one is never written by GRC | `test_xai` |
+| Blue's explanations | Displayed as received, with the names of missing fields. No risk, treatment or approval code reads them; a missing one is never written by GRC | `test_xai` |
 | Metering | Every call is recorded (see `GRC_FinOps.md`) | `test_finops_measured_and_estimated_usage` |
 
 ### What exercises each quality gate
@@ -73,8 +73,9 @@ The ISO 42001 and privacy notes are prompts for a human reviewer, not a conformi
 
 ## 4. What is not claimed
 
-- One local model (qwen2.5:3b) was run on twelve questions and a few other tasks: 8 of 8 answerable questions had the expected reference
-  and 4 of 4 unanswerable ones were refused (`ai_evaluation.json`). This is not a measure of general accuracy.
+- The current model (qwen2.5:1.5b) did as expected on 25 of 29 scored questions of a synthetic set of 38; nine more need a person
+  (`GRC_Test_Report.md`). An earlier model (qwen2.5:3b) was run on twelve other questions (`ai_evaluation.json`). The two runs cannot be
+  compared, and neither measures general accuracy.
 - Retrieval is lexical with a hand-made concept vocabulary, not embedding-based.
 - Injection detection is pattern-based and will miss novel phrasings. The main defence is architectural: model output
   cannot trigger actions and is validated against evidence.

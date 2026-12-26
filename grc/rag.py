@@ -385,11 +385,14 @@ def notice(evidence):
 def grounded(base, reply, evidence):
     """Keep only claims that cite retrieved evidence and do not contradict it."""
     by_id = {e["evidence_id"]: e for e in evidence}
+    shown = Counter(e["citation"] for e in evidence)
+    ids = {e["citation"]: e["evidence_id"] for e in evidence if shown[e["citation"]] == 1}   # the exact reference shown to the model
     kept, dropped, cited, valid_citations = [], [], 0, 0
     for claim in reply.get("claims", []) if isinstance(reply.get("claims"), list) else []:
         if not isinstance(claim, dict) or not isinstance(claim.get("text"), str) or not claim["text"].strip():
             continue
         citations = claim.get("citations") if isinstance(claim.get("citations"), list) else []
+        citations = [ids.get(c, c) if isinstance(c, str) else c for c in citations]
         cited += len(citations)
         good = [c for c in citations if isinstance(c, str) and c in by_id]
         valid_citations += len(good)

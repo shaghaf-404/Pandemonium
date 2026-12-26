@@ -1,0 +1,12 @@
+# The seven proposed team assets in their own volume. The demo database in grc-data is not touched.
+#   docker compose -p grc -f grc/docker-compose.yml -f grc/compose.team.yml up -d
+# or: GRC_INVENTORY=team bash grc/setup-demo.sh
+services:
+  grc:
+    environment:
+      GRC_ASSET_INVENTORY: team
+    volumes:
+      - grc-team-data:/data
+
+volumes:
+  grc-team-data:

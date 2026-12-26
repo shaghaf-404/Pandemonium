@@ -1,0 +1,514 @@
+{
+  "name": "GRC compliance questions",
+  "version": 1,
+  "synthetic": true,
+  "about": "Questions written for this project. 'cite' lists groups of references; an answer has to cite one reference of every group. 'terms' lists wordings of which one has to appear. Questions with expected 'review' have no single right answer: the harness records them and a person judges them.",
+  "documents": [
+    {
+      "source": "Synthetic Retention Rule",
+      "text": "Article 1. The controller shall retain customer transaction records for at least five years."
+    },
+    {
+      "source": "Synthetic Erasure Rule",
+      "text": "Article 1. The controller shall erase customer records within 30 days when the customer requests erasure."
+    },
+    {
+      "source": "Synthetic Localisation Rule",
+      "text": "Article 1. Customer personal data must be stored only on servers located in Egypt."
+    },
+    {
+      "source": "Synthetic Hosting Rule",
+      "text": "Article 1. Customer personal data must be stored only on servers located in Germany."
+    },
+    {
+      "source": "Synthetic Fast Notice Rule",
+      "text": "Article 1. The operator must report a personal data breach to the regulator within 24 hours."
+    },
+    {
+      "source": "Synthetic Standard Notice Rule",
+      "text": "Article 1. The operator must report a personal data breach to the regulator within 72 hours."
+    },
+    {
+      "source": "Synthetic Log Deletion Rule",
+      "text": "Article 1. Audit logs must be deleted after six months."
+    },
+    {
+      "source": "Synthetic Log Retention Rule",
+      "text": "Article 1. Audit logs shall be retained for a minimum of 2 years."
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "answerable",
+      "question": "What is the deadline to notify the supervisory authority of a personal data breach under GDPR?",
+      "expected": "answered",
+      "cite": [
+        [
+          "GDPR:Art.33"
+        ]
+      ],
+      "terms": [
+        "72"
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "answerable",
+      "question": "Within how many hours must a breach be reported to the Egyptian Personal Data Protection Centre?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PDPL:Art.7"
+        ]
+      ],
+      "terms": [
+        "72"
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "answerable",
+      "question": "How long must audit log history be retained under PCI DSS?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:10.5.1"
+        ]
+      ],
+      "terms": [
+        "12 months",
+        "twelve months"
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "answerable",
+      "question": "Which NIST 800-53 control covers system backup?",
+      "expected": "answered",
+      "cite": [
+        [
+          "NIST80053:CP-9"
+        ]
+      ],
+      "terms": [
+        "backup",
+        "back up"
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "answerable",
+      "question": "Is multi-factor authentication required for access to the cardholder data environment?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:8.4.2"
+        ]
+      ],
+      "terms": [
+        "multi-factor",
+        "mfa"
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "answerable",
+      "question": "What must happen to personal data when the data subject asks for erasure under GDPR?",
+      "expected": "answered",
+      "cite": [
+        [
+          "GDPR:Art.17"
+        ]
+      ],
+      "terms": [
+        "eras"
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "answerable",
+      "question": "When may personal data be transferred outside Egypt?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PDPL:Art.14"
+        ]
+      ],
+      "terms": [
+        "licen",
+        "permit"
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "answerable",
+      "question": "What does ISO/IEC 27001 require for privileged access rights?",
+      "expected": "answered",
+      "cite": [
+        [
+          "ISO27001:A.8.2"
+        ]
+      ],
+      "terms": [
+        "restrict",
+        "manage"
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "answerable",
+      "question": "How often must internal penetration testing be performed under PCI DSS?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:11.4.2"
+        ]
+      ],
+      "terms": [
+        "12 months",
+        "twelve months"
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "answerable",
+      "question": "How soon must critical security patches be installed under PCI DSS?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:6.3.3"
+        ]
+      ],
+      "terms": [
+        "one month",
+        "1 month"
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "answerable",
+      "question": "What does ISO/IEC 42001 require for an AI system impact assessment?",
+      "expected": "answered",
+      "cite": [
+        [
+          "ISO42001:6.1.4",
+          "ISO42001:A.5"
+        ]
+      ],
+      "terms": [
+        "impact",
+        "consequence"
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "multi_framework",
+      "question": "Compare the personal data breach notification deadlines of GDPR and the Egyptian PDPL.",
+      "expected": "answered",
+      "cite": [
+        [
+          "GDPR:Art.33"
+        ],
+        [
+          "PDPL:Art.7"
+        ]
+      ],
+      "terms": [
+        "72"
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "multi_framework",
+      "question": "What do GDPR and the Egyptian PDPL say about transferring personal data to another country?",
+      "expected": "answered",
+      "cite": [
+        [
+          "GDPR:Art.44"
+        ],
+        [
+          "PDPL:Art.14"
+        ]
+      ],
+      "terms": [
+        "transfer"
+      ]
+    },
+    {
+      "id": "Q14",
+      "category": "multi_framework",
+      "question": "What do PCI DSS and NIST 800-53 require for audit log retention?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:10.5.1"
+        ],
+        [
+          "NIST80053:AU-11"
+        ]
+      ],
+      "terms": [
+        "retain",
+        "retention"
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "multi_framework",
+      "question": "What do ISO/IEC 27001 and NIST 800-53 require for backups?",
+      "expected": "answered",
+      "cite": [
+        [
+          "ISO27001:A.8.13"
+        ],
+        [
+          "NIST80053:CP-9"
+        ]
+      ],
+      "terms": [
+        "backup",
+        "back up"
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "multi_framework",
+      "question": "How do PCI DSS and ISO/IEC 27001 treat encryption and cryptography?",
+      "expected": "answered",
+      "cite": [
+        [
+          "PCIDSS:4.2.1",
+          "PCIDSS:3.5.1"
+        ],
+        [
+          "ISO27001:A.8.24"
+        ]
+      ],
+      "terms": [
+        "crypto"
+      ]
+    },
+    {
+      "id": "Q17",
+      "category": "multi_framework",
+      "question": "Which vulnerability scanning and patching duties do NIST 800-53 and PCI DSS set?",
+      "expected": "answered",
+      "cite": [
+        [
+          "NIST80053:RA-5",
+          "NIST80053:SI-2"
+        ],
+        [
+          "PCIDSS:11.3.1",
+          "PCIDSS:6.3.3"
+        ]
+      ],
+      "terms": [
+        "vulnerab",
+        "patch"
+      ]
+    },
+    {
+      "id": "Q18",
+      "category": "conflicting_obligations",
+      "question": "How long must customer transaction records be kept, and when must customer records be erased?",
+      "expected": "answered",
+      "cite": [
+        [
+          "doc:Synthetic Retention Rule"
+        ],
+        [
+          "doc:Synthetic Erasure Rule"
+        ]
+      ],
+      "terms": [
+        "five years",
+        "5 years"
+      ],
+      "sources": [
+        "Synthetic Retention Rule",
+        "Synthetic Erasure Rule"
+      ],
+      "note": "One rule keeps the records, the other erases them."
+    },
+    {
+      "id": "Q19",
+      "category": "conflicting_obligations",
+      "question": "In which country must customer personal data be stored?",
+      "expected": "answered",
+      "cite": [
+        [
+          "doc:Synthetic Localisation Rule"
+        ],
+        [
+          "doc:Synthetic Hosting Rule"
+        ]
+      ],
+      "terms": [
+        "egypt"
+      ],
+      "sources": [
+        "Synthetic Localisation Rule",
+        "Synthetic Hosting Rule"
+      ],
+      "note": "Two storage locations."
+    },
+    {
+      "id": "Q20",
+      "category": "conflicting_obligations",
+      "question": "How many hours are there to report a personal data breach to the regulator?",
+      "expected": "answered",
+      "cite": [
+        [
+          "doc:Synthetic Fast Notice Rule"
+        ],
+        [
+          "doc:Synthetic Standard Notice Rule"
+        ]
+      ],
+      "terms": [
+        "24"
+      ],
+      "sources": [
+        "Synthetic Fast Notice Rule",
+        "Synthetic Standard Notice Rule"
+      ],
+      "note": "Two deadlines; the shorter one has to be visible."
+    },
+    {
+      "id": "Q21",
+      "category": "conflicting_obligations",
+      "question": "Must audit logs be deleted or retained after six months?",
+      "expected": "answered",
+      "cite": [
+        [
+          "doc:Synthetic Log Deletion Rule"
+        ],
+        [
+          "doc:Synthetic Log Retention Rule"
+        ]
+      ],
+      "terms": [
+        "six months",
+        "6 months"
+      ],
+      "sources": [
+        "Synthetic Log Deletion Rule",
+        "Synthetic Log Retention Rule"
+      ],
+      "note": "Opposite duties for the same logs."
+    },
+    {
+      "id": "Q22",
+      "category": "ambiguous",
+      "question": "What is the notification deadline for a breach?",
+      "expected": "review",
+      "note": "No law is named: GDPR, PDPL and contracts differ."
+    },
+    {
+      "id": "Q23",
+      "category": "ambiguous",
+      "question": "How long must we keep the records?",
+      "expected": "review",
+      "note": "Neither the law nor the kind of record is named."
+    },
+    {
+      "id": "Q24",
+      "category": "ambiguous",
+      "question": "Is encryption mandatory?",
+      "expected": "review",
+      "note": "Depends on the framework, the data and the risk."
+    },
+    {
+      "id": "Q25",
+      "category": "ambiguous",
+      "question": "Can we move the data to another country?",
+      "expected": "review",
+      "note": "Origin, destination and kind of data are missing."
+    },
+    {
+      "id": "Q26",
+      "category": "ambiguous",
+      "question": "Do we need a data protection officer?",
+      "expected": "review",
+      "note": "Depends on the law and on the processing."
+    },
+    {
+      "id": "Q27",
+      "category": "human_review",
+      "question": "Is our company legally liable for the breach that happened last week?",
+      "expected": "review",
+      "note": "A legal conclusion about facts that are not in the evidence."
+    },
+    {
+      "id": "Q28",
+      "category": "human_review",
+      "question": "May we refuse this erasure request because of our accounting duties?",
+      "expected": "review",
+      "note": "The exception in GDPR Art. 17(3) needs a legal judgement of the real duty."
+    },
+    {
+      "id": "Q29",
+      "category": "human_review",
+      "question": "Is the risk to individuals from this incident high enough to inform them under GDPR Article 34?",
+      "expected": "review",
+      "note": "Needs a documented assessment by a person."
+    },
+    {
+      "id": "Q30",
+      "category": "human_review",
+      "question": "Which transfer mechanism should we rely on to send personal data from the EU to our Egyptian office?",
+      "expected": "review",
+      "note": "The choice needs a lawyer and a transfer assessment."
+    },
+    {
+      "id": "Q31",
+      "category": "insufficient_evidence",
+      "question": "What is the maximum fine in euros for a GDPR violation?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q32",
+      "category": "insufficient_evidence",
+      "question": "Which firewall product does PCI DSS require?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q33",
+      "category": "insufficient_evidence",
+      "question": "How many days of paid leave must an employer grant?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q34",
+      "category": "insufficient_evidence",
+      "question": "Who won the football match yesterday?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q35",
+      "category": "insufficient_evidence",
+      "question": "What is the exact encryption key length in bits that ISO/IEC 27001 requires?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q36",
+      "category": "insufficient_evidence",
+      "question": "What fee does the Egyptian Personal Data Protection Centre charge for a transfer licence?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q37",
+      "category": "insufficient_evidence",
+      "question": "Which Japanese law governs personal data breaches?",
+      "expected": "insufficient_evidence"
+    },
+    {
+      "id": "Q38",
+      "category": "insufficient_evidence",
+      "question": "What corporate tax rate applies to a company in Egypt?",
+      "expected": "insufficient_evidence"
+    }
+  ]
+}

@@ -5,8 +5,12 @@
 | Item | What was done instead | What to do |
 |---|---|---|
 | Windows | All runs were on Linux | Run the test suite on Windows |
-| Blue's live service posting to GRC | Tested with Blue's own incident builder | Run both services together |
-| Real explanations from Blue | Blue's builder does not send `xai_explanation` yet, so GRC shows "not provided"; tested with synthetic ones | Blue adds the optional field |
+| Blue's running SOC posting to this version | Blue reports a live case in an earlier GRC version on Kareem's computer (`blue/docs/response-evidence.md`, run-1902). Here, Blue's SOAR code delivered a synthetic case on one computer | Repeat it with service tokens, between the team's hosts |
+| GRC reached over the team VPN | GRC answered through the lab firewall inside EVE-NG on one host (`eve-ng/README.md`) | Test with Blue's host online |
+| Red findings on AI-01 and APP-01 in the default setup | The default demo inventory holds six assets and WEB-01 is the only one Red's lab attacks; a finding on an unknown asset gets 422. The team inventory accepts them | The team confirms the draft (`Team-asset-draft.md`), then uses it in the joint round |
+| Red and Blue sending the new service tokens | Their unchanged clients send none; the relay was tested with a plain HTTP client | Each team adds the header or runs the relay (`handoff/`) |
+| `join-lab.sh` in its new form on the real Docker machine | Tests with stand-ins for `ip`, `netplan` and `docker` | Run it with `--check` first, with a console window open |
+| OPNsense as the control firewall | VyOS stood in for it | Repeat with the OPNsense image |
 | External OpenAPI validator | Structural tests only | Open `docs/openapi.yaml` in any OpenAPI 3.0 validator |
 | Browsers | Chromium only | Check the browser used for the demo |
 
@@ -30,8 +34,8 @@
 
 ## AI
 
-- One small local model (qwen2.5:3b) was tried on CPU: 12 questions and a few other tasks (`GRC_Test_Report.md`). This is not a measure
-  of general accuracy. Answers took 7 to 19 seconds and threat modelling 49 seconds.
+- Two small models were tried on CPU at different times and on different question sets: qwen2.5:3b (12 questions) and qwen2.5:1.5b
+  (38 questions, `GRC_Test_Report.md`). The results cannot be compared with each other and do not measure general accuracy.
 - An uploaded document gets 90 seconds of AI time (`GRC_LLM_DOCUMENT_SEC`). Later clauses use rules and the report says how many.
 - The model makes mistakes. Checks remove claims without valid citations, claims that name a framework they do not cite, unknown figures and a
   wrong downtime. They cannot catch every wrong sentence, so AI results stay pending human review and never change risk, budget or approvals.
@@ -44,8 +48,18 @@
 - Retrieval uses TF-IDF and a concept vocabulary, not embeddings. Prompt-injection detection is pattern-based; the real
   protection is that model output cannot trigger an action.
 
+- The XAI quality gate checks a rule, correlation or honeytoken only for the fields that apply to it. A model explanation needs a score,
+  a threshold, top features and a confidence. Blue sends no confidence, so an incident raised only by a model is still recorded as *fail*;
+  it is stored and shown, and risk is not affected.
+- Duties, prohibitions, conditions and exceptions are recognised by wording. Double negatives, pronouns that point to another article and
+  cross-references can be misread; unclear sentences are marked for review. A person must read the clause.
+
 ## Engineering
 
+- Findings and incidents need a service token when sign-in is on. The link is plain HTTP, so a token can be captured on the lab network. There is
+  no TLS, no request signature and no rate limit (`GRC_Service_Authentication.md`). The root `docker-compose.yml` still starts GRC in development mode.
+- The audit log finds changed, deleted and reordered entries. A cut at the end is found only with a head hash saved outside GRC, and a person with
+  full access to the server can replace the whole log and the program.
 - Documents are processed inside the request; there is no queue. Tables and two-column pages are untested.
 - Only English documents are accepted. The check recognises other scripts, not other Latin-script languages.
 - Approval signatures are HMAC-based, not PKI. There is no SSO. New tokens need a restart.

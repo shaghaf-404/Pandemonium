@@ -22,7 +22,7 @@
   "limits": "A small synthetic set. It checks citations and refusals, not general accuracy.",
   "runtime": "Ollama container, CPU only, 4 virtual cores (Intel Xeon 2.1 GHz)",
   "manual_review": {
-    "by": "Claude (AI assistant); a team member should repeat it",
+    "by": "AI assistant; a team member should repeat it",
     "claims_read": 17,
     "fully_supported_by_cited_text": 15,
     "problems": [

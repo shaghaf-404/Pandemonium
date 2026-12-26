@@ -6,8 +6,9 @@
     python grc/tools/demo.py check            rehearse the whole demonstration in a temporary folder
 
 Everything is kept in grc/var/demo/, apart from the normal database and users file. The demonstration
-users are created once. Their tokens are saved in grc/var/demo/tokens.json, which Git ignores, so the
-PowerShell commands of the demo script can read them. Never copy these users to a real deployment.
+users and the two service identities (svc-red, svc-blue) are created once. Their tokens are saved in
+grc/var/demo/tokens.json, which Git ignores, so the PowerShell commands of the demo script can read them.
+Never copy these users to a real deployment.
 """
 
 import argparse
@@ -26,6 +27,7 @@ from pathlib import Path
 
 GRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_services import create as create_services  # noqa: E402
 from make_users import add_users  # noqa: E402
 
 FOLDER = GRC / "var" / "demo"
@@ -35,10 +37,10 @@ RUN = "asset_id=WEB-01&exercise_run_id=run-0042"
 
 
 def prepare(folder):
-    """Create the folder and the users that do not exist yet. Existing users keep their tokens."""
+    """Create the folder, users and services that do not exist yet. Existing ones keep their tokens."""
     users, saved = folder / "users.json", folder / "tokens.json"
     tokens = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else {}
-    new = add_users(users, USERS)
+    new = {**add_users(users, USERS), **create_services(folder / "services.json")}
     if new:
         saved.write_text(json.dumps({**tokens, **new}, indent=2) + "\n", encoding="utf-8")
         saved.chmod(0o600)
@@ -47,7 +49,7 @@ def prepare(folder):
 
 def server_command(folder, database, port):
     return [sys.executable, str(GRC / "server.py"), "--db", str(database), "--users", str(folder / "users.json"),
-            "--port", str(port)]
+            "--services", str(folder / "services.json"), "--port", str(port)]
 
 
 def serve(folder, port, resume):
@@ -109,8 +111,8 @@ def pdf(path):
 def load(client):
     """What the audience does not need to watch: one exercise, a pending acceptance, a conflicting directive."""
     steps = [
-        ("Red finding find-0042", "findings", example("finding.json"), None),
-        ("Blue incident inc-0042 with its explanation", "incidents", recent_incident(), None),
+        ("Red finding find-0042", "findings", example("finding.json"), "svc-red"),
+        ("Blue incident inc-0042 with its explanation", "incidents", recent_incident(), "svc-blue"),
         ("Risk acceptance trt-0043 requested by owner-01", "treatments", acceptance(), "owner-01"),
         ("Synthetic directive mapped by compliance-01", "compliance/map",
          {**example("compliance_map.json"), "synthetic": True}, "compliance-01"),
@@ -133,17 +135,19 @@ def lifecycle(client):
     status, assets = client("assets/profile")
     yield "GRC publishes asset profiles", status == 200 and any(a["asset_id"] == "WEB-01" for a in assets), f"{len(assets)} assets"
     start = posture()
-    status, _ = client("findings", {**example("finding.json"), "exploit_status": "unverified"})
+    status, _ = client("findings", {**example("finding.json"), "exploit_status": "unverified"}, "svc-red")
     yield "Unverified finding is refused", status == 422, status
-    status, _ = client("findings", example("finding.json"))
+    seen = [client("findings", example("finding.json"), user)[0] for user in (None, "svc-blue", "auditor-01")]
+    yield "Evidence without the Red service token is refused", seen == [401, 403, 403], seen
+    status, _ = client("findings", example("finding.json"), "svc-red")
     before = posture()
     yield "Verified finding raises inherent risk", status == 201 and before[0] > start[0], f"{start[0]} -> {before[0]}"
     incident = recent_incident()
-    status, _ = client("incidents", incident)
+    status, _ = client("incidents", incident, "svc-blue")
     after = posture()
     yield "Blue containment lowers residual risk only", status == 201 and after[1] < before[1] and after[0] == before[0], \
         f"residual {before[1]} -> {after[1]}"
-    status, _ = client("incidents", incident)
+    status, _ = client("incidents", incident, "svc-blue")
     yield "Repeated delivery changes nothing", status == 200 and posture() == after, status
     risks = client("risk-register")[1]["risks"]
     yield "Risk register is updated", [r["residual_score"] for r in risks] == [after[1]], f"{len(risks)} risk"

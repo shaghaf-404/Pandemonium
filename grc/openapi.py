@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+from auth import SERVICE_PERMISSIONS
+
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_FILES = {
     "AssetProfile": ROOT / "grc/schemas/asset_profile.strict.schema.json",
@@ -28,12 +30,12 @@ OPERATIONS = [
     ("get", "/api/v1/assets/profile", "M01 Integration", "API-01: asset profiles (one with asset_id, all without)", None, None, ["asset_id"]),
     ("post", "/api/v1/assets/profile", "M01 Integration", "Publish a new asset profile version (BIA invariant enforced)", "manage_assets", "AssetProfile", []),
     ("post", "/api/v1/assets/import", "M01 Integration", "All-or-nothing import of asset profiles", "manage_assets", {"type": "object", "required": ["assets"], "properties": {"assets": {"type": "array", "items": {"$ref": "#/components/schemas/AssetProfile"}}}}, []),
-    ("post", "/api/v1/findings", "M01 Integration", "API-03: verified finding (JSON) or Red SARIF 2.1.0 log; unverified findings get 422", None, {"oneOf": [{"$ref": "#/components/schemas/Finding"}, {"$ref": "#/components/schemas/SarifLog"}]}, []),
-    ("post", "/api/v1/incidents", "M01 Integration", "API-04: Blue incident with timeline and containment status, with an optional xai_explanation", None, "IncidentWithExplanation", []),
+    ("post", "/api/v1/findings", "M01 Integration", "API-03: verified finding (JSON) or Red SARIF 2.1.0 log; unverified findings get 422", "submit_findings", {"oneOf": [{"$ref": "#/components/schemas/Finding"}, {"$ref": "#/components/schemas/SarifLog"}]}, []),
+    ("post", "/api/v1/incidents", "M01 Integration", "API-04: Blue incident with timeline and containment status, with an optional xai_explanation", "submit_incidents", "IncidentWithExplanation", []),
     ("get", "/api/v1/incidents", "M01 Integration", "Incident details with Blue's explanation", None, None, ["asset_id", "exercise_run_id"]),
     ("get", "/api/v1/whoami", "Identity", "Current user, roles and permissions", None, None, []),
     ("get", "/api/v1/audit-log", "Identity", "Hash-chained audit log with integrity check", "read_audit (when users are configured)", None, []),
-    ("get", "/api/v1/audit-log/verify", "Identity", "E04-01: append-only chain verifier; OK or the first broken link", "read_audit (when users are configured)", None, []),
+    ("get", "/api/v1/audit-log/verify", "Identity", "E04-01: append-only chain verifier; OK or the first broken link; anchor is a head hash saved earlier outside GRC, which reveals a cut tail", "read_audit (when users are configured)", None, ["anchor"]),
     ("get", "/api/v1/health", "Operations", "Storage, LLM, corpus and auth health", None, None, []),
     ("get", "/api/v1/ai/status", "E06 AI", "AI state, model, latency, fallback, tokens (probe=1 checks the endpoint)", None, None, ["probe"]),
     ("get", "/api/v1/ai/quality-gates", "E06 AI", "E06-01: release quality gate configuration, pass/fail history and recorded provider degradations", None, None, []),
@@ -155,6 +157,12 @@ def build():
         if permission:
             op["security"] = [{"bearerAuth": []}]
             op["x-required-permission"] = permission
+        if permission in SERVICE_PERMISSIONS:
+            op["security"] = [{"serviceToken": []}, {}]
+            op["description"] = ("A service identity with this permission, or an administrator. A token is needed unless the "
+                                 "server runs in open development mode (health.ingest_auth = open).")
+            op["responses"]["401"] = {"description": "Token missing, unknown, revoked or expired (WWW-Authenticate: Bearer)",
+                                      "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         paths.setdefault(path, {})[method] = op
     return {
         "openapi": "3.0.3",
@@ -163,7 +171,9 @@ def build():
                                 "Authorization: bearer token whose SHA-256 digest is configured with --users; "
                                 "see grc/auth.py for roles and permissions."},
         "servers": [{"url": "http://127.0.0.1:8765"}],
-        "components": {"schemas": schemas, "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+        "components": {"schemas": schemas, "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"},
+            "serviceToken": {"type": "http", "scheme": "bearer",
+                             "description": "Token of a service identity (grc/docs/GRC_Service_Authentication.md)"}}},
         "paths": paths,
     }
 

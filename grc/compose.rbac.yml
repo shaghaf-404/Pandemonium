@@ -1,3 +1,7 @@
+# Sign-in for people and for the Red and Blue services. Both files hold token digests only.
+# Without services.json, findings and incidents are refused (never accepted unsigned).
 services:
   grc:
-    command: ["--users", "/data/users.json"]
+    command: ["--users", "/data/users.json", "--services", "/data/services.json"]
+    environment:
+      GRC_INGEST_AUTH: required

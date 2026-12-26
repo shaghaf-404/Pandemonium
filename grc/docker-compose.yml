@@ -10,10 +10,15 @@ services:
       - "127.0.0.1:${GRC_HOST_PORT:-8765}:8765"
     volumes:
       - grc-data:/data
-      # Optional role-based users (enforced RBAC). Token digests only, never raw tokens:
-      # - ./var/users.json:/config/users.json:ro
-    # command: ["--users", "/config/users.json"]
+    # Alone, this file starts an isolated development instance: no sign-in, evidence accepted without a token.
+    # Add compose.rbac.yml for people and service sign-in (setup-demo.sh does this).
     environment:
+      # Asset inventory of this database: demo or team (use compose.team.yml, which also separates the volume).
+      GRC_ASSET_INVENTORY: ${GRC_ASSET_INVENTORY:-demo}
+      # Evidence from Red and Blue: required, open, or empty (required as soon as users or services exist).
+      GRC_INGEST_AUTH: ${GRC_INGEST_AUTH:-}
+      GRC_RED_SERVICE_TOKEN_SHA256: ${GRC_RED_SERVICE_TOKEN_SHA256:-}
+      GRC_BLUE_SERVICE_TOKEN_SHA256: ${GRC_BLUE_SERVICE_TOKEN_SHA256:-}
       # Values come from grc/.env when that file exists (copy .env.example). AI stays off until a model is named.
       GRC_LLM_PROVIDER: ${GRC_LLM_PROVIDER:-ollama}
       GRC_LLM_BASE_URL: ${GRC_LLM_BASE_URL:-http://host.docker.internal:11434/v1}

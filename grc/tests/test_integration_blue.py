@@ -79,6 +79,24 @@ class BlueIntegrationTest(GrcFixture):
         history = self.call("/api/v1/risk-history?asset_id=WEB-01")[1]
         self.assertEqual(len(history), 2)
 
+    def test_blue_explanation_is_stored_and_shown(self):
+        """M01-05: the explanation Blue's builder writes today passes GRC's schema and is displayed as sent."""
+        case = blue_case()
+        case["detections"] = [{"detection_id": "det-9001", "layer": "rule", "detector": "web_sqli",
+                               "rule_title": "SQL injection", "mitre_techniques": ["T1190"],
+                               "explanation": {"kind": "rule", "matched": {"http.uri": "synthetic"}}}]
+        case["actions"][0]["reason"] = "Outside source reached the web server"
+        sent = contract_incident(case)
+        self.assertEqual(self.call("/api/v1/findings", example("finding.json"))[0], 201)
+        self.assertEqual(self.call("/api/v1/incidents", sent)[0], 201)
+        shown = self.call("/api/v1/incidents?asset_id=WEB-01&exercise_run_id=run-0042")[1][0]["explanation"]
+        self.assertTrue(shown["available"])
+        self.assertEqual(shown["text"], sent["xai_explanation"]["summary"])
+        self.assertEqual((shown["kind"], shown["rule_title"]), ("rule", "SQL injection"))
+        self.assertEqual(shown["recommended_response"]["name"], "isolate_host_core")
+        self.assertIs(shown["used_in_risk_score"], False)
+        self.assertEqual(self.call("/api/v1/ai/quality-gates")[1]["status"], "pass")
+
     def test_repeated_delivery_changes_nothing(self):
         self.call("/api/v1/findings", example("finding.json"))
         self.call("/api/v1/incidents", self.incident())

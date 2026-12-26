@@ -76,6 +76,25 @@ def restore_state(path, assets, corpus):
     return quarantine
 
 
+def claim_inventory(path, name):
+    """Tie a database to one asset inventory, so that demo and team records are never mixed.
+
+    A database written before this check existed belongs to the demo inventory, which was the only default.
+    Returns an error message, or None when the database may be used.
+    """
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        row = db.execute("SELECT value FROM settings WHERE key = 'asset_inventory'").fetchone()
+        used = row is None and any(db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+                                   for table in ("evidence", "asset_versions", "treatments", "audit_log"))
+        owner = row[0] if row else "demo" if used and name != "custom" else name
+        if owner != name:
+            return (f"{path} holds records of the '{owner}' asset inventory, not '{name}'. Nothing was changed. "
+                    "Use a separate database (--db) or a separate Docker volume (grc/compose.team.yml)")
+        db.execute("INSERT OR IGNORE INTO settings VALUES ('asset_inventory', ?)", (name,))
+    return None
+
+
 def init_db(path):
     # A fresh clone has no grc/var/ directory; create the parent so the first start works.
     Path(path).parent.mkdir(parents=True, exist_ok=True)

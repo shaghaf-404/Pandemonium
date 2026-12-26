@@ -39,6 +39,10 @@ LABEL = re.compile(r"^(?!-)[A-Za-z0-9_-]{1,63}(?<!-)$")
 SERVER_KEYS = ("profile_version", "updated_at", "updated_by", "criticality_level")
 
 
+# Inventories that ship with GRC. Each one belongs to its own database (storage.claim_inventory).
+INVENTORIES = {"demo": GRC / "examples/assets.json", "team": GRC / "examples/assets.team-draft.json"}
+
+
 class AssetValidationError(RecoveryValidationError):
     """An invalid asset profile. Subclasses the BIA error so every caller answers 422 the same way."""
 
@@ -156,12 +160,38 @@ def host_key(profile):
     return str(profile.get("hostname", "")).strip().rstrip(".").casefold()
 
 
-def duplicate_violations(profile, others):
-    """A host name identifies one asset. ``others`` maps asset_id to profile."""
-    key = host_key(profile)
-    return [violation("unique", "hostname", f"hostname {profile['hostname']} already belongs to asset {asset_id}")
-            for asset_id, other in others.items()
-            if asset_id != profile.get("asset_id") and key and host_key(other) == key]
+def address_key(profile):
+    """The address as Red would reach it. Two services on one computer differ by their URL."""
+    value = str(profile.get("ip_or_url", "")).strip()
+    return str(ipaddress.ip_address(value)) if valid_ip(value) else value.rstrip("/").casefold()
+
+
+UNIQUE_KEYS = {"hostname": host_key, "ip_or_url": address_key}
+
+
+def duplicate_violations(profile, others, fields=("hostname", "ip_or_url")):
+    """Within one list, a host name and an address each identify one asset. ``others`` maps asset_id to profile."""
+    found = []
+    for field, key_of in ((name, UNIQUE_KEYS[name]) for name in fields):
+        key = key_of(profile)
+        found += [violation("unique", field, f"{field} {profile[field]} already belongs to asset {asset_id}")
+                  for asset_id, other in others.items()
+                  if asset_id != profile.get("asset_id") and key and key_of(other) == key]
+    return found
+
+
+def shared_addresses(profiles):
+    """Assets of the registry that have one address: possibly one computer with two names. A person decides; nothing is merged."""
+    groups = {}
+    for asset_id, profile in profiles.items():
+        groups.setdefault(address_key(profile), []).append(asset_id)
+    return [{"ip_or_url": profiles[ids[0]].get("ip_or_url"), "assets": sorted(ids)}
+            for key, ids in sorted(groups.items()) if key and len(ids) > 1]
+
+
+def address_warnings(profiles, changed):
+    return [f"{' and '.join(group['assets'])} have the same address {group['ip_or_url']}: one computer or two? "
+            "Both are kept until the owner confirms" for group in shared_addresses(profiles) if set(group["assets"]) & set(changed)]
 
 
 def upgrade_legacy(profile):

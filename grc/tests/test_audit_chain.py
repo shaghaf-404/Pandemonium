@@ -12,6 +12,7 @@ sys.path.insert(0, str(GRC))
 
 import audit_chain  # noqa: E402
 import server  # noqa: E402
+from test_rbac import digest  # noqa: E402
 from test_server import GrcFixture, example  # noqa: E402
 
 
@@ -92,6 +93,38 @@ class AuditVerifyApiTest(GrcFixture):
         self.assertFalse(broken["chain_valid"])
         self.assertEqual(broken["entries"][1]["intact"], False)
 
+
+
+class AnchorTest(GrcFixture):
+    """What the chain can and cannot show on its own (SRS E04-01)."""
+
+    def verify(self, anchor=""):
+        return self.call("/api/v1/audit-log/verify" + (f"?anchor={anchor}" if anchor else ""))
+
+    def test_a_cut_tail_is_found_only_with_a_saved_head(self):
+        for number in range(3):
+            self.call("/api/v1/findings", {**example("finding.json"), "finding_id": f"find-10{number}"})
+        head = self.verify()[1]["head"]
+        self.assertEqual(self.verify(head)[1]["anchor"], {"hash": head, "found": True, "seq": 3})
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("DROP TRIGGER audit_log_no_delete")
+            db.execute("DELETE FROM audit_log WHERE seq = 3")
+        self.assertEqual(self.verify()[1]["status"], "OK", "documented limit: a cut tail looks intact")
+        cut = self.verify(head)[1]
+        self.assertEqual((cut["status"], cut["first_broken"]["reason"]), ("BROKEN", "anchor_missing"))
+        self.assertEqual(self.verify("nothex")[0], 400)
+
+    def test_entries_name_the_actor_and_a_recorded_utc_time(self):
+        self.users["admin-01"] = {"token_sha256": digest("admin-secret"), "roles": ["administrator"]}
+        self.call("/api/v1/treatments", example("treatment.json"), token="admin-secret")
+        self.call("/api/v1/findings", {**example("finding.json"), "reviewer": "admin-01"})
+        entries = self.call("/api/v1/audit-log", token="admin-secret")[1]["entries"]
+        self.assertEqual((entries[0]["actor"], entries[0]["authenticated"]), ("admin-01", True))
+        self.assertTrue(entries[1]["actor"].endswith("(unauthenticated)"), "a claimed name is not an identity")
+        self.assertFalse(entries[1]["authenticated"])
+        for entry in entries:
+            self.assertRegex(entry["at"], r"^\d{4}-\d\d-\d\dT[\d:.]+Z$")
+        self.assertNotIn(b"admin-secret", self.database.read_bytes())
 
 if __name__ == "__main__":
     unittest.main()

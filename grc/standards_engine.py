@@ -1,8 +1,8 @@
 """Standard-neutral compliance intelligence.
 
 Pre-loaded framework catalogs, a retrieval index (RAG), mapping proposals with
-an explanation for every link, obligation extraction, conflict detection and
-cross-framework gap analysis. An optional LLM proposes relationships from the
+an explanation for every link, conflict detection and cross-framework gap
+analysis. Duties, prohibitions and permissions are read in ``obligations.py``. An optional LLM proposes relationships from the
 retrieved context; its output is validated against that context before use.
 Every result is a proposal that a human reviewer confirms.
 """
@@ -17,6 +17,8 @@ from pathlib import Path
 
 import llm
 from ingest import is_english, is_normative, normalize
+from obligations import (NATIONAL, RULES_VERSION, analyse, covers, extract_obligations, names_storage_location,
+                         scopes_in, unique)
 
 STANDARDS = Path(__file__).resolve().parent / "standards"
 RELATIONSHIPS = ("equivalent", "overlapping", "partial", "framework_specific")
@@ -45,7 +47,8 @@ CONCEPTS = {
     "personal_data": ["personal data", "pii", "data subject", "privacy", "personal information"],
     "retention": ["retain", "retention", "keep", "store", "archiv", "no longer than"],
     "deletion": ["delete", "deletion", "erase", "erasure", "dispos", "destroy"],
-    "data_transfer": ["transfer", "cross-border", "abroad", "outside the country", "portab"],
+    "data_transfer": ["transfer", "cross-border", "abroad", "outside the country", "portab", "localisation", "localization",
+                      "residency", "national territory", "within the country", "inside the country", "in-country"],
     "ai_governance": ["artificial intelligence", "ai system", "machine learning", "model", "automated decision"],
     "network_security": ["network", "firewall", "boundary", "segment"],
     "malware": ["malware", "anti-virus", "antivirus", "malicious code"],
@@ -59,14 +62,6 @@ STOP = {
     "may", "can", "also", "only", "least", "more", "than", "which", "when", "whose", "they", "them",
 }
 
-# Data scopes used for obligation conflicts.
-SCOPE_WORDS = {
-    "audit_logs": ["log", "audit trail", "audit record"],
-    "backups": ["backup", "back-up"],
-    "personal_data": ["personal data", "pii", "data subject", "personal information"],
-    "account_data": ["cardholder", "account data", "pan"],
-}
-UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 CITATION = re.compile(
     r"^\s*(Article|Art\.?|Section|Sec\.?|Clause|Rule|Regulation|Chapter|Paragraph|Requirement|§)\s*"
     r"\(?([0-9]+[A-Za-z0-9.\-]*(?:\([0-9a-z]+\))*)\)?", re.IGNORECASE)
@@ -100,83 +95,14 @@ def tokens(text):
 
 def concepts_in(text):
     lowered = " " + normalize(text).casefold() + " "
-    return sorted(name for name, phrases in CONCEPTS.items()
-                  if any(phrase in lowered for phrase in phrases))
-
-
-def scopes_in(text):
-    lowered = normalize(text).casefold()
-    found = [scope for scope, words in SCOPE_WORDS.items()
-             if any(word in lowered for word in words)]
-    return found or ["records"]
-
-
-NUMBER_WORDS = {word: value for value, word in enumerate(
-    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
-    "eighteen nineteen twenty".split(), 1)}
-TENS_WORDS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
-WRITTEN = re.compile(
-    r"\b(?:(?P<tens>" + "|".join(TENS_WORDS) + r")(?:[- ](?P<ones>" + "|".join(list(NUMBER_WORDS)[:9]) + r"))?|"
-    r"(?P<single>" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r"))"
-    r"(?=(?:\s*\(\d+\))?\s+(?:hour|day|week|month|year)s?\b)")
-
-
-def digits(text):
-    """"thirty days", "forty-eight hours" and "thirty (30) days" become "30 days", "48 hours" and "30 days"."""
-    def value(match):
-        if match["tens"]:
-            return str(TENS_WORDS[match["tens"]] + NUMBER_WORDS.get(match["ones"], 0))
-        return str(NUMBER_WORDS[match["single"]])
-    text = WRITTEN.sub(value, text)
-    return re.sub(r"(\d+)\s*\(\1\)", r"\1", text)
-
-
-def extract_obligations(text):
-    """Find measurable obligations (retention bounds, notice windows, erasure, transfer limits)."""
-    lowered = digits(" ".join(text.casefold().split()))
-    scope = scopes_in(text)
-    found = []
-    retention_words = re.search(r"\b(retain|retention|keep|kept|store|stored|preserv|archiv)", lowered)
-    deletion_words = re.search(r"\b(delet|eras|dispos|destroy|purg)", lowered)
-    for match in re.finditer(
-        r"(at least|minimum of|no less than|not less than|for a minimum of)\s+(\d+)\s+(day|week|month|year)s?", lowered
-    ):
-        if retention_words:
-            found.append({"type": "retention_min_days", "days": int(match[2]) * UNIT_DAYS[match[3]], "scope": scope})
-    for match in re.finditer(
-        r"(within|no longer than|no more than|not exceed(?:ing)?|maximum of|at most|after)\s+(\d+)\s+(day|week|month|year)s?",
-        lowered,
-    ):
-        if deletion_words or (retention_words and match[1] != "within"):
-            found.append({"type": "retention_max_days", "days": int(match[2]) * UNIT_DAYS[match[3]], "scope": scope})
-    if re.search(r"\b(notif|report|inform)", lowered):
-        recipient = re.search(r"\b(?:to|notify|inform)\s+the\s+((?:[a-z]+\s){0,3}(?:authority|regulator|centre|center|"
-                              r"commission|supervisor|supervisory authority|ministry))", lowered)
-        for match in re.finditer(r"within\s+(\d+)\s+(hour|day)s?", lowered):
-            hours = int(match[1]) * (24 if match[2] == "day" else 1)
-            item = {"type": "notify_within_hours", "hours": hours, "scope": scope}
-            if recipient:
-                item["audience"] = recipient[1].strip()
-            found.append(item)
-    if re.search(r"\bpatch", lowered):
-        for match in re.finditer(r"within\s+(\d+)\s+(day|week|month)s?", lowered):
-            found.append({"type": "patch_within_days", "days": int(match[1]) * UNIT_DAYS[match[2]], "scope": ["systems"]})
-    if re.search(r"(access request|request(?:s)? (?:for|of) access|right of access)", lowered):
-        for match in re.finditer(r"within\s+(\d+)\s+(day|week|month)s?", lowered):
-            found.append({"type": "access_request_within_days", "days": int(match[1]) * UNIT_DAYS[match[2]], "scope": scope})
-    if deletion_words and re.search(r"(on|upon|at the) request|right to (erasure|be forgotten)", lowered):
-        found.append({"type": "erase_on_request", "scope": scope})
-    if re.search(r"(transfer|send|move)\w*\b.*\b(abroad|outside|cross-border|another country)", lowered) and re.search(
-        r"\b(prohibit|not be|only|licen[cs]e|approval|forbid)", lowered
-    ):
-        found.append({"type": "transfer_restricted", "scope": scope})
-    if re.search(r"portab|machine-readable format", lowered):
-        found.append({"type": "portability_right", "scope": scope})
-    unique = []
-    for item in found:
-        if item not in unique:
-            unique.append(item)
-    return unique
+    found = {name for name, phrases in CONCEPTS.items() if any(phrase in lowered for phrase in phrases)}
+    if names_storage_location(text):
+        found.add("data_transfer")
+        if "personal_data" in scopes_in(text):
+            found.add("personal_data")
+        if not re.search(r"\bretain|retention|\d+\s+(?:day|week|month|year)", lowered):
+            found.discard("retention")  # "stored in the country" says where data is kept, not for how long
+    return sorted(found)
 
 
 class Corpus:
@@ -227,7 +153,8 @@ class Corpus:
             self.documents.append({
                 "report_id": report["report_id"], "source": report["source"], "clause_id": clause["clause_id"],
                 "citation": clause.get("citation"), "text": clause["text"], "concepts": item["concepts"],
-                "obligations": item["obligations"], "vector": self.weigh(Counter(tokens(clause["text"]))),
+                # Read again from the text, so that reports stored by older rules do not keep an old misreading.
+                "obligations": extract_obligations(clause["text"]), "vector": self.weigh(Counter(tokens(clause["text"]))),
                 "injection_flags": clause.get("injection_flags", []),
             })
 
@@ -317,6 +244,12 @@ def compare_obligations(clause_obligations, control_obligations):
             if mine["type"] != theirs["type"]:
                 continue
             key = "days" if "days" in mine else "hours" if "hours" in mine else None
+            if mine.get("jurisdictions", []) != theirs.get("jurisdictions", []):
+                notes.append(f"Both set a {mine['type'].replace('_', ' ')} rule, but not for the same place "
+                             f"({', '.join(mine.get('jurisdictions', [])) or 'not named'} / "
+                             f"{', '.join(theirs.get('jurisdictions', [])) or 'framework territory'}).")
+                hint = "partial"
+                continue
             if key is None:
                 notes.append(f"Both impose {mine['type'].replace('_', ' ')}.")
                 hint = hint or "overlapping"
@@ -482,6 +415,54 @@ def llm_mappings(clause, candidates, corpus, timeout=None):
     return accepted, rejected, bool(reply.run["cached"])
 
 
+# Duties that keep data, or block a use of it; a conflict is reported from this side.
+KEEPS_OR_BLOCKS = ("retention_min_days", "transfer_restricted", "data_localization", "erasure_prohibited")
+
+
+def qualified(*duties):
+    """The conditions, exceptions and recommendations that may reconcile two opposed duties."""
+    notes = [text for duty in duties for text in [*duty.get("conditions", []), *duty.get("exceptions", [])]]
+    return notes + ["one side is a recommendation, not a duty" for duty in duties if duty.get("modality") == "recommendation"]
+
+
+def opposed(a, b, text, direct, reconcilable=False):
+    """A contradiction only when both duties apply to the same data without a stated condition; otherwise a tension."""
+    notes = qualified(a, b)
+    if notes and not reconcilable:
+        text += f" The wording limits when each applies ({'; '.join(notes)}), so both may be possible."
+    if not direct:
+        text += f" This applies to records that fall in both scopes ({', '.join(a['scope'])} / {', '.join(b['scope'])})."
+        return "tension", "different_scope", text
+    if notes or reconcilable:
+        return "tension", "regulatory_tension", text
+    return "conflict", "genuine_conflict", text
+
+
+def location_conflict(a, b, direct):
+    """Storage location duties that point in opposite directions."""
+    if a["type"] == b["type"] == "data_localization":
+        mine, theirs = a["jurisdictions"], b["jurisdictions"]
+        if NATIONAL in mine + theirs or any(covers(x, y) or covers(y, x) for x in mine for y in theirs):
+            return None
+        both = bool(a.get("exclusive") and b.get("exclusive"))
+        text = (f"One requirement keeps the data in {' or '.join(mine)}; the other keeps it in {' or '.join(theirs)}. "
+                + ("Both say that the data may not be kept elsewhere." if both else
+                   "A copy in each place may satisfy both unless a rule makes one place exclusive."))
+        return opposed(a, b, text, direct, reconcilable=not both)
+    if {a["type"], b["type"]} != {"data_localization", "storage_location_prohibited"}:
+        return None
+    keep, ban = (a, b) if a["type"] == "data_localization" else (b, a)
+    allowed = [place for place in keep["jurisdictions"] if not any(covers(x, place) for x in ban["jurisdictions"])]
+    if NATIONAL in keep["jurisdictions"] + ban["jurisdictions"] and keep["jurisdictions"] != ban["jurisdictions"]:
+        return ("missing_evidence", "missing_evidence",
+                "One requirement keeps the data inside a country and the other bans storage in a country, but at least one "
+                "of them does not name the country. Identify the countries before comparing them.")
+    if allowed:
+        return None  # the data can be kept in a place that the other rule does not ban
+    return opposed(a, b, f"One requirement keeps the data in {' or '.join(keep['jurisdictions'])}; the other bans storage in "
+                   f"{' or '.join(ban['jurisdictions'])}. Both cannot be met for the same data.", direct)
+
+
 def detect_conflicts(corpus, sources):
     """sources: list of (ref dict, obligations). Flags conflicts and tensions for human review.
 
@@ -498,7 +479,7 @@ def detect_conflicts(corpus, sources):
                 continue
             if ref_a.get("framework_id") and ref_a.get("framework_id") == ref_b.get("framework_id"):
                 continue  # a framework reconciles its own provisions
-            if b["type"] in ("retention_min_days", "transfer_restricted") and a["type"] != b["type"]:
+            if b["type"] in KEEPS_OR_BLOCKS and a["type"] != b["type"]:
                 ref_a, a, ref_b, b = ref_b, b, ref_a, a  # anchor on the obligation that keeps or blocks data
             if b["type"] in ("retention_org_defined", "notify_org_defined"):
                 ref_a, a, ref_b, b = ref_b, b, ref_a, a  # anchor on the measurable side
@@ -510,13 +491,24 @@ def detect_conflicts(corpus, sources):
                 if low["days"] > high["days"]:
                     text = (f"One requirement keeps the records at least {low['days']} days; the other removes them "
                             f"within {high['days']} days. Both cannot be met for the same records.")
-                    if not direct:
-                        text += f" This applies to records that fall in both scopes ({', '.join(a['scope'])} / {', '.join(b['scope'])})."
-                    entry = ("conflict", "genuine_conflict", text) if direct else ("tension", "different_scope", text)
+                    entry = opposed(a, b, text, direct)
             elif "retention_min_days" in pair and pair & {"erase_on_request", "minimize_retention"}:
                 entry = ("tension", "regulatory_tension", "A fixed minimum retention period can block erasure or storage-limitation duties for "
                          "records that contain personal data. Check whether a legal-obligation exception applies (for example "
                          "GDPR Art. 17(3)(b)); a contractual requirement alone may not qualify.")
+            elif pair & {"erasure_prohibited"} and pair & {"erase_on_request", "retention_max_days"}:
+                entry = opposed(a, b, "One requirement forbids erasing the records; the other requires it. Check which one applies, "
+                                "for example whether a legal duty to keep the records is an exception to the erasure right "
+                                "(GDPR Art. 17(3)(b)).", direct)
+            elif pair & {"storage_prohibited"} and pair & {"retention_min_days", "data_localization"}:
+                entry = opposed(a, b, "One requirement forbids storing the records; the other requires keeping them.", direct)
+            elif location := location_conflict(a, b, direct):
+                entry = location
+            elif pair == {"data_localization", "portability_right"}:
+                entry = ("tension", "regulatory_tension",
+                         "One requirement keeps the data inside one country; the other lets a person receive it or have it sent to "
+                         "another controller, who may be abroad. This is not a contradiction by itself: portability does not "
+                         "require storage abroad. Check which transfers the localisation rule allows.")
             elif pair == {"transfer_restricted", "portability_right"}:
                 entry = ("tension", "regulatory_tension",
                          "A portability request to a recipient abroad can collide with a transfer restriction or licensing requirement.")
@@ -592,7 +584,8 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
     ai_clauses = ai_cached = ai_skipped = 0
     needed = MIN_AI_SECONDS          # time one clause takes on this computer, learned from the clauses already done
     for clause in clauses:
-        obligations = extract_obligations(clause["text"])
+        statements = analyse(clause["text"])
+        obligations = unique([duty for s in statements for duty in s["obligations"]])
         clause_ref = {"source": source, "clause_id": clause["clause_id"], "page": clause.get("page"),
                       "citation": citation(clause)}
         extra = {key: clause[key] for key in ("article", "language", "injection_flags", "untrusted", "extraction")
@@ -641,6 +634,8 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
             "clause": {**clause_ref, **extra, "text": clause["text"]},
             "concepts": concepts_in(clause["text"]),
             "obligations": obligations,
+            "statements": statements,
+            "interpretation_flags": sorted({flag for s in statements for flag in s["review_flags"]}),
             "retrieved": candidates,
             "mappings": mappings,
             "rejected_model_output": rejected,
@@ -664,14 +659,22 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
         if not any(involves_prior(p) for p in [c["first"], *c["with"]])
         or any(p.get("source") == source for p in [c["first"], *c["with"]])
     ]
+    # The reviewer must read both sides, so an uploaded clause is quoted next to the framework's summary (OQ-04).
+    texts = {(source, clause["clause_id"]): clause["text"] for clause in clauses}
+    texts.update({(d["source"], d["clause_id"]): d["text"] for d in getattr(corpus, "documents", []) if d["source"] != source})
+    for conflict in conflicts:
+        for party in conflict["references"]:
+            if (party.get("source"), party.get("clause_id")) in texts:
+                party["summary"] = texts[party["source"], party["clause_id"]][:600]
     summary = Counter(item["status"] for item in requirements)
     return {
         "source": source,
         "frameworks": frameworks,
-        "engine": {**llm.describe(), "used_llm": ai_clauses > 0, "llm_errors": llm_errors,
+        "engine": {**llm.describe(), "obligation_rules": RULES_VERSION, "used_llm": ai_clauses > 0, "llm_errors": llm_errors,
                    "ai_clauses": ai_clauses, "ai_cached_clauses": ai_cached, "ai_skipped_by_time_limit": ai_skipped, "ai_time_limit_sec": ai_limit,
                    "retrieval": "tf-idf + concept vocabulary over pre-loaded catalogs"},
         "summary": {"clauses": len(requirements), **summary,
+                    "needs_interpretation": sum(1 for item in requirements if item["interpretation_flags"]),
                     "conflicts": sum(1 for c in conflicts if c["kind"] == "conflict"),
                     "tensions": sum(1 for c in conflicts if c["kind"] == "tension"),
                     "conflict_categories": dict(Counter(c["category"] for c in conflicts))},

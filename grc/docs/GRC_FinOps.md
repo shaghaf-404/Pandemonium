@@ -21,8 +21,8 @@ and stored as 0 with source `none`; its time is real and is counted as local inf
 | Cost | Tokens × the per-1k price for that model in `grc/config/llm_pricing.json` (or the file named by `GRC_LLM_PRICING`). No price → `null`, shown as *unpriced*. |
 | Cost basis | `estimate from configured pricing (USD)` or `pricing_not_configured`. Every cost is an estimate from configured prices, never a bill; the token source column says whether the tokens themselves were measured or estimated |
 
-The shipped pricing file lists three local Ollama models at price 0, with a note that hardware and power are not
-modelled. Before using a hosted model, add the provider's current published prices; GRC does not look them up.
+The shipped pricing file lists three local Ollama models at external price 0. That is the provider price only; hardware and power are
+not in it. Before using a hosted model, add the provider's current published prices; GRC does not look them up.
 
 ## A call that ran is not yet an answer
 
@@ -69,7 +69,8 @@ correct and not a fault. A call about several incidents is listed under each and
 
 The report keeps these apart: provider-reported cost (none of the supported endpoints return it, so it is empty), estimated
 external API cost, unpriced external calls, local inference calls and hours, and an infrastructure estimate. The last one is
-*unknown* unless the operator sets `GRC_LLM_INFRA_COST_PER_HOUR`; local inference is not reported as free of cost.
+*unknown* unless the operator sets `GRC_LLM_INFRA_COST_PER_HOUR`. Local inference uses hardware, power and time, so its cost is never zero:
+the pages show "local cost not included", and `spending.estimate_complete` is false with the reason in `cost_not_included`.
 Failed and blocked calls are counted separately. `GRC_LLM_MONTHLY_COST_LIMIT` caps estimated external spend plus priced local inference per month.
 
 ## Set the limits
@@ -116,6 +117,7 @@ remaining cost and the blocking reason. Tested by `test_finops` (`test_token_bud
 
 The automated tests use a fake model that returns a known `usage` block (measured) or none (estimated).
 
-A run with a real local model (qwen2.5:3b, CPU) answered 8 questions with 4,211 input and 984 output tokens, all measured by the provider.
+The current model (qwen2.5:1.5b, CPU) used 16,235 input and 4,806 output tokens in the 38-question evaluation of 2026-12-26
+(`ai_evaluation_v1_model_qwen2.5-1.5b.json`). An earlier run with another model (qwen2.5:3b, CPU) answered 8 questions with 4,211 input and 984 output tokens, all measured by the provider.
 External cost was 0; infrastructure cost is shown as unknown because no hourly rate was set. Details: `ai_evaluation.json`; the
 earlier seven calls are in `ai_inference_results.json`.

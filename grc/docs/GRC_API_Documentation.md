@@ -13,19 +13,19 @@ is added to the server without being documented, or if the YAML file is out of d
 | Time | ISO 8601 UTC (`2026-12-21T09:00:00Z`). |
 | Correlation | `exercise_run_id` (pattern `run-NNNN`) and `asset_id` link Red, Blue and GRC records. |
 | Validation errors | `422 {"error": "..."}` naming the failing field; BIA errors add `subject` and `violations` (see below). Malformed JSON is 422 too. GET with bad query parameters gets 400. |
-| Authorization | `Authorization: Bearer <token>` when users are configured. A malformed header, an unknown token or a role without the permission gets `403` with the reason. |
+| Authorization | `Authorization: Bearer <token>` when users are configured. A malformed header, an unknown token or a role without the permission gets `403` with the reason. Findings and incidents need a service token unless GRC runs in open development mode; there a missing or invalid token gets `401`. See [GRC_Service_Authentication.md](GRC_Service_Authentication.md). |
 | Conflicts | `409` when a resubmission changes an immutable record or a decided policy is decided again. |
 | Idempotency | Re-sending an identical finding, incident or treatment returns the stored record (200) and changes nothing. |
 | Server errors | `503 {"error": "Storage temporarily unavailable; retry later", "reference": "…"}` or `500 {"error": "Internal error", "reference": "…"}`. No stack traces. |
 | Slow clients | A connection silent for 30 seconds is closed (408 if the body is incomplete). |
 | Limits | Body ≤ `GRC_MAX_BODY_MB` (1 MB); `/compliance/map` and `/sla/audit` ≤ `GRC_MAX_UPLOAD_MB` (40 MB). Larger or empty bodies get 422. |
-| Audit | Every write is appended to a hash-chained audit log (`GET /audit-log`) before the response is sent. The log is append-only in storage, and `GET /audit-log/verify` reports `OK` or the first broken link. |
+| Audit | Every write, and every refusal of a known identity, is appended to a hash-chained audit log (`GET /audit-log`). The log is append-only in storage, and `GET /audit-log/verify` reports `OK` or the first broken link. A cut at the end is found only with a head hash that was saved outside GRC: `?anchor=<hash>`. |
 
 ## Shared contract endpoints (Red and Blue)
 
 ### API-01 `GET /assets/profile`
 Returns every asset profile, or one with `?asset_id=WEB-01`. Fields include `asset_id`, `hostname`, `ip_or_url`,
-`criticality_tier` (`critical|high|medium|low`), `criticality_level` (1 = most critical), `rto_minutes`,
+optional `confirmation` (`proposed|confirmed`), `criticality_tier` (`critical|high|medium|low`), `criticality_level` (1 = most critical), `rto_minutes`,
 `wrt_minutes`, `mtd_minutes`, `rpo_minutes`, `applicable_standards`, `owner`, `profile_version`.
 Every profile satisfies RTO + WRT ≤ MTD. Measured response time: see `benchmark_results.json`
 (n = 1000, average 1.9 ms, p95 2.1 ms, loopback).
@@ -36,14 +36,16 @@ A verified Red finding (`red/schemas/finding.schema.json`) or a SARIF 2.1.0 log.
 absent or `verified`; otherwise 422. Proof-of-concept payloads are dropped before storage. Duplicate chain steps are rejected.
 
 ```bash
-curl -s -H "Content-Type: application/json" -d @grc/examples/finding.json http://127.0.0.1:8765/api/v1/findings
+# The service token stays in a file and out of the command line.
+curl -s -H @<(sed -n 's/^svc-red /Authorization: Bearer /p' ~/.grc-demo/service-tokens.txt) -H "Content-Type: application/json" \
+  -d @grc/examples/finding.json http://127.0.0.1:8765/api/v1/findings
 ```
 
 ### API-04 `POST /incidents`
 A Blue incident (`contracts/schemas/incident.schema.json`) with timeline and containment status. An incident may
 arrive before its finding; it is linked when the finding arrives. Timestamps out of order or without a time zone are rejected with 422.
 
-The optional field `xai_explanation` carries why Blue raised the incident. Every part is optional; plain text is accepted too.
+The optional field `xai_explanation` carries why Blue raised the incident. Blue's SOAR sends it. Every part is optional; plain text is accepted too.
 
 | Field | Meaning |
 |---|---|
@@ -57,8 +59,9 @@ The optional field `xai_explanation` carries why Blue raised the incident. Every
 "xai_explanation": {"kind": "rule", "summary": "One session read 40 object IDs in 30 seconds.", "confidence": "high"}
 ```
 
-`GET /incidents?asset_id=WEB-01` returns incidents with `explanation: {provided, text, ...}`. Without one, `provided` is false and `text`
-is "Explanation not provided by the source system." The explanation never changes risk. A malformed one is 422.
+`GET /incidents?asset_id=WEB-01` returns incidents with `explanation: {available, text, ...}`. Without one, `available` is false and `text`
+is "Explanation not provided by the source system." `completeness` gives `status` (`complete`, `incomplete`, `not_provided`, `unreadable`)
+and the missing fields. The explanation never changes risk. A malformed one is 422.
 
 ## Asset profile validation
 
@@ -118,7 +121,9 @@ treatment with `status: "approved"`, `provenance: "human_approved"`, an `approva
 The approver must differ from the requester. Rejection uses `status: "rejected"` and `rejection_reason`.
 `GET /treatments?exercise_run_id=…` returns each treatment with its history, `workflow_state` and `signature_valid`.
 
-## All operations (54)
+## All operations (59)
+
+The OpenAPI file describes the 57 API operations; `/finops` and `/timeline` are HTML pages.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -130,7 +135,7 @@ The approver must differ from the requester. Rejection uses `status: "rejected"`
 | GET | `/api/v1/incidents` | Blue incidents with their explanation, or a note that none was provided |
 | GET | `/api/v1/whoami` | Current user, roles and permissions |
 | GET | `/api/v1/audit-log` | Hash-chained audit log with integrity check |
-| GET | `/api/v1/audit-log/verify` | Append-only chain verifier: `OK` or the first broken link |
+| GET | `/api/v1/audit-log/verify` | Append-only chain verifier: `OK` or the first broken link; `anchor` finds a cut end |
 | GET | `/api/v1/health` | Storage, LLM, corpus and auth health |
 | GET | `/api/v1/ai/status` | AI state, model, latency, fallback, tokens (probe=1 checks the endpoint) |
 | GET | `/api/v1/ai/quality-gates` | E06-01: release gate thresholds, pass/fail history and recorded provider degradations |
