@@ -44,6 +44,11 @@ class AttackAction:
     #: When set, the orchestrator runs this registered engine instead of an executor
     #: tool. ``tool`` stays empty for engine actions.
     engine: str = ""
+    #: The engine-execution strategy the planner prefers for this action. For the
+    #: access-control engine this chooses between Traditional Mode and the additive
+    #: SDCT strategy ("auto" lets the engine's planner-owned selector decide from
+    #: discovered evidence). Empty/"auto" keeps the historical behaviour.
+    strategy: str = ""
 
     @property
     def signature(self) -> tuple[str, str, str]:
@@ -102,7 +107,7 @@ class RulePlanner(Planner):
             return []  # engines speak HTTP; a bare host is handled by executor tools
         actions: list[AttackAction] = []
         access = self.engines.by_name("access-control")
-        if access is not None and getattr(access, "configured", False):
+        if access is not None and getattr(access, "strategy_eligible", getattr(access, "configured", False)):
             actions.append(AttackAction(
                 asset_id=asset.asset_id,
                 target=target,
@@ -111,7 +116,9 @@ class RulePlanner(Planner):
                 technique="T1190",
                 title=f"Business logic and access-control probing on {asset.asset_id}",
                 stride_category="Elevation of Privilege",
-                rationale="configured multi-user authorization and workflow checks",
+                rationale="configured multi-user authorization and workflow checks "
+                          "(Traditional + Scenario-Driven Counterfactual Testing)",
+                strategy=_access_strategy_preference(access),
             ))
         if self.engines.for_category(VulnCategory.XSS):
             actions.append(AttackAction(
@@ -326,3 +333,158 @@ def build_planner(
             LLMPlanner(model=model, base_url=ollama_url), RulePlanner(engines)
         )
     return RulePlanner(engines)
+
+
+# ======================================================================
+# Access-control execution strategy selection (planner-owned).
+#
+# The planner decides *when* the access-control engine runs its additive
+# Scenario-Driven Counterfactual Testing (SDCT) strategy versus Traditional
+# Mode. The selection policy lives here, in the planner, not in the engine:
+# the engine delegates to :func:`select_access_strategy` with the evidence it
+# gathered (the strategy-pattern separation of policy from mechanism), so there
+# is no duplicated planner logic inside the engine.
+# ======================================================================
+
+#: Cheap signals that a target carries a business workflow / state-dependent
+#: rules worth SDCT, drawn from the discovered endpoint inventory.
+_WORKFLOW_SIGNALS = (
+    "workflow", "booking", "checkout", "reserve", "reservation", "pay", "payment",
+    "confirm", "order", "cart", "approve", "state", "status", "openapi", "transition",
+)
+
+#: Nominal per-counterfactual request budget the engine's SDCT executor enforces;
+#: kept in sync with ``engines.sdct._PER_CF_BUDGET`` for the recorded rationale.
+_SDCT_CF_BUDGET = 16
+
+
+@dataclass
+class StrategyEvidence:
+    """The evidence the planner weighs to choose an access-control strategy."""
+
+    configured_traditional: bool = False
+    has_scenarios: bool = False
+    has_openapi: bool = False
+    stateful_endpoints: tuple = ()
+    methods: tuple = ()
+    endpoint_count: int = 0
+
+    @classmethod
+    def from_context(cls, ctx, config) -> "StrategyEvidence":
+        endpoints = list(getattr(ctx, "endpoints", []) or [])
+        urls = [str(getattr(e, "url", "")).lower() for e in endpoints]
+        methods = tuple(sorted({str(getattr(e, "method", "GET")).upper() for e in endpoints}))
+        stateful = tuple(u for u in urls if any(sig in u for sig in _WORKFLOW_SIGNALS))
+        has_openapi = (getattr(ctx, "openapi", None) is not None
+                       or any("openapi" in u for u in urls))
+        return cls(
+            configured_traditional=bool(getattr(config, "configured", False)),
+            has_scenarios=bool(getattr(config, "scenarios", None)),
+            has_openapi=has_openapi,
+            stateful_endpoints=stateful,
+            methods=methods,
+            endpoint_count=len(endpoints),
+        )
+
+    @property
+    def workflow_signal(self) -> bool:
+        return bool(self.has_scenarios or self.has_openapi or self.stateful_endpoints)
+
+
+@dataclass
+class StrategyDecision:
+    """Which strategies run, plus the recorded rationale (indicators/confidence)."""
+
+    mode: str                    # traditional | sdct | both | none
+    runs_traditional: bool
+    runs_sdct: bool
+    allow_heuristic: bool
+    rationale: dict = field(default_factory=dict)
+
+
+def select_access_strategy(evidence: StrategyEvidence,
+                           preference: str = "auto") -> StrategyDecision:
+    """Choose Traditional / SDCT / both for the access-control engine.
+
+    ``preference`` is the planner's coarse choice (from config / the CLI
+    ``--strategy`` flag); ``auto`` lets this selector decide from ``evidence``.
+    SDCT is chosen for multi-step / stateful / ownership rules; Traditional when
+    conventional authorization suffices; both when justified. SDCT is never
+    chosen merely because an endpoint exists — it needs a workflow signal, and
+    when evidence is insufficient the decision says so (the engine then reports
+    the limitation instead of inventing a workflow).
+    """
+    pref = (preference or "auto").strip().lower()
+    indicators: list[str] = []
+    if evidence.has_scenarios:
+        indicators.append("operator-supplied scenario")
+    if evidence.has_openapi:
+        indicators.append("OpenAPI / spec surface")
+    if evidence.stateful_endpoints:
+        indicators.append(f"{len(evidence.stateful_endpoints)} state-dependent endpoint(s)")
+    if "POST" in evidence.methods:
+        indicators.append("state-changing methods present")
+
+    if pref == "traditional":
+        mode, run_t, run_s, heur = "traditional", True, False, False
+        reason = "operator selected Traditional Mode only"
+    elif pref == "sdct":
+        mode, run_t, run_s, heur = "sdct", False, True, True
+        reason = "operator selected SDCT only"
+    elif pref == "both":
+        mode, run_t, run_s, heur = "both", evidence.configured_traditional, True, True
+        reason = "operator selected Traditional + SDCT"
+    else:  # auto
+        run_t = evidence.configured_traditional
+        run_s = evidence.workflow_signal
+        heur = False
+        mode = ("both" if run_t and run_s else
+                "sdct" if run_s else
+                "traditional" if run_t else "none")
+        if run_s and run_t:
+            reason = "auto: workflow/state evidence present and traditional probes configured"
+        elif run_s:
+            reason = "auto: workflow/state evidence present; no traditional probes configured"
+        elif run_t:
+            reason = ("auto: conventional authorization probes suffice; "
+                      "no business-workflow evidence for SDCT")
+        else:
+            reason = "auto: no traditional probes and no workflow evidence"
+
+    confidence = ("high" if (evidence.has_scenarios or evidence.has_openapi)
+                  else "medium" if evidence.stateful_endpoints else "low")
+    uncertainty = ("" if evidence.workflow_signal else
+                   "no business-workflow evidence observed; SDCT would have nothing to discover")
+    rationale = {
+        "preference": pref,
+        "indicators": indicators,
+        "endpoints": list(evidence.stateful_endpoints[:10]),
+        "methods": list(evidence.methods),
+        "confidence": confidence,
+        "uncertainty": uncertainty,
+        "reason": reason,
+        "allocated_budget": f"up to {_SDCT_CF_BUDGET} requests per counterfactual" if run_s else "",
+    }
+    return StrategyDecision(mode, run_t, run_s, heur, rationale)
+
+
+def _access_strategy_preference(engine) -> str:
+    """The coarse SDCT preference the planner records on the access-control action.
+
+    The fine decision is made later by :func:`select_access_strategy` with the
+    discovered evidence; here the planner only expresses a preference from what
+    the configuration already declares.
+    """
+    config = getattr(engine, "config", None)
+    # An explicit ``sdct: true`` or a configured ``scenarios`` list is a
+    # deliberate opt-in to counterfactual testing; a bare traditional config
+    # stays "auto" so the engine's evidence-driven selector decides whether a
+    # workflow signal warrants SDCT at all.
+    sdct_requested = bool(getattr(engine, "sdct_enabled",
+                                  getattr(config, "sdct_enabled", False)))
+    configured = bool(getattr(config, "configured", False))
+    if sdct_requested and configured:
+        return "both"
+    if sdct_requested:
+        return "sdct"
+    return "auto"
