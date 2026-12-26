@@ -7,10 +7,12 @@ import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import ingest  # noqa: E402
 from obligations import analyse, describe_obligation, extract_obligations, segments  # noqa: E402
 from standards_engine import Corpus, compare_obligations, detect_conflicts, map_document  # noqa: E402
 from test_server import GrcFixture  # noqa: E402
@@ -246,7 +248,7 @@ class LongClauseTest(GrcFixture):
     """A clause with many separators must not keep the server busy (reported on pull request 60)."""
 
     def test_many_separators_are_read_in_linear_time(self):
-        for unit in ("x; ", "a and b; ", "; and ", "data must be kept; "):
+        for unit in ("x; ", "a and b; ", "; and ", "data must be kept; ", "x;", ";", "a;b-", "' ;", "x;must;", "a" * 50 + ";"):
             with self.subTest(unit):
                 started = time.process_time()       # 20,000 characters of "x; " took over nine seconds
                 segments((unit * 20000)[:20000])
@@ -257,6 +259,27 @@ class LongClauseTest(GrcFixture):
         self.assertEqual(segments(f"{items} must be kept; and logs must not be deleted"),
                          [f"{items} must be kept", "logs must not be deleted"])
         self.assertEqual(segments("Personal data; and logs must be kept"), ["Personal data; and logs must be kept"])
+
+    def test_punctuation_does_not_change_the_split(self):
+        for text, parts in {
+            "data;logs;copies must be kept;logs must not be deleted": ["data;logs;copies must be kept", "logs must not be deleted"],
+            "(a) no data; is kept there": ["(a) no data; is kept there"],
+            "; no data in this file is kept; logs must be kept": ["; no data in this file is kept", "logs must be kept"],
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(segments(text), parts)
+
+    def test_the_work_for_one_document_is_limited(self):
+        """Every pair of duties is compared, so a document full of duties is stopped and nothing is stored."""
+        clauses = [{"clause_id": f"c{n}", "text": f"Personal data must be kept for {n + 1} days and deleted within {n + 2} days."}
+                   for n in range(400)]
+        with mock.patch.dict(ingest.LIMITS, {"analysis_cpu_sec": 0.5}):
+            started = time.process_time()
+            status, reply = self.call("/api/v1/compliance/map", {"source": "s", "clauses": clauses})
+            self.assertLess(time.process_time() - started, 3)
+        self.assertEqual((status, reply["code"]), (422, "too_complex"))
+        self.assertEqual(self.call("/api/v1/compliance/reports")[1], [])
+        self.assertEqual(self.call("/api/v1/compliance/map", {"source": "s", "clauses": clauses[:20]})[0], 201)
 
     def test_the_length_of_a_clause_is_limited(self):
         def send(text):

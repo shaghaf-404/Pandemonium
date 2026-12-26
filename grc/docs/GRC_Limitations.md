@@ -36,6 +36,8 @@
 
 - Two small models were tried on CPU at different times and on different question sets: qwen2.5:3b (12 questions) and qwen2.5:1.5b
   (38 questions, `GRC_Test_Report.md`). The results cannot be compared with each other and do not measure general accuracy.
+- An uploaded document gets 30 seconds of processor time for the rules and conflict checks (`GRC_ANALYSIS_CPU_SEC`). Every pair of duties is compared, so a document with
+  thousands of duties must be sent in parts.
 - An uploaded document gets 90 seconds of AI time (`GRC_LLM_DOCUMENT_SEC`). Later clauses use rules and the report says how many.
 - The model makes mistakes. Checks remove claims without valid citations, claims that name a framework they do not cite, unknown figures and a
   wrong downtime. They cannot catch every wrong sentence, so AI results stay pending human review and never change risk, budget or approvals.

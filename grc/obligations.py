@@ -14,6 +14,7 @@ These are fixed wording rules, not a legal interpretation.
 """
 
 import re
+from bisect import bisect_left
 
 from ingest import normalize
 
@@ -98,7 +99,9 @@ MODALS = [(kind, re.compile(pattern)) for kind, pattern in (
 )]
 ANY_MODAL = re.compile("|".join(f"(?:{pattern.pattern})" for kind, pattern in MODALS))
 INNER_MODAL = re.compile("|".join(f"(?:{pattern.pattern})" for kind, pattern in MODALS if not pattern.pattern.startswith("^")))
-OVERLAP_WORDS = 16      # longer than any wording a modal pattern or a fixed phrase spans
+# Longer than any wording that a modal pattern or a fixed phrase spans.
+OVERLAP_WORDS, OVERLAP_CHARS = 16, 300
+WORD = re.compile(r"\w+")
 JOINT = re.compile(r";\s*(?:and\s+|or\s+|but\s+)?|,?\s+(?:and|but|or|however,?|whereas)\s+(?=(?:[\w'-]+\s+){0,6}?"
                    r"(?:must|shall|may|should|cannot|need\s+not|is\s+prohibited|are\s+prohibited)\b)", re.I)
 SENTENCE = re.compile(r"(?<!\bArt\.)(?<!\bNo\.)(?<!\bSec\.)(?<!\bCl\.)(?<!e\.g\.)(?<!i\.e\.)(?<=[.!?])\s+(?=[\"'(\u201c]?[A-Z0-9])")
@@ -146,13 +149,16 @@ def plain(text):
 def segments(sentence):
     """Split "A shall keep X and must not delete Y" so that each modal verb governs its own part."""
     parts, start, seen = [], 0, 0
+    words = [match.start() for match in WORD.finditer(sentence)]
     for joint in JOINT.finditer(sentence):
         # "Personal data and logs must be kept": without a modal on the left this is a list, not two duties.
-        # Text before ``seen`` has no modal, so only a few words of it are read again. Reading the whole left side at
-        # every joint would take quadratic time on a long list.
-        window = seen
-        for _ in range(OVERLAP_WORDS):
-            window = max(sentence.rfind(" ", start, window), start)
+        # Text before ``seen`` has no modal, so only its last words are read again, and never more than OVERLAP_CHARS.
+        # Reading the whole left side at every joint would take quadratic time on a long list.
+        first = bisect_left(words, seen)
+        window = max(words[first - OVERLAP_WORDS], start) if first >= OVERLAP_WORDS else start
+        if window < seen - OVERLAP_CHARS:       # begin at a whole word, or where the unread text begins
+            near = bisect_left(words, seen - OVERLAP_CHARS)
+            window = min(words[near] if near < len(words) else seen, seen)
         modal = ANY_MODAL if window == start else INNER_MODAL
         if modal.search(plain(sentence[window:joint.start()])):
             parts.append(sentence[start:joint.start()].strip())

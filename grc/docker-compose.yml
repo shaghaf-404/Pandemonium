@@ -39,6 +39,7 @@ services:
       GRC_LLM_INFRA_COST_PER_HOUR: ${GRC_LLM_INFRA_COST_PER_HOUR:-}
       # Document ingestion limits
       GRC_MAX_PDF_PAGES: ${GRC_MAX_PDF_PAGES:-1000}
+      GRC_ANALYSIS_CPU_SEC: ${GRC_ANALYSIS_CPU_SEC:-30}
       GRC_MAX_UPLOAD_MB: ${GRC_MAX_UPLOAD_MB:-40}
       GRC_OCR: ${GRC_OCR:-auto}
       GRC_OCR_LANGS: ${GRC_OCR_LANGS:-eng}

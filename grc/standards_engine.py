@@ -14,9 +14,10 @@ import re
 import time
 from collections import Counter
 from pathlib import Path
+from time import thread_time
 
 import llm
-from ingest import is_english, is_normative, normalize
+from ingest import LIMITS, IngestError, is_english, is_normative, normalize
 from obligations import (NATIONAL, RULES_VERSION, analyse, covers, extract_obligations, names_storage_location,
                          scopes_in, unique)
 
@@ -514,7 +515,20 @@ def location_conflict(a, b, direct):
                    f"{' or '.join(ban['jurisdictions'])}. Both cannot be met for the same data.", direct)
 
 
-def detect_conflicts(corpus, sources):
+def analysis_budget():
+    """A check that stops a document whose analysis needs too much processor time, whatever makes it expensive.
+
+    The time is that of this thread only, so waiting for the AI model or for other requests does not count."""
+    allowed, started = LIMITS["analysis_cpu_sec"], thread_time()
+
+    def check():
+        if thread_time() - started > allowed:
+            raise IngestError("too_complex", f"The analysis needs more than {allowed:g} s of processor time; "
+                                             "send the document in smaller parts (set GRC_ANALYSIS_CPU_SEC to change the limit)")
+    return check
+
+
+def detect_conflicts(corpus, sources, check=lambda: None):
     """sources: list of (ref dict, obligations). Flags conflicts and tensions for human review.
 
     A direct conflict needs the same data scope. When scopes only overlap
@@ -524,7 +538,9 @@ def detect_conflicts(corpus, sources):
     grouped = {}
     flat = [(ref, ob) for ref, obligations in sources for ob in obligations]
     for i, (first_ref, first) in enumerate(flat):
-        for second_ref, second in flat[i + 1:]:
+        for n, (second_ref, second) in enumerate(flat[i + 1:]):
+            if n % 64 == 0:         # every pair is compared, so the work grows with the square of the number of duties
+                check()
             ref_a, a, ref_b, b = first_ref, first, second_ref, second
             if ref_a == ref_b or not corpus.scopes_overlap(a["scope"], b["scope"]):
                 continue
@@ -634,7 +650,9 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
     ai_deadline = time.monotonic() + ai_limit
     ai_clauses = ai_cached = ai_skipped = 0
     needed = MIN_AI_SECONDS          # time one clause takes on this computer, learned from the clauses already done
+    check = analysis_budget()
     for clause in clauses:
+        check()
         statements = analyse(clause["text"])
         obligations = unique([duty for s in statements for duty in s["obligations"]])
         clause_ref = {"source": source, "clause_id": clause["clause_id"], "page": clause.get("page"),
@@ -700,7 +718,7 @@ def map_document(corpus, clauses, source, frameworks=None, top_k=5, use_llm=None
          d["obligations"])
         for d in getattr(corpus, "documents", []) if d["source"] != source and d["obligations"]
     ]
-    conflicts = detect_conflicts(corpus, sources + framework_sources(corpus, frameworks) + prior)
+    conflicts = detect_conflicts(corpus, sources + framework_sources(corpus, frameworks) + prior, check)
 
     def involves_prior(party):
         return "source" in party and party["source"] != source

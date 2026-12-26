@@ -8,11 +8,11 @@ the EVE-NG section.
 
 | Item | Result |
 |---|---|
-| Tests discovered | 406 |
-| Passed | 406 |
+| Tests discovered | 408 |
+| Passed | 408 |
 | Failed | 0 |
 | Skipped | 0 |
-| New tests | 155 since the 251 before: 80 in the final SRS review, 54 in the AI retrieval and FinOps review, 6 after the security review, 2 for the audit order, 8 for AI governance, mapping review, MFA scope and compliance drift, and 5 after the second security review |
+| New tests | 157 since the 251 before: 80 in the final SRS review, 54 in the AI retrieval and FinOps review, 6 after the security review, 2 for the audit order, 8 for AI governance, mapping review, MFA scope and compliance drift, and 7 after the second and third security reviews |
 | Existing tests removed | 0 |
 | Existing tests changed | 1, listed below |
 | Command | `python3 -m unittest discover -s grc/tests` |
@@ -39,7 +39,8 @@ the EVE-NG section.
 | With the fixes from the security review of pull request 60 | 391 | 391 | 0 | 0 |
 | With refusals audited before the answer | 393 | 393 | 0 | 0 |
 | With AI governance, mapping review, MFA scope and compliance drift fixes | 401 | 401 | 0 | 0 |
-| **Current**, with the fixes from the second security review | **406** | **406** | **0** | **0** |
+| With the fixes from the second security review | 406 | 406 | 0 | 0 |
+| **Current**, with the fixes from the third security review | **408** | **408** | **0** | **0** |
 
 Counted from Git: the cleanup added 18 tests (157 to 175; an earlier version of this report said 17), the final review added
 24 (175 to 199), the E07/E04 bonus work added 13 (199 to 212), and the E05/E06 bonus work added
@@ -64,7 +65,7 @@ OCR tests are skipped, not passed, on a machine without Tesseract; the script sy
 | `test_integration_blue.py` | 9 | Full lifecycle with Blue's incident builder and its explanation, repeats, order, late evidence, stalled client, restart |
 | `test_inventory.py` | 13 | Demo and team inventory, one inventory per database, duplicate addresses, dry-run check, Compose files |
 | `test_join_lab.py` | 4 | Lab network script: check, apply, rollback and refusals, with stand-ins for the system commands |
-| `test_obligations.py` | 29 | The 12 clauses of the review brief and more: duty, prohibition, permission, condition, exception, place, period; policies and conflicts |
+| `test_obligations.py` | 31 | The 12 clauses of the review brief and more: duty, prohibition, permission, condition, exception, place, period; policies and conflicts |
 | `test_openapi.py` | 11 | Dashboard script syntax, every route documented, YAML in sync, eight dashboard groups, no literal KPI numbers |
 | `test_operations.py` | 8 | AI status, local-only endpoints, redirects, cost kinds, OCR diagnostics, one default per setting |
 | `test_quality.py` | 16 | Gate pass, fail, no data and not applicable; citations, explanations, confidence; recorded checks; fallback |
@@ -305,7 +306,16 @@ A second review of the later commits reported two more. Both were reproduced and
 
 | Problem | Before | After | Test |
 |---|---|---|---|
-| A clause with many separators kept the mapping busy (M08-02) | 20,000 characters: 9.6 s, growing with the square of the length | 0.03 s; one clause has at most 4,000 characters | `test_obligations.LongClauseTest` (3) |
+| A clause with many separators kept the mapping busy (M08-02) | 20,000 characters: 9.6 s, growing with the square of the length | 0.03 s; one clause has at most 4,000 characters | `test_obligations.LongClauseTest` |
 | In open mode, a page of another web site could send findings and incidents (M01-04) | Accepted | 403 for another origin or a rebound host name; the dashboard and the clients work as before | `test_service_auth.OtherWebSitesTest` (2) |
 
 The new and the old splitting gave the same result on 250,000 random sentences and on the 1,486 texts in the GRC JSON files.
+
+A third review found that the first of these fixes depended on spaces: `x;x;x;` was still slow, because the text before each separator has no space.
+
+| Problem | Before | After | Test |
+|---|---|---|---|
+| Many separators without spaces (M08-02) | 20,000 characters of `x;`: 13 s | 0.04 s; at most 300 characters before a separator are read again | `test_obligations.LongClauseTest` |
+| No limit for the work on one document (M08-02) | 5,000 clauses full of duties: 159 s | Stopped after 30 s of processor time with 422; nothing is stored | `test_the_work_for_one_document_is_limited` |
+
+The comparison with the first version of the splitting was repeated with 400,000 random sentences, 150,000 of them with unusual separators, and the 1,486 texts: no difference.

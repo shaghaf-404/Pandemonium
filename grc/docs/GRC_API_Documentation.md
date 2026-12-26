@@ -199,6 +199,7 @@ Set them in the shell or in `grc/.env` (copy `.env.example`); the shell wins.
 | `GRC_MAX_PDF_PAGES` | 1000 | Pages per PDF |
 | `GRC_MAX_CLAUSES` | 20000 | Clauses per document |
 | `GRC_MAX_CHUNK_CHARS` | 1200 | Longest chunk before splitting |
+| `GRC_ANALYSIS_CPU_SEC` | 30 | Processor time for the rules and conflict checks of one document; more gets 422 with code `too_complex` and nothing is stored |
 | (fixed) | 4000 | Characters in one entry of `clauses`; a longer one gets 422 |
 | `GRC_PDF_TIMEOUT_SEC` | 120 | Text extraction timeout |
 | `GRC_OCR` | auto | `auto` (pages without text), `off`, `force` |
