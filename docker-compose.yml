@@ -16,7 +16,8 @@ include:
   - path:
       - red/compose.yaml
       - lab/targets/compose.yaml
-  - path: grc/docker-compose.yml
+  # Optional GRC stack selected by grc/setup-demo.sh --platform
+  - path: "grc/${PANDEMONIUM_GRC_FILE:-docker-compose.yml}"
   # Blue needs certificates, a kernel setting and about 8 GB of RAM, so its
   # services only start with the `blue` and `soc` profiles.
   - path:
@@ -26,7 +27,7 @@ include:
 networks:
   default:
     # Fixed name, so blue/compose.pandemonium.yml can join it from its own project.
-    name: pandemonium
+    name: ${PANDEMONIUM_NETWORK_NAME:-pandemonium}
 
 services:
   sso:

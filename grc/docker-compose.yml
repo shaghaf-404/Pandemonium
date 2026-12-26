@@ -7,7 +7,7 @@ services:
       context: ..
       dockerfile: grc/Dockerfile
     ports:
-      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:${GRC_HOST_PORT:-8765}:8765"
     volumes:
       - grc-data:/data
       # Optional role-based users (enforced RBAC). Token digests only, never raw tokens:
