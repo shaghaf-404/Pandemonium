@@ -5,6 +5,14 @@ services:
       file: docker-compose.yml
       service: grc
     command: ["--users", "/data/users.json", "--services", "/data/services.json"]
+    # Runtime hardening for the isolated GRC deployment
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
     environment:
       GRC_INGEST_AUTH: required
       GRC_LLM_PROVIDER: ollama

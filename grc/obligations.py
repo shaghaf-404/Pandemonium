@@ -17,7 +17,7 @@ import re
 
 from ingest import normalize
 
-RULES_VERSION = 2       # stored reports made with older rules are mapped again when the document is uploaded again
+RULES_VERSION = 3       # stored reports made with older rules are mapped again when the document is uploaded again
 
 SCOPE_WORDS = {
     "audit_logs": ["log", "audit trail", "audit record"],

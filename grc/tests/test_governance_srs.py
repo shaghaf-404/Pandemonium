@@ -68,6 +68,34 @@ class GovernanceTest(GrcFixture):
         self.assertEqual(reviewed["review_history"][-1]["decision"], "approved_for_use")
         self.assertEqual(reviewed["evaluation_history"][0]["metrics"], {"reviewer_acceptance_rate": 0.82})
 
+    def test_ai_review_limits_and_registry_refresh(self):
+        path = "/api/v1/ai-systems"
+        document = example("ai_systems.json")
+        self.assertEqual(self.call(path, document)[0], 200)
+        for decision in ("changes_required", "suspended", "approved_for_use"):
+            code, item = self.call(path + "/review", {
+                "system_id": "AI-GRC-01", "decision": decision,
+                "reviewer": "comp-01", "rationale": "Synthetic test decision"})
+            self.assertEqual(code, 200)
+            self.assertEqual(item["deployable"], decision == "approved_for_use")
+            system = next(s for s in document["systems"] if s["system_id"] == "AI-GRC-01")
+            system["review_history"] = [{"decision": "approved_for_use", "reviewer": "fake"}]
+            refreshed = self.call(path, document)[1]["systems"]
+            saved = next(s for s in refreshed if s["system_id"] == "AI-GRC-01")
+            self.assertEqual(saved["review_history"], item["review_history"])
+            self.assertEqual(saved["deployable"], item["deployable"])
+        self.assertEqual(len(saved["review_history"]), 3)
+
+    def test_ai_approval_cannot_override_high_risk(self):
+        path = "/api/v1/ai-systems"
+        self.call(path, example("ai_systems.json"))
+        code, item = self.call(path + "/review", {
+            "system_id": "AI-BLUE-02", "decision": "approved_for_use",
+            "reviewer": "comp-01", "rationale": "Test only"})
+        self.assertEqual(code, 200)
+        self.assertIn(item["model_risk"], ("high", "critical"))
+        self.assertFalse(item["deployable"])
+
     # M09-02 and E03 ----------------------------------------------------------
     def test_mapping_detail_fields(self):
         report = self.call("/api/v1/compliance/map", {
@@ -114,6 +142,25 @@ class GovernanceTest(GrcFixture):
         reviewed = next(c for c in stored["conflicts"] if c["conflict_id"] == genuine["conflict_id"])
         self.assertEqual(reviewed["review_status"], "escalated_to_legal")
         self.assertTrue(reviewed["review_history"][0]["decided_at"].endswith("Z"))
+
+    def test_latest_mapping_review_controls_traceability(self):
+        self.call("/api/v1/findings", example("finding.json"))
+        report = self.call("/api/v1/compliance/map", {
+            "source": "Synthetic access policy", "synthetic": True, "frameworks": ["ISO27001"],
+            "text": "Article 1. The organization shall restrict privileged access rights."})[1]
+        review = {"report_id": report["report_id"], "clause_id": report["requirements"][0]["clause"]["clause_id"],
+                  "control_id": "ISO27001:A.8.2", "reviewer": "comp-01", "provenance": "human_approved",
+                  "rationale": "Synthetic review of privileged access scope."}
+        for decision, relation, expected in (("accept", "partial", ["partial"]),
+                                             ("modify", "overlapping", ["overlapping"]),
+                                             ("reject", "overlapping", [])):
+            self.assertEqual(self.call("/api/v1/compliance/reviews",
+                                       dict(review, decision=decision, relationship=relation))[0], 201)
+            item = self.get("/api/v1/traceability?asset_id=WEB-01")[1]["items"][0]
+            control = next(c for c in item["requirements"] if c["control_id"] == review["control_id"])
+            self.assertEqual([c["relationship"] for c in control["regulatory_clauses"]], expected)
+        history = self.get("/api/v1/compliance/reports?report_id=" + report["report_id"])[1]["reviews"]
+        self.assertEqual([x["decision"] for x in history], ["accept", "modify", "reject"])
 
     def test_traceability_reaches_treatment_and_aar(self):
         self.call("/api/v1/org-controls", example("org_controls.json"))

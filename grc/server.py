@@ -1550,6 +1550,7 @@ class Handler(BaseHTTPRequestHandler):
         if evaluation is not None and (not isinstance(evaluation, dict) or not isinstance(evaluation.get("metrics"), dict)):
             raise ValueError("evaluation must be an object with metrics")
         with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT payload FROM ai_systems WHERE system_id = ?", (record.get("system_id"),)).fetchone()
             if row is None:
                 raise ValueError("Unknown system_id")
@@ -1564,9 +1565,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def store_ai_systems(self, record):
         self.authorize("manage_ai_registry")
-        result = assess_ai_systems(record, self.assets)
+        systems = objects(record.get("systems"), "systems", limit=50)
         with closing(sqlite3.connect(self.database)) as db, db:
-            for system in record["systems"]:
+            db.execute("BEGIN IMMEDIATE")
+            for system in systems:
+                key = text_field(system.get("system_id"), "system_id")
+                system["system_id"] = key
+                row = db.execute("SELECT payload FROM ai_systems WHERE system_id = ?", (key,)).fetchone()
+                existing = json.loads(row[0]) if row else {}
+                # Only the review endpoint may append decisions and reviewer evaluations.
+                for field in ("review_history", "evaluation_history"):
+                    system[field] = existing.get(field, [])
+            result = assess_ai_systems(record, self.assets)
+            for system in systems:
                 db.execute("INSERT OR REPLACE INTO ai_systems VALUES (?, ?)", (system["system_id"], json.dumps(system)))
         self.respond(200, result)
 
@@ -1588,13 +1599,15 @@ class Handler(BaseHTTPRequestHandler):
             reviews = db.execute(
                 "SELECT r.report_id, r.clause_id, r.control_id, r.relationship, r.reviewer, c.source, c.payload "
                 "FROM mapping_reviews r JOIN compliance_reports c ON c.report_id = r.report_id "
+                "JOIN (SELECT report_id, clause_id, control_id, MAX(seq) AS latest "
+                "FROM mapping_reviews GROUP BY report_id, clause_id, control_id) chosen ON chosen.latest = r.seq "
                 "WHERE r.decision != 'reject' ORDER BY r.seq").fetchall()
             history = db.execute("SELECT asset_id, run_id, trigger, inherent, residual, recorded_at FROM risk_history ORDER BY seq").fetchall()
         clauses = {}
         for report_id, clause_id, control_id, relationship, reviewer, source, payload in reviews:
             cited = next((r["clause"].get("citation") for r in json.loads(payload)["requirements"]
                           if r["clause"]["clause_id"] == clause_id), clause_id)
-            clauses.setdefault(control_id, []).append({"source": source, "citation": cited, "report_id": report_id,
+            clauses.setdefault(control_id, []).append({"clause_id": clause_id, "source": source, "citation": cited, "report_id": report_id,
                                                        "relationship": relationship, "reviewed_by": reviewer})
         nodes, edges, items = {}, [], []
 
@@ -1735,7 +1748,7 @@ class Handler(BaseHTTPRequestHandler):
         claimed = record.get("reviewer")
         actor = token_owner or f"{claimed if isinstance(claimed, str) and claimed.strip() else sender} (unauthenticated)"[:200]
         value = self.last_value if isinstance(self.last_value, dict) else {}
-        target = next((str(value[k]) for k in ("record_id", "treatment_id", "report_id", "audit_id", "asset_id", "clock_id")
+        target = next((str(value[k]) for k in ("record_id", "treatment_id", "system_id", "report_id", "audit_id", "asset_id", "clock_id")
                        if k in value), path.rsplit("/", 1)[-1])
         entry = {"at": now(), "actor": str(actor), "authenticated": bool(token_owner),
                  **({"actor_kind": "service"} if token_owner in self.services else {}), "action": f"POST {path}",

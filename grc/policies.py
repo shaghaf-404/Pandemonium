@@ -313,6 +313,8 @@ def assess_ai_systems(record, assets):
         if not system.get("impact_assessment_ref"):
             add("medium", ["ISO42001:6.1.4", "ISO42001:A.5"], "No AI impact assessment reference.")
         worst = max((SEVERITY[i["severity"]] for i in issues), default=0)
+        history = system.get("review_history", [])
+        review_allows_use = not history or history[-1].get("decision") == "approved_for_use"
         hosting = model.get("hosting", "unknown")
         personal = bool(data & {"pii", "personal_data", "credentials"})
         results.append({
@@ -341,7 +343,7 @@ def assess_ai_systems(record, assets):
                if system.get("evaluation", {}).get("metrics") else []),
             "review_history": system.get("review_history", []),
             "model_risk": next((k for k, v in SEVERITY.items() if v == worst), "low"),
-            "issues": issues, "deployable": worst < SEVERITY["high"],
+            "issues": issues, "deployable": worst < SEVERITY["high"] and review_allows_use,
             "assessment": "rule_based",
         })
     return {"systems": results, "status": "needs_human_review",

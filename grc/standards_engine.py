@@ -279,7 +279,7 @@ def heuristic_mapping(clause, candidate, corpus, clause_obligations):
     missing = sorted(clause_concepts - set(control["concepts"]))
     if missing:
         basis.append("The clause also covers " + ", ".join(c.replace("_", " ") for c in missing) + ", which this control does not.")
-    return {
+    return check_access_mapping({
         "control_id": control["control_id"],
         "framework_id": control["framework_id"],
         "relationship": hint,
@@ -291,7 +291,7 @@ def heuristic_mapping(clause, candidate, corpus, clause_obligations):
         "method": "retrieval_heuristic",
         "provenance": "ai_inferred",
         "review_status": "pending_human_review",
-    }
+    })
 
 
 ACTORS = re.compile(r"\b(data controllers?|controllers?|processors?|regulated entit(?:y|ies)|service providers?|"
@@ -309,6 +309,52 @@ def clause_structure(text):
     }
 
 
+# Restrict scope comparison to explicit, affirmative MFA duties. A shared
+# authentication keyword by itself says nothing about the required action.
+MFA_DUTY = re.compile(
+    r"\b(?:shall|must)\s+(?:implement|enforce|require|use|enable)\s+"
+    r"(?:multi[- ]?factor authentication|mfa)\s+for\s+([^.;!?]+)", re.I)
+MFA_TARGET = re.compile(r"require (?:multi[- ]?factor authentication|mfa) for (.+?)\.?$", re.I)
+ACCESS_SCOPE = re.compile(
+    r"(?:all )?(?:privileged (?:accounts|users)|remote access(?: services)?|"
+    r"access (?:into|to) (?:the )?(?:cardholder data environment|cde))", re.I)
+
+
+def compare_access_duty(text, control, mine, theirs):
+    duty = MFA_DUTY.search(" ".join(text.split()))
+    if not duty or EXCEPTIONS.search(text) or re.search(r"\b(?:if|only|unless|not|may)\b", text, re.I):
+        return
+    scope = duty[1].strip()
+    if not all(ACCESS_SCOPE.fullmatch(s) for s in re.split(r"\s+and\s+", scope, flags=re.I)):
+        return
+    summary = control["summary"].strip()
+    target = MFA_TARGET.fullmatch(summary)
+    if target and ACCESS_SCOPE.fullmatch(target[1]):
+        mine.add("mfa")
+        theirs.add("mfa")
+        def scopes(value):
+            value = re.sub(r"\baccess (?:to|into) (?:the )?(?:cardholder data environment|cde)\b",
+                           "cde access", value.casefold())
+            return {s.removeprefix("all ") for s in value.split(" and ")}
+        if scopes(scope) != scopes(target[1]):
+            return f"Both require MFA. The clause covers {scope}. The control covers {target[1]}."
+    elif "privileged" in scope.casefold() and "privileged access" in summary.casefold() and not re.search(
+            r"\b(?:authentication|mfa)\b", summary, re.I):
+        mine.add("mfa")
+        return ("The clause requires MFA for " + scope +
+                           ". The privileged access summary does not specify MFA.")
+
+
+def check_access_mapping(mapping):
+    """Preserve the initial proposal for review when access scopes differ."""
+    note = mapping.get("access_scope_gap")
+    if note:
+        mapping["basis"]["original_proposal"] = {k: mapping[k] for k in ("relationship", "rationale")}
+        mapping["relationship"] = mapping["classification"] = "partial"
+        mapping["rationale"] = note
+    return mapping
+
+
 def mapping_detail(clause, control, clause_obligations, corpus):
     """Source, target, common and missing obligations, scope differences (SRS M09-02)."""
     structure = clause_structure(clause["text"])
@@ -316,6 +362,9 @@ def mapping_detail(clause, control, clause_obligations, corpus):
     mine_types = {o["type"] for o in clause_obligations}
     their_types = {o["type"] for o in theirs}
     differences = []
+    access_gap = compare_access_duty(clause["text"], control, mine_types, their_types)
+    if access_gap:
+        differences.append(access_gap)
     if structure["responsible_parties"]:
         differences.append(f"Clause binds {', '.join(structure['responsible_parties'])}; "
                            f"control applies to: {control.get('applicable_scope', 'its framework scope')}.")
@@ -333,6 +382,7 @@ def mapping_detail(clause, control, clause_obligations, corpus):
                    "framework": corpus.frameworks[control["framework_id"]]["name"],
                    "control_id": control["control_id"], "reference": control["ref"], "title": control["title"],
                    "source_reference": control.get("source_reference"), "review_status": control.get("review_status")},
+        **({"access_scope_gap": access_gap} if access_gap else {}),
         "common_obligations": sorted(mine_types & their_types),
         "missing_obligations": sorted(mine_types - their_types),
         "control_only_obligations": sorted(their_types - mine_types),
@@ -395,7 +445,7 @@ def llm_mappings(clause, candidates, corpus, timeout=None):
             rejected.append({"output": item, "reason": reason})
             continue
         candidate = allowed[item["control_id"]]
-        accepted.append({
+        accepted.append(check_access_mapping({
             "control_id": item["control_id"],
             "framework_id": candidate["framework_id"],
             "relationship": item["relationship"],
@@ -408,7 +458,7 @@ def llm_mappings(clause, candidates, corpus, timeout=None):
             "method": "llm_rag",
             "provenance": "ai_inferred",
             "review_status": "pending_human_review",
-        })
+        }))
     llm.record_outcome("compliance_mapping", "supported" if accepted else "rejected" if rejected else "abstained",
                        rejected[0]["reason"] if rejected and not accepted else None, reused=bool(reply.run["cached"]),
                        refs={"document": clause.get("source")})

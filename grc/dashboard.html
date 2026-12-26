@@ -267,7 +267,7 @@ async function loadContext() {
 async function refreshHeader() {
   try {
     const h = await api("/api/v1/health");
-    $("health").replaceChildren(badge(h.status, `storage ${h.storage.status} · AI ${h.llm.status} · auth ${h.auth_mode}`.replaceAll("_", " ")));
+    $("health").replaceChildren(badge(h.status, `storage ${h.storage.status} · AI ${h.llm.status === "configured_untested" ? "inference untested since startup" : h.llm.status} · auth ${h.auth_mode}`.replaceAll("_", " ")));
     $("engine").textContent = `${h.corpus.frameworks} frameworks · ${h.corpus.controls} controls · ${h.corpus.indexed_document_clauses} indexed document clauses · ${h.assets} assets`;
   } catch (e) { $("health").replaceChildren(badge("down", "API unreachable")); $("engine").textContent = "The GRC API did not answer."; }
   try { state.me = await api("/api/v1/whoami"); $("who").textContent = state.me.authenticated ? `${state.me.user} (${state.me.roles.join(", ")})` : `not signed in · ${state.me.mode === "open_lab" ? "open lab mode" : "enforced"}`; } catch (e) { $("who").textContent = e.message; }
@@ -446,9 +446,81 @@ const PAGES = {
     const reports = await api("/api/v1/compliance/reports"); if (!reports.length) return [stateBox("No documents mapped yet. Use Regulatory document upload.")];
     const pick = el("select"); for (const r of reports) pick.appendChild(el("option", `${r.source} (${r.report_id})`, { value: r.report_id }));
     const out = el("div");
-    const show = async () => { try { const r = await api(`/api/v1/compliance/reports?report_id=${encodeURIComponent(pick.value)}`); out.replaceChildren(...r.requirements.filter((q) => q.status !== "not_a_requirement").map((q) => { const d = el("details"); kids(d, el("summary", `${q.clause.citation} · ${q.status} · ${q.mappings.length} mapping(s)`), el("p", q.clause.text, { class: "muted", dir: "auto" }), readingTable(q), table(["Target", "Class", "Conf.", "Common", "Missing", "Scope differences", "Rationale"], q.mappings.map((m) => [m.target ? `${m.target.framework} ${m.target.reference}` : m.control_id, m.classification, m.confidence, (m.common_obligations || []).join(", "), (m.missing_obligations || []).join(", "), (m.scope_differences || []).join(" "), m.rationale]), "Gap: framework-specific requirement")); return d; })); } catch (e) { out.replaceChildren(errorBox(e)); } };
+    const me = await api("/api/v1/whoami");
+    const canReview = me.authenticated && (me.permissions || []).includes("review_compliance");
+    let ticket = 0;
+    const show = async () => {
+      const currentTicket = ++ticket;
+      out.replaceChildren(stateBox("Loading…"));
+      try {
+        const r = await api("/api/v1/compliance/reports?report_id=" + encodeURIComponent(pick.value));
+        if (currentTicket !== ticket) return;
+        const reviewPanel = (q, m) => {
+          const panel = el("details");
+          const title = el("summary");
+          const history = el("div");
+          const clauseId = q.clause.clause_id;
+          function refresh(rows) {
+            const reviews = rows.filter(x => x.clause_id === clauseId && x.control_id === m.control_id);
+            const last = reviews[reviews.length - 1];
+            const label = !last ? "pending review" : last.decision === "reject" ? "rejected" :
+              last.decision + " · " + last.relationship;
+            title.textContent = m.control_id + " · " + label;
+            history.replaceChildren(fit(table(["UTC", "Reviewer", "Decision", "Relationship", "Rationale"],
+              reviews.slice().reverse().map(x => [ts(x.recorded_at), x.reviewed_by, x.decision,
+                x.decision === "reject" ? "–" : x.relationship, x.rationale]), "No reviews recorded.")));
+          }
+          refresh(r.reviews || []);
+          kids(panel, title, el("p", m.supporting_evidence?.control_summary || m.target?.title || m.control_id),
+            el("p", "Proposed relationship: " + m.relationship), history);
+          if (canReview) {
+            const fields = [
+              ["decision", "Decision", "select", ["", "accept", "modify", "reject"]],
+              ["relationship", "New relationship (modify only)", "select",
+                ["", "equivalent", "overlapping", "partial", "framework_specific"]],
+              ["rationale", "Review rationale", "textarea", ""]
+            ];
+            const editor = form(fields, "Record mapping review", async inputs => {
+              const decision = inputs.decision.value;
+              const replacement = inputs.relationship.value;
+              const rationale = inputs.rationale.value.trim();
+              if (!decision || !rationale) throw new Error("Choose a decision and explain it.");
+              if (decision === "modify" && (!replacement || replacement === m.relationship))
+                throw new Error("Choose a different relationship for Modify.");
+              if (decision !== "modify" && replacement)
+                throw new Error("Clear the new relationship or select Modify.");
+              const relationship = decision === "modify" ? replacement : m.relationship;
+              const saved = await api("/api/v1/compliance/reviews", {
+                report_id: r.report_id, clause_id: clauseId, control_id: m.control_id,
+                decision, relationship, rationale, provenance: "human_approved"
+              });
+              inputs.decision.value = inputs.relationship.value = inputs.rationale.value = "";
+              try {
+                const updated = await api("/api/v1/compliance/reports?report_id=" + encodeURIComponent(r.report_id));
+                refresh(updated.reviews);
+              } catch {
+                return stateBox("Saved. Reload the report to see the review history.", "warning");
+              }
+              return stateBox("Saved by " + saved.reviewed_by, "ok");
+            });
+            panel.appendChild(editor);
+          }
+          return panel;
+        };
+        out.replaceChildren(...r.requirements.filter(q => q.status !== "not_a_requirement").map(q =>
+          kids(el("details"), el("summary", q.clause.citation + " · original: " + q.status +
+            " · " + q.mappings.length + " mapping(s)"), el("p", q.clause.text, { class: "muted", dir: "auto" }),
+            readingTable(q), table(["Target", "Class", "Conf.", "Common", "Missing", "Scope differences", "Rationale"],
+              q.mappings.map(m => [m.target ? m.target.framework + " " + m.target.reference : m.control_id,
+                m.classification, m.confidence, (m.common_obligations || []).join(", "),
+                (m.missing_obligations || []).join(", "), (m.scope_differences || []).join(" "), m.rationale]),
+              "Gap: framework-specific requirement"),
+            ...q.mappings.map(m => reviewPanel(q, m)))));
+      } catch (e) { if (currentTicket === ticket) out.replaceChildren(errorBox(e)); }
+    };
     pick.addEventListener("change", show); await show();
-    return [wideCard("Mapping reports (M09-01/02)", "Each link shows source, target, obligations, scope differences, rationale and confidence; all pending human review", pick, out)];
+    return [wideCard("Mapping reports (M09-01/02)",
+      "The table shows original proposals. Expand a control for the latest decision and review history.", pick, out)];
   } },
   gaps: { title: "Gap analysis", group: "Compliance and Regulatory Intelligence", render: async () => {
     const org = await api("/api/v1/org-controls"); if (!org.length) return [stateBox("No organizational controls stored.")];
@@ -596,14 +668,62 @@ const PAGES = {
   } },
   ai: { title: "AI governance", group: "AI Governance and FinOps", render: async () => {
     const [r, st, d, q] = await Promise.all([api("/api/v1/ai-systems"), api("/api/v1/ai/status?probe=1"), api("/api/v1/diagnostics"), api("/api/v1/ai/quality-gates")]);
-    const status = wideCard("AI status", st.fallback_note || "A model answered the endpoint check", table(["Item", "Value"], [["State", badge(st.state === "online" ? "ok" : "warning", st.state)], ["Active model", st.active_model || "none configured"], ["Provider", st.provider || "–"], ["Deployment", st.deployment || "–"], ["Endpoint check", st.probe ? st.probe.detail : "–"], ["Last successful request", st.last_successful_request ? ts(st.last_successful_request) : "never"], ["Latency (ms)", st.last_latency_ms ?? "–"], ["Deterministic fallback in use", st.fallback_active ? "yes" : "no"], ["Tokens consumed", st.total_tokens], ["Estimated external cost", st.estimated_external_cost]]));
+    const status = wideCard("AI status", st.fallback_note || "The endpoint check tests model availability. The last successful request is historical.", table(["Item", "Value"], [["State", badge(st.state === "online" ? "ok" : "warning", st.state)], ["Active model", st.active_model || "none configured"], ["Provider", st.provider || "–"], ["Deployment", st.deployment || "–"], ["Endpoint check", st.probe ? st.probe.detail : "–"], ["Last successful request", st.last_successful_request ? ts(st.last_successful_request) : "never"], ["Latency (ms)", st.last_latency_ms ?? "–"], ["Deterministic fallback in use", st.fallback_active ? "yes" : "no"], ["Tokens consumed", st.total_tokens], ["Estimated external cost", st.estimated_external_cost]]));
     const docs = wideCard("Document processing", (d.actions || []).join(" · ") || "All document dependencies are installed", table(["Capability", "State"], [["PDF text extraction", badge(d.pdf_text_extraction ? "ok" : "critical", d.pdf_text_extraction ? "available" : "missing")], ["OCR (English)", badge(d.ocr_available ? "ok" : "critical", d.ocr_available ? "available" : "missing")], ["Tesseract", d.tools.tesseract.version || "not installed"], ["Poppler", d.tools.pdftotext.version || "not installed"]]));
     const gates = wideCard("AI release quality gate (E06-01)", q.notes,
       kids(el("div", null, { class: "row" }), el("span", "Gate status:", { class: "sub" }), badge(q.status === "pass" ? "good" : q.status === "fail" ? "critical" : "low", q.status.replaceAll("_", " ")),
         el("span", `${q.checks.passed} passed, ${q.checks.failed} failed, ${q.checks.not_applicable} not applicable · ${q.degradations.total} provider degradation(s) · retries ${q.provider.retry_attempts}`, { class: "sub" })),
       fit(table(["Gate", "Checks what", "Required (threshold)", "Checks", "Failed", "Measured in the last check", "Setting"], (q.config || []).map((g) => [g.gate, g.exercised_by, g.threshold, (q.by_gate[g.gate] || {}).checks || 0, (q.by_gate[g.gate] || {}).failed || 0, (q.by_gate[g.gate] || {}).last_observed ?? "no data", g.env]))),
       (q.degradations.recent || []).length ? fit(table(["At", "Operation", "Outcome", "Reason"], q.degradations.recent.map((x) => [ts(x.at), x.operation, x.outcome, x.reason]))) : null);
-    return [status, gates, docs, wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)", "The assessment is rule-based; reviews are recorded by people", fit(table(["System", "Model / version", "Deployment", "Autonomy", "Risk", "Deployable", "Prompt-injection controls", "Top issue"], (r.systems || []).map((s) => [s.name, `${(s.model && s.model.name) || "–"} / ${(s.model && s.model.version) || "–"}`, s.model && s.model.deployment, s.autonomy, badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk), s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues && s.issues[0] ? s.issues[0].finding : ""]), "No AI systems registered.")))];
+    const me = await api("/api/v1/whoami");
+    const canReview = me.authenticated && (me.permissions || []).includes("review_ai_system");
+    const panel = el("div");
+    function draw(openId) {
+      const systems = r.systems || [];
+      const overview = fit(table(["System", "Model / version", "Deployment", "Autonomy", "Risk",
+        "Deployable", "Prompt-injection controls", "Top issue"], systems.map(s => [
+        s.name, [s.model?.name, s.model?.version].join(" / "), s.model?.deployment, s.autonomy,
+        badge(s.model_risk === "low" ? "ok" : s.model_risk === "medium" ? "warning" : "critical", s.model_risk),
+        s.deployable ? "yes" : "no", (s.prompt_injection_controls || []).length, s.issues?.[0]?.finding || ""
+      ]), "No AI systems registered."));
+      const details = systems.map((s, index) => {
+        const history = s.review_history || [];
+        const latest = history.length ? history[history.length - 1].decision : "unreviewed";
+        const box = kids(el("details"),
+          el("summary", [s.system_id, s.name, latest.replaceAll("_", " ")].join(" · ")),
+          el("p", "Owner: " + (s.owner || "unassigned") + " · " + (s.purpose || "No purpose recorded")),
+          el("h3", "Risk findings"),
+          fit(table(["Severity", "Finding", "Controls"], (s.issues || []).map(issue =>
+            [issue.severity, issue.finding, (issue.controls || []).join(", ")]), "No findings recorded.")),
+          el("h3", "Review history"),
+          fit(table(["Time (UTC)", "Reviewer", "Decision", "Rationale"], history.slice().reverse().map(h =>
+            [ts(h.at), h.reviewer, h.decision, h.rationale]), "No reviews recorded.")));
+        box.open = s.system_id === openId;
+        if (box.open) box.appendChild(stateBox("Review saved for " + s.system_id, "ok"));
+        if (canReview) {
+          box.appendChild(form([
+            ["decision", "Review decision", "select", ["", "changes_required", "suspended", "approved_for_use"]],
+            ["rationale", "Business rationale", "textarea", ""]
+          ], "Record review", async inputs => {
+            const decision = inputs.decision.value;
+            const rationale = inputs.rationale.value.trim();
+            if (!decision || !rationale) throw new Error("Choose a decision and enter a rationale.");
+            systems[index] = await api("/api/v1/ai-systems/review", {
+              system_id: s.system_id, decision, rationale
+            });
+            draw(s.system_id);
+            return stateBox("Saved", "ok");
+          }));
+        }
+        return box;
+      });
+      panel.replaceChildren(overview, el("h3", "Model details and reviews"),
+        el("p", canReview ? "Expand a system to review it." : "Sign in as a compliance officer or CISO to record a review."),
+        ...details);
+    }
+    draw();
+    return [status, gates, docs, wideCard("AI model register (ISO/IEC 42001, GDPR, PDPL)",
+      "High or critical risk blocks eligibility. A suspension or request for changes also blocks eligibility until a later approval. Unreviewed systems use the rule-based risk assessment.", panel)];
   } },
   finops: { title: "AI FinOps", group: "AI Governance and FinOps", render: async () => {
     const f = await api("/api/v1/finops");
@@ -630,7 +750,7 @@ const PAGES = {
   } },
   audit: { title: "Audit logs", group: "Administration and Audit Logs", render: async () => {
     const [log, chain] = await Promise.all([api("/api/v1/audit-log"), api("/api/v1/audit-log/verify")]);
-    const headers = ["#", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
+    const headers = ["Sequence", "Time (UTC)", "Actor", "Authenticated", "Action", "Target", "Status", "Intact"];
     const rows = log.entries.slice().reverse().map((e) => [e.seq, ts(e.at), e.actor, e.authenticated ? "yes" : "no", e.action, e.target, e.status, e.intact === false ? "NO" : "yes"]);
     const broken = chain.first_broken ? `First broken link: seq ${chain.first_broken.seq} (${chain.first_broken.reason}).` : `Verified ${chain.entries_checked} entries; head ${chain.head.slice(0, 16)}….`;
     return [wideCard("Tamper-evident audit trail", `Append-only hash chain: ${chain.status}. ${broken} ${log.chain_valid ? "A stored entry was not modified." : "HASH CHAIN BROKEN: a stored entry was modified."}`,
