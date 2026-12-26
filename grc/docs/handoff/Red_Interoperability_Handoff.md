@@ -35,7 +35,7 @@ Please confirm these points. GRC does not decide them:
 
 | Point | Seen in the repository |
 |---|---|
-| Address of WEB-01 | Red's sample and the target container use port 3000 (`http://172.16.10.10:3000`). GRC's team list has `172.16.10.10` without a port |
+| Address of WEB-01 | Red's sample and the target container use port 3000 (`http://172.16.10.10:3000`). GRC's team list has the same URL since 2026-12-27; please confirm it |
 | Criticality | Red's sample gives AI-01 *medium*. GRC's team list gives *high* |
 | AI-01 and CHAT-01 | Both are AI applications. Same system or two? GRC keeps both |
 | APP-01 and LNX-01 | Same address 10.10.30.20 in the two GRC lists. Same computer or two? GRC keeps both |

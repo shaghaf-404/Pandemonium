@@ -20,7 +20,9 @@ The team must confirm these assumptions before publication.
 - Review the new DC-01 address against the active directory inventory.
 - APP-01 shares the old LNX-01 demo address. GRC refuses to open a demo database with this list. If one
   record is imported into a demo database, both assets stay and GRC warns about the shared address.
-- WEB-01: Red's lab target listens on port 3000. Decide whether the address should be `http://172.16.10.10:3000`.
+- WEB-01, APP-01 and AI-01 carry the URL that Red attacks (`http://172.16.10.10:3000`, `http://10.10.30.20`, `http://172.16.10.20`), as in Red's sample
+  list and the lab containers. With a bare address Red's automatic round (`pandemo run`) starts no web engine and finds nothing. A team database
+  created before 2026-12-27 keeps the old addresses: import the list again as administrator, or start with a new volume.
 - Keep CHAT-01 separate from AI-01 until the application owner confirms identity.
   DB-01 and FW-01 remain demo records. No records are deleted or renamed.
 - Confirm asset owners, data classes, recovery objectives and criticality. RPO is

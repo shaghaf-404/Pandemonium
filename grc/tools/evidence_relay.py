@@ -1,6 +1,6 @@
 """Add a service token to evidence sent by a client that cannot send one itself.
 
-Red's gateway and Blue's SOAR client send no Authorization header today. Until they do, run this small relay on the
+Red's gateway sends no Authorization header today (Blue's client does since pull request 61). Until it does, run this small relay on the
 client's own computer and point the client at it:
 
     GRC_SERVICE_TOKEN_FILE=~/.grc/svc-blue.token python grc/tools/evidence_relay.py --grc http://10.10.98.20:8765 --port 8770

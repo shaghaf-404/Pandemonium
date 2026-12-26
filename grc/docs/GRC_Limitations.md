@@ -8,7 +8,7 @@
 | Blue's running SOC posting to this version | Blue reports a live case in an earlier GRC version on Kareem's computer (`blue/docs/response-evidence.md`, run-1902). Here, Blue's SOAR code delivered a synthetic case on one computer | Repeat it with service tokens, between the team's hosts |
 | GRC reached over the team VPN | GRC answered through the lab firewall inside EVE-NG on one host (`eve-ng/README.md`) | Test with Blue's host online |
 | Red findings on AI-01 and APP-01 in the default setup | The default demo inventory holds six assets and WEB-01 is the only one Red's lab attacks; a finding on an unknown asset gets 422. The team inventory accepts them | The team confirms the draft (`Team-asset-draft.md`), then uses it in the joint round |
-| Red and Blue sending the new service tokens | Their unchanged clients send none; the relay was tested with a plain HTTP client | Each team adds the header or runs the relay (`handoff/`) |
+| Red and Blue sending the service tokens | Blue's client sends its token (pull request 61). Red's does not; Red's own `pandemo` was tested through the relay on one computer (`GRC_Test_Report.md`) | Red adds the header or runs the relay (`handoff/`) |
 | `join-lab.sh` in its new form on the real Docker machine | Tests with stand-ins for `ip`, `netplan` and `docker` | Run it with `--check` first, with a console window open |
 | OPNsense as the control firewall | VyOS stood in for it | Repeat with the OPNsense image |
 | External OpenAPI validator | Structural tests only | Open `docs/openapi.yaml` in any OpenAPI 3.0 validator |

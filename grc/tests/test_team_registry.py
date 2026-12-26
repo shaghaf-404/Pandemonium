@@ -50,7 +50,19 @@ class TeamRegistryTest(unittest.TestCase):
             self.skipTest("Blue configuration absent. Run from the full checkout.")
         blue = read(source)["assets"]
         self.assertCountEqual([(a["asset_id"], a["hostname"], a["zone"], a["ip"]) for a in blue],
-                              [(a["asset_id"], a["hostname"], a["zone"], a["ip_or_url"]) for a in self.rows])
+                              [(a["asset_id"], a["hostname"], a["zone"], assets.host_address(a["ip_or_url"])) for a in self.rows])
+
+    def test_web_targets_have_the_url_red_attacks(self):
+        """Red's planner starts its engines only for an http(s) URL. A bare address makes an automatic round test nothing."""
+        source = GRC.parent / "red/fixtures/assets.sample.json"
+        if not source.is_file():
+            self.skipTest("Red fixtures absent. Run from the full checkout.")
+        data = read(source)
+        red = {a["asset_id"]: a["ip_or_url"] for a in (data["assets"] if isinstance(data, dict) else data)}
+        mine = {r["asset_id"]: r["ip_or_url"] for r in self.rows}
+        for name in ("WEB-01", "APP-01", "AI-01"):
+            with self.subTest(asset=name):
+                self.assertEqual(mine[name], red[name].rstrip("/"))
 
 
 if __name__ == "__main__":
