@@ -272,7 +272,7 @@ async function refreshHeader() {
   } catch (e) { $("health").replaceChildren(badge("down", "API unreachable")); $("engine").textContent = "The GRC API did not answer."; }
   try { state.me = await api("/api/v1/whoami"); $("who").textContent = state.me.authenticated ? `${state.me.user} (${state.me.roles.join(", ")})` : `not signed in · ${state.me.mode === "open_lab" ? "open lab mode" : "enforced"}`; } catch (e) { $("who").textContent = e.message; }
 }
-function form(fields, submitLabel, onSubmit) {
+function form(fields, submitLabel, onSubmit, setup) {
   const f = el("form"); const inputs = {};
   for (const [name, label, kind, options] of fields) {
     const wrap = el("label", null, { style: "display:block;margin:6px 0" }); wrap.appendChild(el("div", label, { class: "sub" }));
@@ -283,6 +283,7 @@ function form(fields, submitLabel, onSubmit) {
     else { input = el("input", null, { type: kind || "text", style: "width:100%" }); if (options !== undefined) input.value = options; }
     inputs[name] = input; wrap.appendChild(input); f.appendChild(wrap);
   }
+  if (setup) setup(inputs);
   const out = el("div", null, { style: "margin-top:8px" });
   const btn = el("button", submitLabel, { class: "primary", type: "submit" });
   f.appendChild(btn); f.appendChild(out);
@@ -335,6 +336,83 @@ const EXAMPLE_OPTIONS = { budget: 100, options: [
   { option_id: "decommission-ftp", risk_id: "R-LNX", cost: 10, expected_risk_reduction: 3, strategy: "avoid" }] };
 const POLICY_TOPICS = ["access_control", "ai_governance", "authentication", "continuity", "cryptography", "data_protection", "incident_response", "logging", "supplier", "vulnerability_management"];
 const OPEN_CLOCK = ["assessment_pending", "approved_for_sending"];
+
+// The server checks permissions again on every write.
+function treatmentAccess(me, permission, asset) {
+  if (!me.authenticated) return me.mode === "open_lab" && !me.error && permission !== "approve_risk_decision";
+  const scoped = me.roles.includes("risk_owner") && !me.roles.includes("ciso") && me.assets?.length;
+  return me.permissions?.includes(permission) && (!scoped || me.assets.includes(asset));
+}
+
+function proposalForm(risks, option = null) {
+  if (!risks.length) return stateBox("No risks available to propose. Check the register and your asset permissions.");
+  const fields = [
+    ["risk", "Risk", "select", risks.map(r => `${r.finding_id} | ${r.asset_id} | ${r.exercise_run_id}`)],
+    ["decision", "Strategy", "select", option ? [option.strategy] : ["", "mitigate", "accept", "transfer", "avoid"]],
+    ["action", "Mitigation action", "select", ["", "patch", "segment_host", "rate_limit", "firewall_rule", "disable_account"]],
+    ["params", "Action parameters (JSON object). Confirm the scope and settings with Blue.", "textarea", "{}"],
+    ["rationale", "Business rationale", "text", ""]
+  ];
+  const id = "trt-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+  const f = form(fields, "Send for approval", async i => {
+    const risk = risks[i.risk.selectedIndex];
+    const decision = i.decision.value;
+    const mitigate = decision === "mitigate";
+    const parameters = mitigate ? JSON.parse(i.params.value) : {};
+    if (mitigate && (!i.action.value || !parameters || Array.isArray(parameters) ||
+        typeof parameters !== "object" || !Object.keys(parameters).length)) {
+      throw new Error("Choose an action and enter its settings as a nonempty JSON object.");
+    }
+    const reason = i.rationale.value.trim();
+    if (!decision || !reason) throw new Error("Select a strategy and write a business rationale.");
+    const result = await api("/api/v1/treatments", {
+      treatment_id: id, exercise_run_id: risk.exercise_run_id, asset_id: risk.asset_id,
+      risk_id: risk.finding_id, decision, action: mitigate ? i.action.value : "none", parameters,
+      rationale: option ? `Optimizer option ${option.option_id} — ${reason}` : reason,
+      provenance: "verified", status: "proposed"
+    });
+    f.querySelector("button").hidden = true;
+    for (const input of Object.values(i)) input.disabled = true;
+    if (!option) setTimeout(render, 1200);
+    return stateBox(`${result.treatment_id} · ${result.workflow_state}. Review under CISO approvals.`, "ok");
+  }, i => {
+    const sync = () => {
+      for (const input of [i.action, i.params]) {
+        input.disabled = i.decision.value !== "mitigate";
+        input.closest("label").style.display = input.disabled ? "none" : "block";
+      }
+    };
+    i.decision.addEventListener("change", sync);
+    sync();
+  });
+  return f;
+}
+
+function portfolioView(r, risks, me) {
+  const draft = el("div");
+  function request(option) {
+    const matches = risks.filter(x => x.risk_id === option.risk_id);
+    if (matches.length !== 1) return matches.length ? "Multiple runs" : "No matching risk";
+    const risk = matches[0];
+    if (!treatmentAccess(me, "propose_treatment", risk.asset_id)) return "View only";
+    if (!["open", "contained"].includes(risk.status)) return risk.status;
+    return el("button", "Draft request", { type: "button", on: { click: () => {
+      draft.replaceChildren(el("h3", option.option_id),
+        el("p", `Current residual score: ${risk.residual_score}. Check the recommendation against current evidence before submitting.`),
+        proposalForm([risk], option));
+      draft.querySelector("select").focus();
+    } } });
+  }
+  const totals = [[r.total_cost, `planned of ${r.budget}`], [r.remaining_budget, "remaining"],
+    [r.budget_utilization_percent + "%", "utilization"], [r.expected_risk_reduction, "expected reduction"]];
+  const score = r.residual_risk;
+  if (score) totals.push([`${score.before} → ${score.after}`, `projected total score (−${score.reduction_percent}%)`]);
+  return kids(el("div"), tiles(totals), el("p", r.explanation),
+    el("h3", "Selected"), fit(table(["Option", "Risk", "Strategy", "Cost", "Reduction", "ROI", "Request"],
+      r.selected.map(s => [s.option_id, s.risk_id, s.strategy, s.cost, s.expected_risk_reduction, s.roi, request(s)]))),
+    draft, el("h3", "Rejected"), table(["Option", "Cost", "Reduction", "ROI", "Reason"],
+      r.rejected.map(s => [s.option_id, s.cost, s.expected_risk_reduction, s.roi, s.reason])));
+}
 
 const PAGES = {
   overview: { title: "Executive overview", group: "Executive Overview", render: async () => {
@@ -552,15 +630,35 @@ const PAGES = {
       card("Stored policies", null, table(["Policy", "Version", "Status", "", "Approval"], stored.map((p) => [p.policy_id, p.document_control.version, badge(p.document_control.approval.status === "approved" ? "approved" : "draft_for_review"), el("button", "Open", { on: { click: () => show(p) } }), p.document_control.approval.status === "pending" ? approve(p) : p.document_control.approval.approved_by]), "No policy drafts yet."))), out];
   } },
   optimizer: { title: "Treatment optimizer", group: "Risk Treatment and Approvals", render: async () => {
-    const f = form([["body", "Budget and safeguard options (JSON; the prefilled options are a synthetic example)", "textarea", JSON.stringify(EXAMPLE_OPTIONS, null, 2)]], "Optimize", async (i) => {
+    const [me, register, initial] = await Promise.all([api("/api/v1/whoami"), api("/api/v1/risk-register"), api("/api/v1/optimizer-runs")]);
+    const history = el("div");
+    const result = el("div", null, { "aria-live": "polite" });
+    function show(r, label) {
+      result.replaceChildren(el("h3", label), portfolioView(r, register.risks, me));
+    }
+    function list(runs) {
+      const select = el("select", null, { "aria-label": "Saved optimization" });
+      runs.forEach((r, index) => select.appendChild(el("option", `${ts(r.at)} UTC · ${r.total_cost} of ${r.budget}`, { value: index })));
+      select.addEventListener("change", () => show(runs[select.selectedIndex], "Saved result"));
+      history.replaceChildren();
+      if (!runs.length) return history.appendChild(stateBox("No saved runs yet."));
+      kids(history, hbars(runs.slice(0, 8).map(r => [ts(r.at), r.budget_utilization_percent, `${r.total_cost} of ${r.budget}`]), 100, "%"),
+        el("h3", "Saved optimization"), select, result);
+      show(runs[0], "Latest saved result");
+    }
+    list(initial);
+    const f = form([["body", "New calculation (JSON). The editor starts with a synthetic example.", "textarea", JSON.stringify(EXAMPLE_OPTIONS, null, 2)]], "Optimize", async i => {
       const r = await api("/api/v1/treatments/optimize", JSON.parse(i.body.value));
-      return kids(el("div"), tiles([[r.total_cost, `spent of ${r.budget}`], [r.remaining_budget, "remaining"], [r.budget_utilization_percent + "%", "utilization"], [r.expected_risk_reduction, "risk reduction"]]),
-        el("p", r.explanation), el("h3", "Selected"), table(["Option", "Risk", "Strategy", "Cost", "Reduction", "ROI"], r.selected.map((s) => [s.option_id, s.risk_id, s.strategy, s.cost, s.expected_risk_reduction, s.roi])),
-        el("h3", "Rejected"), table(["Option", "Cost", "Reduction", "ROI", "Reason"], r.rejected.map((s) => [s.option_id, s.cost, s.expected_risk_reduction, s.roi, s.reason])));
+      try {
+        list(await api("/api/v1/optimizer-runs"));
+      } catch (err) {
+        history.replaceChildren(stateBox("Saved. Refresh the page to reload history."), portfolioView(r, register.risks, me));
+        return el("div");
+      }
+      return stateBox("Saved. See the latest result below.", "ok");
     });
-    const runs = await api("/api/v1/optimizer-runs");
-    return [kids(el("div", null, { class: "grid" }), wideCard("Budget-constrained ROI optimizer (M11-02)", "Exact 0/1 knapsack; options for the same risk are alternatives", f),
-      wideCard("Budget utilization history", null, hbars(runs.slice(0, 8).map((r) => [ts(r.at), r.budget_utilization_percent, `${r.total_cost} of ${r.budget}`]), 100, "%")))];
+    return [wideCard("Budget-constrained ROI optimizer (M11-02)", "Exact 0/1 knapsack. Options for one risk are alternatives.", f),
+      wideCard("Budget utilization history", "Estimates only. Optimization does not change the risk register or submit treatments.", history)];
   } },
   approvals: { title: "CISO approvals", group: "Risk Treatment and Approvals", render: async () => {
     const rows = await allTreatments();
@@ -571,13 +669,22 @@ const PAGES = {
       body[status === "approved" ? "approval_reason" : "rejection_reason"] = i.reason.value;
       const r = await api("/api/v1/treatments", body); setTimeout(render, 1200); return stateBox(`${r.treatment_id}: ${r.workflow_state || r.status}`, "ok"); });
     const register = (await api("/api/v1/risk-register")).risks;
-    const propose = register.length ? form([["risk", "Risk", "select", register.map((r) => `${r.finding_id} | ${r.asset_id} | ${r.exercise_run_id}`)], ["decision", "Strategy", "select", ["accept", "transfer", "avoid"]], ["rationale", "Business rationale", "text", ""]], "Send for approval", async (i) => {
-      const [risk_id, asset_id, exercise_run_id] = i.risk.value.split(" | ");
-      const r = await api("/api/v1/treatments", { treatment_id: "trt-" + Date.now().toString(16), exercise_run_id, asset_id, risk_id, decision: i.decision.value, action: "none", parameters: {}, rationale: i.rationale.value, provenance: "verified", status: "proposed" });
-      setTimeout(render, 1200); return stateBox(`${r.treatment_id}: ${r.workflow_state}`, "ok"); }) : stateBox("A decision needs a risk. Record a verified finding first.");
-    return [wideCard("Request a risk decision", "Accept, transfer or avoid a risk in the register. The request has no effect until an authorized person approves it.", propose),
+    const me = await api("/api/v1/whoami");
+    const propose = proposalForm(register.filter(r => treatmentAccess(me, "propose_treatment", r.asset_id)));
+    function pendingItem([run, t]) {
+      const c = t.current;
+      const review = c.policy_exception || ["accept", "transfer", "avoid"].includes(c.decision);
+      const allowed = treatmentAccess(me, review ? "approve_risk_decision" : "approve_treatment", c.asset_id)
+        && (!me.user || me.user !== c.requested_by);
+      return kids(el("details"), kids(el("summary"), badge(t.workflow_state),
+        ` ${t.treatment_id} · ${c.decision || "mitigate"} · ${c.asset_id} · requested by ${c.requested_by || "–"}`),
+        el("p", `${run} · ${c.risk_id || "No finding"} · ${c.action}`), el("p", c.rationale),
+        el("pre", JSON.stringify(c.parameters || {}, null, 2), { style: "white-space:pre-wrap;overflow-wrap:anywhere" }),
+        allowed ? [decide(t, "approved"), decide(t, "rejected")] : stateBox("An independent authorized reviewer must decide."));
+    }
+    return [wideCard("Request a risk decision", "Mitigate, accept, transfer or avoid a risk. A proposal does not apply a control.", propose),
       wideCard("Waiting for a decision (M11-03)", "Acceptance, transfer, avoidance and policy exceptions need an authorized CISO or risk owner; the requester cannot approve their own request",
-        pending.length ? kids(el("div"), ...pending.map(([, t]) => { const d = el("details"); kids(d, kids(el("summary"), badge(t.workflow_state), ` ${t.treatment_id} · ${t.current.decision || "mitigate"} · ${t.current.asset_id} · requested by ${t.current.requested_by || "–"}`), el("div", "Sign in with an approver token first.", { class: "sub" }), decide(t, "approved"), decide(t, "rejected")); return d; })) : stateBox("Nothing is waiting for approval.")),
+        pending.length ? kids(el("div"), ...pending.map(pendingItem)) : stateBox("Nothing is waiting for approval.")),
       wideCard("Decision history", "Signatures are verified on every read", table(["Run", "Treatment", "Decision", "State", "Requested by", "Decided by", "At", "Signature"], rows.map(([run, t]) => [run, t.treatment_id, t.current.decision, badge(t.workflow_state), t.current.requested_by, t.current.approved_by || t.current.rejected_by, ts(t.current.approved_at || t.current.rejected_at), t.current.signature_valid === undefined || t.current.signature_valid === null ? "–" : t.current.signature_valid ? "valid" : "INVALID"]), "No treatments recorded."))];
   } },
   bia: { title: "Business impact analysis", group: "Business Impact and Resilience", render: async () => {
