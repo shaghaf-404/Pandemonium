@@ -12,7 +12,7 @@ Everything here is a real command. Copy top-to-bottom, or jump to a section.
    SIM-EXT ──sim-internet(203.0.113.0/24)──> INET-RTR ─> FW-EDGE ─> FW-CORE ─┬─> DMZ   172.16.10.0/24  : WEB-01, AI-01
    (attacker, Host B)                         (edge, Host A)                 └─> SERVERS 10.10.30.0/24  : APP-01, BOOK-01, DC-01
                                                                                    │
-   RED-OPS-01 ──control plane(192.168.100.0/24 / VPN-FABRIC)──> GRC  192.168.100.40:8765   (Host C)
+   RED-OPS-01 ──control plane(192.168.100.0/24 / VPN-FABRIC)──> GRC  192.168.100.40:8877   (Host C)
    Blue sensors (Suricata / Zeek / SOC) watch FW-CORE and raise a case when Red attacks.
 ```
 
@@ -40,7 +40,7 @@ Everything here is a real command. Copy top-to-bottom, or jump to a section.
 # Red: tool present
 pandemo version
 # Host C: GRC reachable  (expect 200)
-curl -s -m4 -o /dev/null -w "GRC %{http_code}\n" http://192.168.100.40:8765/
+curl -s -m4 -o /dev/null -w "GRC %{http_code}\n" http://192.168.100.40:8877/
 # Host A: victims reachable  (expect NOT 000)
 for u in http://172.16.10.10:3000 http://172.16.10.20 http://10.10.30.20 http://10.10.30.21; do
   curl -s -m5 -o /dev/null -w "$u %{http_code}\n" "$u"; done
@@ -48,7 +48,7 @@ for u in http://172.16.10.10:3000 http://172.16.10.20 http://10.10.30.20 http://
 
 **What each team must have running**
 - **Host A (person 1):** `web-01, ai-01, app-01, book-01, DC-01` up + edge (`INET-RTR / FW-EDGE / FW-CORE`) forwarding sim-internet → DMZ/Servers. If any victim shows `000`, Host A is not ready → see [`host-A-bringup-runbook.md`](host-A-bringup-runbook.md).
-- **Host C (person 3):** `GRC-01` service on `192.168.100.40:8765`; Blue sensors (Suricata/Zeek/SOC) live; keep **SOAR in dry-run** (no real block during the demo).
+- **Host C (person 3):** `GRC-01` service on `192.168.100.40:8877`; Blue sensors (Suricata/Zeek/SOC) live; keep **SOAR in dry-run** (no real block during the demo).
 - **Red (you):** EVE running; `SIM-EXT` up with `eth0=203.0.113.20` + static routes to `172.16.10.0/24`, `10.10.30.0/24`; `RED-OPS-01` on the control plane (`192.168.100.21`) for GRC reporting.
 
 ---
@@ -130,7 +130,7 @@ pandemo lab down        # stop them afterwards
 ## 6. The 4 engines — one at a time (real targets on Host A)
 
 Run from `SIM-EXT`. Each writes a report + SARIF into `out/`. Add
-`--mode integrated --grc http://192.168.100.40:8765 --run-id run-0002` to any of them to
+`--mode integrated --grc http://192.168.100.40:8877 --run-id run-0002` to any of them to
 publish to GRC (run id **must** match `run-NNNN`).
 
 **① Web & Session — M02-02 → WEB-01**
@@ -176,17 +176,17 @@ With `mode integrated` set (and GRC up), every verified finding from these is pu
 To enable the access/LLM engines inside `run`:
 ```bash
 pandemo run --access-config config/app-01.eve.json --llm-config config/lab-llm.eve.json \
-  --mode integrated --grc http://192.168.100.40:8765 --run-id run-0003
+  --mode integrated --grc http://192.168.100.40:8877 --run-id run-0003
 ```
 
 ---
 
 ## 8. Reporting to GRC (what GRC team sees)
 
-GRC lives on Host C at `http://192.168.100.40:8765`. Two ways to point Red at it:
+GRC lives on Host C at `http://192.168.100.40:8877`. Two ways to point Red at it:
 ```bash
-export PANDEMO_GRC_URL=http://192.168.100.40:8765    # once per shell (already in RED-OPS-01's .bashrc)
-# ...or pass --grc http://192.168.100.40:8765 on each command
+export PANDEMO_GRC_URL=http://192.168.100.40:8877    # once per shell (already in RED-OPS-01's .bashrc)
+# ...or pass --grc http://192.168.100.40:8877 on each command
 ```
 Then run anything from §6–7 with `--mode integrated` (or `mode integrated` in the console).
 Tell GRC to look for your **run id** (e.g. `run-0002`) and the finding count in their dashboard.

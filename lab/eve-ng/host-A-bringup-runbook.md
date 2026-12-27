@@ -127,4 +127,4 @@ traceroute -n -m8 172.16.10.10
 
 **Done when** the victims return real HTTP codes (200/40x/50x — anything but `000`) and the
 traceroute passes hop 1. Then Red can run a real `pandemo` engagement against them and
-publish verified findings to GRC (`192.168.100.40:8765`).
+publish verified findings to GRC (`192.168.100.40:8877`).
