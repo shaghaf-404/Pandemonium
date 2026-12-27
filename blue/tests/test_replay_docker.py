@@ -69,3 +69,22 @@ def test_replay_record_is_complete(replays):
     assert rec["pcap"]["sha256"] == replays["smoke"].record["pcap"]["sha256"]
     assert set(rec["images"]) == {"suricata", "zeek"}
     assert rec["zeek"]["http"] == 1
+
+
+def _object_requests(path, ids):
+    """One client on WS-01 opens /resource/<id> once for each id, with Python's own user agent."""
+    b = pcapgen.PcapBuilder()
+    for n, i in enumerate(ids):
+        b.tcp_session("10.10.20.21", 42000 + n, "10.10.30.20", 80,
+                      pcapgen._http_request(f"/resource/{i}", "app-01.lab", "Python-urllib/3.13"), pcapgen._http_response("{}"))
+        b.gap(1)
+    b.write(path)
+    return path
+
+
+def test_object_enumeration_alerts_on_the_third_request(tmp_path):
+    r = Replayer(data_dir=tmp_path / "var", verbose=False)
+    two = r.offline(_object_requests(tmp_path / "two.pcap", [1001, 1002])).record["suricata"]["alerts"]
+    three = r.offline(_object_requests(tmp_path / "three.pcap", [1001, 1002, 1003])).record["suricata"]["alerts"]
+    assert not [k for k in two if k.startswith("9000501:")]
+    assert [n for k, n in three.items() if k.startswith("9000501:")] == [1]

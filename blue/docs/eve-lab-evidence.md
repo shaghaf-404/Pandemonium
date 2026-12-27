@@ -1,4 +1,4 @@
-# EVE lab evidence, 25 and 26 December 2026
+# EVE lab evidence, 25 to 27 December 2026
 
 Times are UTC unless a table says Cairo. Summary and limits: `response-evidence.md` and `known-limits.md`.
 The raw files are on the lab PC and not in this repository.
@@ -312,3 +312,55 @@ application itself was not tested further.
 An administrator's SSH path from CTRL-BLUE through CORE-SW to WS-01 was refused at the second jump. No setting was changed.
 So the device links in the lateral movement graph are still tested on sample lines only. No teammate's VPN address
 answered in this session.
+
+---
+
+# Fourth session, 26 and 27 Dec 2026, the whole SOC inside EVE (times are UTC)
+
+EVE ran on the laptop's Fedora under KVM. SOAR, the AI (qwen2.5:3b) and GRC ran with Docker on the EVE host, next to Wazuh,
+Suricata and Zeek: five machines and ten containers. Files: [eve-host/soc](../eve-host/soc/README.md) and
+[eve-host/fedora](../eve-host/fedora/README.md). Code: main 7a6a4d3 with two local changes, the watcher that does not wait
+for the AI and one line on the Overview page. The two firewall blocks of this session, run-1906 and run-1907, are in
+[response-evidence.md](response-evidence.md).
+
+After a full laptop restart, everything was up again in 5 min 26 s (26 Dec, 19:23:31 to 19:28:57). Measured once.
+
+## The chain on DC-01, twice, started by Kareem
+
+The same harmless chain as run-1903. SOAR was in dry run and proposed nothing, because DC-01 is critical.
+
+| Step | First run | Second run | Wazuh rule (level) |
+|---|---|---|---|
+| Started | 18:03:45 | 21:46:00 | |
+| Twelve failed sign-ins | detected | detected | 60204 (10) |
+| PowerShell with an encoded command | detected | detected | 92057 (12), 92213 (15) |
+| Kerberos ticket with RC4 | detected | detected | 100312 (4) |
+| User added to Domain Admins and removed | detected | detected | 60159 (12) |
+| Run key written and removed | detected | detected | 92302 (6), 92041 (10) |
+| Case | `inc-a23849a619a8` | `inc-64fb9418fadc` | |
+
+5 of 5 suspicious steps detected in both runs, and nothing was left behind. Both cases were already open: the sign-in
+before the chain starts `explorer.exe`, which raises a level 12 alert. That is a false alarm, and the chain joined it.
+
+## The Linux chain on WS-01, twice
+
+Nine harmless steps with made-up files, removed again, at 17:54 and 21:38. Each run opened one case, `inc-7dce1d578996` and
+`inc-ba1dab01d7f5`. All nine steps ran, but which of them raised a detection was not counted here; the table of the second
+session has that. SOAR has no playbook for these cases, so they stay with the analyst.
+
+## The watcher while the AI is writing
+
+`inc-70eeebb9a520` opened at 16:55:39 and got its AI answer at 17:00:57. In between, a second attack opened
+`inc-1e24bc412d1c` at 16:57:29. Before the change, the watcher waited for the answer and read no new alerts.
+
+## Broken access control (BOLA), 27 Dec, 04:22
+
+A new Suricata rule, sid 9000501, for one source that asks for several `/resource/<id>` pages on APP-01.
+
+1. Recorded traffic replayed through Suricata: the rule fired.
+2. Live: 14 `curl` requests from WS-01, `/resource/2001` to `/resource/2014`. Suricata raised 14 alerts, Wazuh reported them as
+   rule 100100 (level 8), and SOAR opened `inc-b60bc7e17de6` on APP-01 with 14 detections, about 10 s after the first one.
+
+**This was a self-test with `curl`. Red's own access check has not been run against this rule.** The 14 alerts also show a limit:
+the lab's mirror delivers each request three times, so the "three requests" were reached by every single one. See
+[known-limits.md](known-limits.md).

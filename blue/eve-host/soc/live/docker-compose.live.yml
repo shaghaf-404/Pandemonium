@@ -1,0 +1,21 @@
+# Only for one approved run: SOAR may really use isolate_host_core on FW-CORE. live.sh adds and removes it.
+services:
+  fw-relay:
+    image: python:3.12-slim
+    profiles: [soc]
+    network_mode: host
+    restart: "no"
+    mem_limit: 64m
+    read_only: true
+    cap_drop: [ALL]
+    user: "1000"
+    command: ["python", "/relay.py"]
+    volumes: ["/opt/pandemonium-soc/live/relay.py:/relay.py:ro"]
+  blue-console:
+    volumes:
+      - /opt/pandemonium-soc/live/soar.live.yaml:/app/configs/soar/soar.yaml:ro
+      - /opt/pandemonium-soc/live/range.env:/app/var/soar/range.env:ro
+  blue-watch:
+    volumes:
+      - /opt/pandemonium-soc/live/soar.live.yaml:/app/configs/soar/soar.yaml:ro
+      - /opt/pandemonium-soc/live/range.env:/app/var/soar/range.env:ro

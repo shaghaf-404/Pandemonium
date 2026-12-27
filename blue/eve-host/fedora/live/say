@@ -1,0 +1,4 @@
+#!/bin/bash
+# say "text"  -> one line in the live log.   command | say -  -> its real output, indented.   Colours: OK green, FAIL red.
+L=~/pandemonium/live/live.log
+if [ "$1" = - ]; then sed -u 's/\x1b\[[0-9;]*m//g; s/^/             /' >> $L; else printf '[%s]  %s\n' "$(date +%T)" "$*" >> $L; fi

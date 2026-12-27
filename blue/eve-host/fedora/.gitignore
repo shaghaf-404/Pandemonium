@@ -1,0 +1,9 @@
+# Private or made on the laptop
+lab.env
+vm/*.qcow2
+vm/*.iso
+vm/base.stat
+vm/lab_cfg
+vm/*_kh
+live/live.log
+live/look/

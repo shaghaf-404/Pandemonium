@@ -9,6 +9,9 @@ and write the same detection record (`schemas/detection.schema.json`):
 | ML | `pandemonium_blue/detect/ml/` | malicious Zeek connections, with the top 5 SHAP features as the explanation |
 | Deception | `pandemonium_blue/detect/deception/`, `detect/rules/sigma/deception/` | any touch of a honeytoken (near-zero false positives) |
 
+Suricata adds one rule of our own, sid 9000501 in `configs/suricata/rules/local.rules`: repeated requests to `/resource/<id>`,
+the pattern of broken access control (IDOR/BOLA). Its limits are in [known-limits.md](known-limits.md).
+
 `correlate.incidents_from_detections` groups every layer's detections into
 incidents (same source or asset, split at 15 quiet minutes) in the shared
 incident contract's shape.

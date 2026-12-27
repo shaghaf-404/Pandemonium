@@ -10,10 +10,13 @@ on the EVE host, next to the lab and outside the topology. They reach the lab th
 
 ## What has been run
 
-On 25 December 2026 only the Wazuh manager and indexer and Suricata ran this way. SOAR ran on the Windows PC. The
-console, watcher, Zeek, dashboard and Ollama have not been checked on the EVE host.
+On 25 December 2026 only the Wazuh manager and indexer and Suricata ran this way. SOAR ran on the Windows PC.
 
-The EVE VM had about 10 GB of memory that day. That was enough for five nodes and those containers.
+Since 26 December all of Blue runs there, also Zeek, the console, the watcher, Ollama and GRC, with the files in
+[soc/](soc/README.md). [fedora/](fedora/README.md) has the scripts that start the whole lab on a Fedora laptop. The dashboard
+has not been checked on the EVE host.
+
+On 25 December the EVE VM had about 10 GB of memory. That was enough for five nodes and those containers.
 
 These steps were done by hand there and are **not** in the scripts:
 

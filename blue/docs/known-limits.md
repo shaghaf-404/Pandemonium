@@ -1,6 +1,6 @@
 # Known limits found in the EVE lab
 
-Found on 25 December 2026 by running Blue beside the EVE-NG lab.
+Found from 25 to 27 December 2026 by running Blue beside the EVE-NG lab.
 
 ## Fixed in the code
 
@@ -26,6 +26,8 @@ SSH key check. The Windows fixes were seen working on DC-01 as a real domain con
 | A finished case could stay out of GRC. SOAR's own dry-run proposal for the same action was still open after the live block was rolled back, so the case never counted as settled. Rejecting it marked the whole case as a false positive | The dry-run copy is withdrawn after the rollback, an expired proposal settles its case, and rejecting a leftover no longer changes a case that was contained | Seen on the real FW-CORE in run-1901. `test_priority_delivery`. In EVE, the case of run-1902 reached GRC by itself after the rollback |
 | auditd names users by number, and SOAR once proposed to disable the account "0" (dry run, nobody approved it) | A number from auditd is not used as an account name | `test_soar` |
 | Windows writes `::1` as the source of its own local actions. Blue took it for an attacker's address, so nine tests on DC-01, replayed through the watcher, opened two cases instead of one | A loopback address on a known asset is not used as the attacker's address | `test_detect`, `test_watch` |
+| The watcher waited for the AI's answer, 2 to 6 minutes for each case, and read no new alerts in that time | The AI now works in its own thread, one case at a time and the newest first | `test_watch_background`, which fails on the old code. EVE: a second case opened while the AI was still writing about the first |
+| Inside Docker, the Overview page called step 5, approve and contain, "not started", because a container cannot see the containment lab | The page shows no state for that step there | `test_console` |
 
 **Windows rules through a real Wazuh.** The 49 public attack logs were replayed through an isolated Wazuh 4.14.11 and then
 Blue: 10 caught with the old Wazuh rules, 39 with all of these fixes. Read straight from the recordings, without Wazuh, it
@@ -45,7 +47,10 @@ they open two cases, and only the second one has the address. This happened on D
 | Lateral movement through a network device (WS-01 to CORE-SW to CTRL-BLUE) is linked by the device's name, tested on scripted sign-in lines only. In EVE, the test path was refused by a device, so it proved nothing. A device whose address or name is not under `hosts` in `configs/assets/lab-assets.json` is still not joined | A renamed or new device breaks the chain | Add its addresses there and its name to `NETWORK_DEVICES` in `detect/lateral.py` |
 | `isolate_host_core` also cuts the host's Wazuh agent (port 1514), seen on WS-01 | An isolated host sends no logs until the rollback | The SOC can still reach the host, and the network sensors still see it |
 | FW-CORE's own block messages open a second case for the isolated host | One extra case per isolation | Close it with the first one |
-| A rollback on OPNsense has no check of its own | SOAR reports it as done without reading the block list again | Test the connection, as in the three EVE runs |
+| A rollback on OPNsense has no check of its own | SOAR reports it as done without reading the block list again | Test the connection, as in the EVE runs |
 | Starting a container again with the same address raises the ARP spoofing alarm, because its hardware address is new | One false case per restart in Docker, for example on each `docker compose run red` | Reject it as a false positive |
 | The lateral movement graph raised no false alarm in 4,557 normal sessions of CIC-IDS2017, but no host there both receives and opens sessions, so the chain alarm was not really tested ([lateral-graph](../experiments/lateral-graph/README.md)) | A person must judge each alert | SOAR never acts on it alone |
 | GRC's quality check marked the explanation of run-1902 as failed. That GRC version wants 10 fields for every case, among them score, confidence and top features, which only an ML detection can fill. GRC's pull request 60 asks each kind only for its own fields | With the old version GRC stores the case and shows the explanation, but its AI quality gate says "fail" | Blue now sends `rule` as the kind when a case comes only from sensor alerts. Blue sends no `confidence` for ML cases, so an ML-only case still fails the gate |
+| The rule for broken access control (Suricata sid 9000501) counts requests to `/resource/`, not different ids. In the EVE lab each request arrives three times, so one normal page view is enough for an alert there | False alarms on APP-01 | Check in the case that the ids differ. It was tested with `curl` only, not yet with Red's own access check |
+| Every sign-in on DC-01 opens a case because of `explorer.exe`, and so does its start-up | False cases, and a later attack can join one of them | Reject them as false positives; read the detections, not only the title |
+| The local AI model can be wrong. In run-1907 it said that a web server was compromised, but the requests were a harmless test | An analyst could be misled | It is marked as advice only. A person decides on every live block |

@@ -15,7 +15,9 @@ Every ``interval`` seconds it:
 5. opens a case for each new incident, or adds the evidence to the open case
    of the same attacker and asset if it was seen within ``window`` seconds;
 6. asks the local LLM for its triage of each new case, stored as
-   ``ai_inferred`` (advice only), when Ollama is up.
+   ``ai_inferred`` (advice only), when Ollama is up. In the running watcher this
+   happens on a thread of its own, one case at a time and the newest first, so
+   a slow answer never delays the next poll or the policy in step 7.
 
 7. hands each new case to the tiered-autonomy policy (``autonomy.py``, SRS
    M07-02): only a low-impact playbook on a Tier 3/4 asset, at high
@@ -29,6 +31,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
+import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -143,6 +147,7 @@ class Watcher:
         self.buffer: deque[dict[str, Any]] = deque()
         self.buffered: set[str] = set()
         self.state = self._load()
+        self._jobs: queue.LifoQueue | None = None   # set by run(): triage then no longer blocks a poll
 
     # -- state --------------------------------------------------------------------
 
@@ -174,7 +179,9 @@ class Watcher:
     def poll(self) -> dict[str, int]:
         now = self.clock()
         since = self.state["cursor"] or _utc(now - self.window)
+        self.cursor_seen = self.state["cursor"]
         new_events = 0
+        self._prune(now)        # before the fetch: an alert that arrives late is still checked once
         for item in self.fetch(since):
             collector, ref, alert = item if len(item) == 3 else ("wazuh", *item)
             ev = self.norm.process(collector, ref, alert)
@@ -186,13 +193,14 @@ class Watcher:
             d = ev.to_dict()
             if d["event_id"] in self.buffered:
                 continue
+            if ts and self.cursor_seen and str(ts) <= self.cursor_seen and parse_ts(d["timestamp"]) < now - self.window:
+                continue            # the fetch starts at the last alert handled, so that one comes back every time
             for k in GROUND_TRUTH:
                 d.pop(k, None)
             self.buffer.append(d)
             self.buffered.add(d["event_id"])
             new_events += 1
         self.buffer = deque(sorted(self.buffer, key=lambda e: e["timestamp"]))
-        self._prune(now)
 
         fresh = [d for d in self.detect() if d["detection_id"] not in self.state["seen"]]
         opened = added = 0
@@ -218,7 +226,9 @@ class Watcher:
                 self.state["open"][key] = {"case_id": case["case_id"], "last": now}
                 opened += 1
                 self.log(f"case {case['case_id']}: {inc['summary']}")
-                if self.triage:
+                if self.triage and self._jobs is not None:
+                    self._jobs.put((case["case_id"], inc, members, events))
+                elif self.triage:
                     self._triage(case["case_id"], inc, members, events)
                 self._autonomy(case["case_id"], members)
             for d in members:
@@ -260,7 +270,20 @@ class Watcher:
             out = rec.get("output") or {}
             self.log(f"  triage ({rec.get('status')}): {out.get('verdict')}, playbook {(out.get('playbook') or {}).get('name')}")
 
+    def _triage_worker(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                self._triage(*job)
+            except Exception as exc:    # storing the advice failed: the case stands without it
+                self.log(f"  triage not stored for {job[0]}: {exc}")
+            finally:
+                self._jobs.task_done()
+
     def run(self, interval: float = 30.0, once: bool = False) -> None:
+        if self.triage and not once and self._jobs is None:
+            self._jobs = queue.LifoQueue()
+            threading.Thread(target=self._triage_worker, name="triage", daemon=True).start()
         while True:
             started = self.clock()
             try:

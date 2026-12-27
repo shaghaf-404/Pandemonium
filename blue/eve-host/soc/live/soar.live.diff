@@ -1,0 +1,11 @@
+--- a/blue/configs/soar/soar.yaml
++++ b/blue/configs/soar/soar.yaml
+@@ -9 +9 @@
+-default_mode: dry-run
++default_mode: live
+@@ -81 +81 @@
+-      opnsense: {base_url: "https://10.10.99.3", alias: PANDEMO_ISOLATE, key_env: OPNSENSE_KEY, secret_env: OPNSENSE_SECRET, verify_tls: false}
++      opnsense: {base_url: "https://172.25.0.1:18443", alias: PANDEMO_ISOLATE, key_env: OPNSENSE_KEY, secret_env: OPNSENSE_SECRET, verify_tls: false}
+@@ -100 +100 @@
+-    live_playbooks: []
++    live_playbooks: [isolate_host_core]

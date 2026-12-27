@@ -1,0 +1,24 @@
+# Blue SIEM and sensors beside the EVE nodes. Only the lab-facing Wazuh ports
+# are published on the SOC address; everything else stays on loopback.
+services:
+  wazuh.indexer:
+    mem_limit: 1536m
+    ports: !override
+      - "127.0.0.1:9200:9200"
+  wazuh.manager:
+    mem_limit: 1024m
+    ports: !override
+      - "${BLUE_BIND_ADDR}:1514:1514"
+      - "${BLUE_BIND_ADDR}:1515:1515"
+      - "${BLUE_BIND_ADDR}:514:514/udp"
+      - "127.0.0.1:55000:55000"
+  suricata:
+    mem_limit: 512m
+    # The mirror sits inside the network, so internal sources count as external.
+    command: >-
+      -i ${SENSOR_IFACE:-rply1}
+      --include /etc/pandemonium/suricata/pandemonium.yaml
+      --set sensor-name=${SENSOR_NAME:-ids-01}
+      --set vars.address-groups.EXTERNAL_NET=any
+  zeek:
+    mem_limit: 512m
