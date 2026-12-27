@@ -238,35 +238,34 @@ technique IDs and STRIDE categories — ready for Blue's SIEM and GRC's ledger.
 
 ---
 
-# 8. Live execution evidence (screenshots / artifacts)
+# 8. Live execution evidence (real terminal screenshots)
 
-**8.1 Integrated run publishing to GRC (live, over the control-plane VPN):**
+All of the following were captured **live** from the `pandemo` agent running on
+`RED-OPS-01` during preparation for this defense.
 
-```
-$ pandemo run --demo --mode integrated --grc http://192.168.100.40:8765 --run-id run-12262004
-  mode   integrated (run run-12262004)
-  round: 4 target(s), 7 attempt(s) -> 4 verified (0 exploit-confirmed, 4 detected only), 0 rejected, 4 published to GRC
-  report  out/report-run-12262004.md
-  sarif   out/findings-run-12262004.sarif
-```
+**8.1 The `pandemo` console + `status`** — the agent, its default-deny allowlist, and
+what it is connected to:
 
-**8.2 Engagement report (`out/report-run-12262004.md`, excerpt):**
+![pandemo console and status](screenshots/01-console-status.png)
 
-```
-# Pandemonium Red — Engagement Report
-**Run:** run-12262004
-## Executive summary
-- Targets attacked: 4
-- Verified findings: 4  (exposure-confirmed: 3, scanner-detected: 1)
-- Published to GRC: 4
-```
+**8.2 Integrated run — verified findings published to GRC (live, over the control-plane VPN):**
 
-**8.3 Lab topology (EVE-NG, live):** see `lab/eve-ng/topology/eve-live-topology-2026-12-26.jpg`
-and the full scenario in `lab/eve-ng/RED-DEMO-SCENARIO.md`.
+![Red publishes verified findings to GRC](screenshots/02-integrated-grc.png)
 
-> Artifacts for the submission package live under the Red `out/` volume:
-> `report-run-*.md`, `findings-run-*.sarif`, `ledger-run-*.jsonl`, and per-finding
-> `find-*.json`.
+**8.3 Multi-round closed loop + audit ledger (`chess`, M03):**
+
+![chess multi-round campaign](screenshots/03-chess-campaign.png)
+
+**8.4 Attack-chain trace (audit ledger) + SARIF `verified_poc` (M04):**
+
+![audit ledger and SARIF verified_poc](screenshots/04-evidence-ledger-sarif.png)
+
+**8.5 Lab topology (EVE-NG, live):**
+
+![EVE-NG live topology](../../../lab/eve-ng/topology/eve-live-topology-2026-12-26.jpg)
+
+> Submission artifacts live under the Red `out/` volume: `report-run-*.md`,
+> `findings-run-*.sarif`, `ledger-run-*.jsonl`, and per-finding `find-*.json`.
 
 ---
 
