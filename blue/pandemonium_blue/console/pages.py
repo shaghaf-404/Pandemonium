@@ -217,7 +217,7 @@ def register(app: FastAPI, ctx: Ctx) -> None:
              "/rules", None),
             ("4", "Triage", "Local qwen2.5:3b on CPU, ATT&CK v20.1 retrieval, every claim must cite evidence ids.", "/triage", "triage"),
             ("5", "Approve and contain", f"{len(soar.books)} playbooks, analyst approval, verify and rollback, kill switch.", "/playbooks",
-             "containment lab"),
+             None if H.in_docker() else "containment lab"),
             ("6", "Verify and report", "Hash-chained audit log, evidence vault, NIST SP 800-61r3 report, GRC incident record.",
              "/soar-results", None),
         ]

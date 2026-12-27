@@ -275,3 +275,15 @@ def test_propose_lists_every_playbook_with_the_best_fit_first(env):
         assert f"value='{book}'" in sel
     labels = re.findall(r"<option[^>]*>([^<]*)</option>", sel)
     assert labels[0].startswith("let SOAR pick") and labels[1].endswith("(best fit)")
+
+
+def test_overview_does_not_call_step_5_unstarted_inside_docker(env, monkeypatch):
+    """The containers can't see the containment lab, so they say nothing about its state."""
+    def step5(page: str) -> str:
+        return page.split("Approve and contain", 1)[1].split("</li>", 1)[0]
+    _, _, app = env
+    c = logon(app, "u-tier2")
+    monkeypatch.delenv("BLUE_IN_DOCKER", raising=False)
+    assert "class='badge" in step5(c.get("/").text)
+    monkeypatch.setenv("BLUE_IN_DOCKER", "1")
+    assert "class='badge" not in step5(c.get("/").text)
