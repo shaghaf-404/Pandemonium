@@ -1,0 +1,4 @@
+<network>
+  <name>pdm-internet</name>
+  <bridge name="br-pdm-inet" stp="off" delay="0"/>
+</network>

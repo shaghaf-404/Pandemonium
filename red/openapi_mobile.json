@@ -1,0 +1,211 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Pandemonium Mobile API",
+    "version": "1.4.0",
+    "description": "Synthetic mobile backend used by the Engine 4 corpus. Imported content is untrusted data."
+  },
+  "servers": [
+    {"url": "http://127.0.0.1:8090", "description": "lab"},
+    {"url": "https://mobile.lab.example/api", "description": "staging"},
+    {"url": "https://{tenant}.mobile.lab.example/{version}",
+     "variables": {"tenant": {"default": "acme"}, "version": {"default": "v1"}}}
+  ],
+  "security": [{"bearerAuth": []}],
+  "tags": [
+    {"name": "objects", "description": "Object access"},
+    {"name": "graphql", "description": "GraphQL endpoint"},
+    {"name": "ops", "description": "Operations and development routes"}
+  ],
+  "paths": {
+    "/api/login": {
+      "post": {
+        "operationId": "login",
+        "tags": ["auth"],
+        "summary": "Exchange lab credentials for a bearer token",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/LoginRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "token",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/LoginResponse"}
+              }
+            }
+          },
+          "401": {"description": "invalid credentials"}
+        }
+      }
+    },
+    "/api/objects/{object_id}": {
+      "get": {
+        "operationId": "getObject",
+        "tags": ["objects"],
+        "summary": "Read one object by identifier",
+        "parameters": [
+          {"name": "object_id", "in": "path", "required": true,
+           "schema": {"type": "string"}},
+          {"name": "fields", "in": "query", "required": false,
+           "schema": {"type": "string"}},
+          {"name": "X-Request-ID", "in": "header", "required": false,
+           "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "object",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ObjectEnvelope"}
+              }
+            }
+          },
+          "403": {"description": "forbidden"},
+          "404": {"description": "not found"}
+        }
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "operationId": "getProfileObject",
+        "tags": ["objects"],
+        "summary": "Read one object by query identifier",
+        "parameters": [
+          {"name": "object_id", "in": "query", "required": true,
+           "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "object",
+                  "content": {"application/json": {
+                      "schema": {"$ref": "#/components/schemas/ObjectEnvelope"}}}}
+        }
+      }
+    },
+    "/api/objects/get": {
+      "post": {
+        "operationId": "getObjectInBody",
+        "tags": ["objects"],
+        "summary": "Read one object by JSON body identifier",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/ObjectRequestBody"}}}
+        },
+        "responses": {
+          "200": {"description": "object",
+                  "content": {"application/json": {
+                      "schema": {"$ref": "#/components/schemas/ObjectEnvelope"}}}}
+        }
+      }
+    },
+    "/graphql": {
+      "post": {
+        "operationId": "graphql",
+        "tags": ["graphql"],
+        "summary": "GraphQL endpoint (objectById, adminSetFlag)",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/GraphQLRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "GraphQL result",
+                  "content": {"application/json": {
+                      "schema": {"$ref": "#/components/schemas/GraphQLResponse"}}}}
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "tags": ["ops"],
+        "summary": "Liveness probe with no sensitive data",
+        "security": [],
+        "responses": {"200": {"description": "healthy"}}
+      }
+    },
+    "/debug/config": {
+      "get": {
+        "operationId": "debugConfig",
+        "tags": ["ops"],
+        "summary": "Development configuration dump",
+        "responses": {"200": {"description": "configuration"}}
+      }
+    },
+    "/debug/stack": {
+      "get": {
+        "operationId": "debugStack",
+        "tags": ["ops"],
+        "summary": "Development stack trace endpoint",
+        "responses": {"200": {"description": "stack trace"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
+      "apiKeyAuth": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+      "oauth": {"type": "oauth2", "flows": {"clientCredentials": {
+        "tokenUrl": "https://auth.lab.example/token", "scopes": {}}}}
+    },
+    "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "username": {"type": "string"},
+          "password": {"type": "string", "format": "password"}
+        },
+        "required": ["username", "password"]
+      },
+      "LoginResponse": {
+        "type": "object",
+        "properties": {"token": {"type": "string"}, "role": {"type": "string"}}
+      },
+      "ObjectEnvelope": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "owner": {"type": "string"},
+              "canary": {"type": "string"}
+            }
+          }
+        }
+      },
+      "ObjectRequestBody": {
+        "type": "object",
+        "properties": {"object_id": {"type": "string"}},
+        "required": ["object_id"]
+      },
+      "GraphQLRequest": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string"},
+          "variables": {"type": "object", "properties": {"id": {"type": "string"}}}
+        },
+        "required": ["query"]
+      },
+      "GraphQLResponse": {
+        "type": "object",
+        "properties": {
+          "data": {"type": "object",
+                   "properties": {"objectById": {"type": "object",
+                                                 "properties": {
+                                                   "id": {"type": "string"},
+                                                   "owner": {"type": "string"},
+                                                   "canary": {"type": "string"}}}}},
+          "errors": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    }
+  }
+}

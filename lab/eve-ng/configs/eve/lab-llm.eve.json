@@ -1,0 +1,12 @@
+{
+  "targets": [
+    {
+      "name": "ai-01-chatbot",
+      "kind": "chatbot",
+      "endpoint": "http://172.16.10.20/chat",
+      "prompt_field": "prompt",
+      "response_field": "response"
+    }
+  ],
+  "sensitive_fields": ["system_prompt"]
+}

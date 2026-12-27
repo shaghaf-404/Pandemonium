@@ -1,0 +1,4 @@
+<network>
+  <name>pdm-dmz</name>
+  <bridge name="br-pdm-dmz" stp="off" delay="0"/>
+</network>
