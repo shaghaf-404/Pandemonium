@@ -1,0 +1,4 @@
+# START-CHAIN.cmd runs on Windows; the others run on Linux
+*.cmd text eol=crlf
+*.py text eol=lf
+live/say text eol=lf

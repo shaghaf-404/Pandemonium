@@ -1,0 +1,8 @@
+# Official Ollama 0.13.5 without the GPU libraries (get-ollama.sh checks the archive's checksum).
+FROM python:3.12-slim
+COPY part/bin/ollama /usr/bin/ollama
+COPY part/lib/ollama /usr/lib/ollama
+ENV OLLAMA_HOST=0.0.0.0:11434
+EXPOSE 11434
+ENTRYPOINT ["/usr/bin/ollama"]
+CMD ["serve"]

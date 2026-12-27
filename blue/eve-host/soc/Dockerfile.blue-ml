@@ -1,0 +1,16 @@
+# Blue console and watcher for the EVE host. Same steps as blue/docker/app/Dockerfile,
+# but on the slim base. ML uses the CPU build of XGBoost and the versions the models were trained with.
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 TZ=UTC
+RUN useradd --create-home --uid 1000 blue
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY pandemonium_blue ./pandemonium_blue
+RUN pip install -e ".[soar,soar-lab,schema]" numpy==2.5.5 scipy==1.18.1 scikit-learn==1.9.1 xgboost-cpu==3.4.1 joblib==1.6.0
+COPY configs ./configs
+COPY schemas ./schemas
+COPY experiments ./experiments
+RUN mkdir -p /app/var && chown -R blue:blue /app/var
+USER blue
+ENTRYPOINT ["pandemonium-blue"]
+CMD ["--help"]
