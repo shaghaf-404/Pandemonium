@@ -13,12 +13,12 @@ For SRS M07 and the CNC 411 demo. Each row names the file or test behind it.
 
 | Item | Docker lab (measured) | EVE-NG or vendor device |
 |---|---|---|
-| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured three times** on a real FW-CORE (below). FortiGate: dry run |
+| Firewall containment | `block_ip_edge` 8 of 8, `isolate_host_core` 8 of 8 | OPNsense: **measured five times** on a real FW-CORE (below). FortiGate: dry run |
 | Account containment | `disable_ad_account` 8 of 8, on a Linux account that stands in for AD | `Disable-ADAccount`: dry run |
 | Host isolation | `kill_process_isolate_endpoint` 7 of 7, `quarantine_switchport` 8 of 8 | Wazuh active response and Cisco IOS: dry run |
-| Human approval | Enforced in every run. In drills a script gives it | A person approved all three EVE runs, after 262 s, 123 s and 14 s. The approval times in `experiments/e7-approval` are assumed |
+| Human approval | Enforced in every run. In drills a script gives it | A person approved all five EVE runs, after 262 s, 123 s, 14 s, 251 s and 137 s. The approval times in `experiments/e7-approval` are assumed |
 | False positives | Reject closes the case, records the rule in `var/soar/feedback/false_positives.jsonl` and reports it to GRC (`test_priority_delivery`) | same code |
-| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured three times. FortiGate, IOS and AD undo calls: dry run |
+| Rollback | 47 of 47 drills, 9 of 9 chains | OPNsense: measured five times. FortiGate, IOS and AD undo calls: dry run |
 | Protected assets | 38 of 38 attacks on SOAR held (`experiments/p5-soar/abuse.csv`) | same guards |
 
 Drill counts are in `experiments/p5-soar/drills.csv`, chains in `chains.csv`.
@@ -106,6 +106,29 @@ is about 0.5 s longer.
 * SOAR's one check only reads FW-CORE's block list. The proof from outside: the web server's log has no request from WS-01
   between 04:31:43 and 04:32:25, and FW-CORE logged 41 blocked packets.
 * FW-CORE's own block messages opened a second case, `inc-89bfcf4f2826`. Nothing was blocked twice.
+
+### Fourth and fifth run, run-1906 and run-1907: SOAR runs inside EVE
+
+On 26 December 2026, with SOAR, the AI and GRC on the EVE host ([eve-lab-evidence.md](eve-lab-evidence.md)). Harmless web
+requests from WS-01 again. run-1906 was practice, run-1907 was filmed. Both cases have 6 detections (T1190).
+
+| Step, Cairo time | run-1906, `inc-096b03d06c23` | run-1907, `inc-a23c22972fcd` |
+|---|---|---|
+| First Suricata detection | 19:32:01.5 | 23:31:36.3 |
+| Case opened, with SOAR's own live proposal | 19:32:12.5 | 23:31:51.7 |
+| Approved by Kareem | 19:36:23.8 | 23:34:08.7 |
+| Block applied | 19:36:27.4 | 23:34:20.8 |
+| SOAR's check passed | 19:36:27.7 | 23:34:21.3 |
+| Rolled back by Kareem | 19:37:41.1 to 19:37:41.7 | 23:35:48.0 to 23:35:48.8 |
+| Stored in GRC by itself | 19:37:42.0 | 23:35:49.0 |
+| MTTC, of which waiting for a person | 265.9 s, 251.4 s | 164.4 s, 137.0 s |
+| MTTR | 74.3 s | 88.0 s |
+
+* From approval to block took 3.6 s in run-1906 and 12.1 s in run-1907. The cause of the difference was not looked into.
+* In run-1906, FW-CORE's block list was read every second from outside SOAR. It held 10.10.20.21 from 19:36:25 to 19:37:42.
+  While isolated, WS-01 could not open 10.10.30.20 or 10.10.30.50. Afterwards both answered again.
+* Each block opened one extra case from FW-CORE's own block messages (`inc-7ab659867294`, `inc-e03afb7edfa9`).
+* In run-1907 the AI answered after 2 min 10 s and wrongly said that the web server was compromised. It only gives advice.
 
 ## Before and after in the Docker lab
 

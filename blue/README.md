@@ -19,7 +19,7 @@ Every number comes from the file in the last column, which also says how it was 
 | A model on another dataset | Fails: F1 from 0.000 to 0.444 | CIC to UNSW and back | [e4-cross-dataset](experiments/e4-cross-dataset/README.md) |
 | Windows attacks | 42 of 49 target files | public recordings | [windows-attack-samples](experiments/windows-attack-samples/README.md) |
 | Red's tool classes | 11 of 11 attacks, no rule alert on the benign visitor | live in Docker | [red-tools](experiments/red-tools/README.md) |
-| Real machines in EVE-NG | DC-01 7 of 7 single actions, and 5 of 5 suspicious steps of a harmless chain; WS-01 9 of 10, the tenth caught in a retest | live, harmless actions | [eve-lab-evidence.md](docs/eve-lab-evidence.md) |
+| Real machines in EVE-NG | DC-01 7 of 7 single actions, and 5 of 5 suspicious steps of a harmless chain, in each of three runs; WS-01 9 of 10, the tenth caught in a retest | live, harmless actions | [eve-lab-evidence.md](docs/eve-lab-evidence.md) |
 | Lateral movement graph, false alarms | none in 4,557 normal admin sessions. **Weak test**: no host there could form a chain | public dataset, two days | [lateral-graph](experiments/lateral-graph/README.md) |
 | Why an alert fired | rules name the matched fields, ML gives its top 5 features. How often a person agrees is **not measured** | public datasets | [e5-explanations](experiments/e5-explanations/README.md) |
 | Local LLM triage | 39 incidents, every final answer cites valid evidence, 67% agree on alert or benign | public datasets | [e6-llm-triage](experiments/e6-llm-triage/README.md) |
