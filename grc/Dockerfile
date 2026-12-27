@@ -14,11 +14,13 @@ RUN pip install --no-cache-dir -r grc/requirements.txt
 COPY contracts contracts
 COPY red/schemas red/schemas
 COPY grc grc
+RUN chmod 0644 grc/dashboard.html
 RUN mkdir -p /data && chown grc /data
 # Fail the build if PDF extraction or English OCR is not really available.
 RUN python grc/diagnostics.py
 
 USER grc
+RUN test -r grc/dashboard.html
 EXPOSE 8765
 HEALTHCHECK --interval=15s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/v1/health')"
 ENTRYPOINT ["python", "grc/server.py", "--host", "0.0.0.0", "--db", "/data/grc.sqlite3"]
