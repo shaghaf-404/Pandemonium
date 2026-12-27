@@ -240,21 +240,22 @@ technique IDs and STRIDE categories — ready for Blue's SIEM and GRC's ledger.
 
 # 8. Live execution evidence (real terminal screenshots)
 
-All of the following were captured **live** from the `pandemo` agent running on
-`RED-OPS-01` during preparation for this defense.
+All of the following were captured **live** on the engagement workstation during
+preparation for this defense.
 
-**8.1 The `pandemo` console + `status`** — the agent, its default-deny allowlist, and
-what it is connected to:
+**8.1 The `pandemo` console + full command set** — one interface for the lab, the four
+engines, and the campaign / reporting modes:
 
-![pandemo console and status](screenshots/01-console-status.png)
+![pandemo console and help](screenshots/user-console-help.png)
 
-**8.2 Integrated run — verified findings published to GRC (live, over the control-plane VPN):**
+**8.2 The live victim lab (`lab up` + `lab status`)** — five containerised targets up
+and reachable; the self-contained range the engines actually run against:
+
+![live Docker victim lab](screenshots/user-lab-live.png)
+
+**8.3 Integrated run — verified findings published to GRC (live, over the control-plane VPN):**
 
 ![Red publishes verified findings to GRC](screenshots/02-integrated-grc.png)
-
-**8.3 Multi-round closed loop + audit ledger (`chess`, M03):**
-
-![chess multi-round campaign](screenshots/03-chess-campaign.png)
 
 **8.4 Attack-chain trace (audit ledger) + SARIF `verified_poc` (M04):**
 
